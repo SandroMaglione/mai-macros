@@ -40,12 +40,15 @@ const ConnectionLabel: Record<ConnectionStatus, string> = {
 const Scopes: readonly { readonly scope: ApiScope; readonly label: string }[] =
   [
     { scope: "read", label: "Read" },
+    { scope: "agent", label: "Agent" },
     { scope: "log", label: "Log" },
     { scope: "admin", label: "Admin" },
   ];
 
 const ScopeDescription: Record<ApiScope, string> = {
   read: "Can read everything, change nothing.",
+  agent:
+    "Can read, add entries, weight, water, events and foods, and change or undo only what it added.",
   log: "Can read and record entries, weight, water, events and foods.",
   admin: "Can do everything, including plans, imports and tokens.",
 };
