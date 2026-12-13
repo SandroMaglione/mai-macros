@@ -1,5 +1,6 @@
 import { DayWeightRow } from "@/components/body-weight/day-weight-row";
 import { HomeTabBar } from "@/components/home/home-tab-bar";
+import { DeviceDataOfferBanner } from "@/components/session/device-data-offer-banner";
 import { PeriodSwitch } from "@/components/home/period-switch";
 import { useMachine, useMachineValue } from "@/hooks/use-machine";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
@@ -237,6 +238,8 @@ export function DailyLogView({
 
         <View style={styles.body}>
           {notice === null ? null : <Notice message={notice} tone="danger" />}
+
+          <DeviceDataOfferBanner />
 
           <DayWeightRow dateKey={data.dateKey} key={data.dateKey} />
 

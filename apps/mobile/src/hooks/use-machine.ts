@@ -59,6 +59,29 @@ export function useChildMachine<
   return [snapshot, send] as const;
 }
 
+export function useSharedMachine<
+  State,
+  Event,
+  Error,
+  Output,
+  StartError,
+  Emitted,
+>(
+  machine: AtomMachine.MachineAtom<
+    State,
+    Event,
+    Error,
+    Output,
+    StartError,
+    Emitted
+  >
+) {
+  const snapshot = _useResolvedValue(machine.result);
+  const send = useAtomSet(machine.send);
+
+  return [snapshot, send] as const;
+}
+
 export function useMachineValue<A, E>(
   atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>
 ) {

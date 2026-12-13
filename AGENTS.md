@@ -26,6 +26,18 @@ State machines use `@typeonce/effect-machine`.
 - Components own a machine with `useMachine` from `apps/mobile/src/hooks/use-machine.ts`, read child machines with `useChildMachine`, and read projections such as `AtomMachine.can` with `useMachineValue`.
 - Test machines with `MachineTest` from `@typeonce/effect-machine/testing` in `packages/machines/test` and `apps/mobile/test/machines`. `pnpm run machines:check` builds the devtools machine documents and fails on an invalid machine.
 
+## Mobile client
+
+The app is an online client of the server. It keeps no copy of the domain data and has no sync, merge or offline queue.
+
+- Every domain service in the app is the remote client layer from `packages/api` (`RemoteServicesLayer`). `apps/mobile/src/lib/runtime-client.ts` wires it over a batched HTTP RPC protocol wrapped by the read cache. Never read or write domain data in the on-device database.
+- Sign-in, the stored session and the time zone report live in the `Session` service (`machines/services/session.ts`, layer in `lib/session-layer.ts`), driven by `SessionMachine`. The root layout owns that machine through the module-level `SessionMachineAtom`. Other components read it with `useSharedMachine`. The session token lives only in `expo-secure-store` and in memory as a `Redacted` value. Never log it.
+- Live updates: `LiveConnection` (`lib/live-connection-layer.ts`) keeps `/sync/socket` open while the app is in the foreground, with reconnect backoff, and feeds each revision to the read cache. Screen machines reload through `reloadOnDataChange` from `machines/services/data-changes.ts`. A reload replaces loaded data only, never typed input such as a quantity or a name.
+- Reads go through the read cache in `packages/api/src/client/read-cache.ts`. A cached answer for the current revision costs no request, an older one is shown at once and refreshed, and a write clears it. Add a screen's read as one combined, `read`-scoped RPC (see `NutritionViews`) or as concurrent calls, never as a chain of sequential calls.
+- Show remote failures with `remoteFailureMessage` or `describeRemoteFailure` from `packages/api/src/client/failure.ts`. A failed write keeps what the user typed.
+- `lib/legacy-device-database.ts` (`OnDeviceDatabase`) is the only code that opens the old on-device database, for the one-time "Upload this phone's data" flow. Keep it isolated so it can be removed.
+- Development-only hooks for simulator runs: `EXPO_PUBLIC_DEV_AUTO_SIGN_IN=1` signs in for development at launch, and `mai://device-data?confirm=1` confirms the upload. Both work only when `__DEV__` is true.
+
 ## Server
 
 `apps/server` is one Cloudflare Worker and one SQLite Durable Object (`MaiData`), declared in `apps/server/alchemy.run.ts`. See `apps/server/README.md` for local development, secrets and deploys.

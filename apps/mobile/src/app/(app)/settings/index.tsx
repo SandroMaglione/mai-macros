@@ -7,7 +7,12 @@ import { color, spacing } from "@/theme/tokens";
 import { Domain } from "@mai/nutrition";
 import { Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import { ChevronLeft, ClipboardList, Database } from "lucide-react-native";
+import {
+  ChevronLeft,
+  ClipboardList,
+  Database,
+  UserRound,
+} from "lucide-react-native";
 import { StyleSheet, View } from "react-native";
 
 const SettingsSearchParams = Schema.Struct({
@@ -83,8 +88,17 @@ export default function SettingsScreen() {
           />
 
           <NavigationRow
+            title="Account"
+            description="Server, sign-in, connection and API tokens"
+            icon={UserRound}
+            onPress={() => {
+              router.push("/settings/account");
+            }}
+          />
+
+          <NavigationRow
             title="Data & backup"
-            description="Import, export and manage local data"
+            description="Export, import and upload this phone's data"
             icon={Database}
             onPress={() => {
               router.push("/backup");
