@@ -29,20 +29,17 @@ import { Array, Effect, Option, Order, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
-const _round = (options: {
-  readonly name: NutrientName;
-  readonly value: number;
-}) =>
-  options.name === "energyKcal"
-    ? Math.round(options.value)
-    : Math.round(options.value * 10) / 10;
+import { formatAmount, nutrientDecimals, roundTo } from "./answers.ts";
 
 export const nutrientsOf = (
   breakdown: MealEntriesNutrientTotals
 ): Nutrients => {
   const value = (name: NutrientName) =>
     breakdown.coverage[name] > 0 || breakdown.entriesCount === 0
-      ? _round({ name, value: breakdown.totals[name] })
+      ? roundTo({
+          value: breakdown.totals[name],
+          decimals: nutrientDecimals(name),
+        })
       : null;
   return {
     energyKcal: value("energyKcal"),
@@ -120,6 +117,17 @@ export const totalsOf = (options: {
     mealEntries: options.entries,
   });
 
+const NutrientLabels: Record<NutrientName, string> = {
+  energyKcal: "Energy",
+  proteinGrams: "Protein",
+  carbsGrams: "Carbs",
+  fatGrams: "Fat",
+  fiberGrams: "Fiber",
+  sugarGrams: "Sugar",
+  saturatedFatGrams: "Saturated fat",
+  saltGrams: "Salt",
+};
+
 export const targetsOf = (options: {
   readonly plan: Plan;
   readonly breakdown: MealEntriesNutrientTotals;
@@ -127,15 +135,41 @@ export const targetsOf = (options: {
   getPlanNutrientTargets({ plan: options.plan }).map((target) => {
     const name = target.nutrientName;
     const consumed = options.breakdown.totals[name];
-    const status = evaluateNutrientTarget({ target, value: consumed });
+    const status = evaluateNutrientTarget({ target, value: consumed }).status;
+    const complete = options.breakdown.missing[name] === 0;
+    const upTo = target.upperBound ?? target.amount;
+    const from = target.lowerBound ?? target.amount;
+    const amount = (value: number) =>
+      `${formatAmount({ value, decimals: nutrientDecimals(name) })} ${name === "energyKcal" ? "kcal" : "g"}`;
+    const verdict =
+      status === "below"
+        ? `${amount(from - consumed)} to go`
+        : status === "above"
+          ? target.semantics === "minimum"
+            ? `${amount(consumed - upTo)} over ${amount(upTo)}, the most that counts as on target`
+            : `${amount(consumed - upTo)} over the target`
+          : target.semantics === "maximum"
+            ? `${amount(target.amount - consumed)} left`
+            : consumed > target.amount
+              ? `target reached, ${amount(consumed - target.amount)} past it; up to ${amount(upTo)} still counts as on target`
+              : `target reached; up to ${amount(upTo)} still counts as on target`;
     return {
       nutrient: name,
-      target: _round({ name, value: target.amount }),
+      target: target.amount,
       semantics: target.semantics,
-      consumed: _round({ name, value: consumed }),
-      remaining: _round({ name, value: target.amount - consumed }),
-      status: status.status,
-      complete: options.breakdown.missing[name] === 0,
+      onTargetFrom: target.lowerBound ?? null,
+      onTargetUpTo: upTo,
+      consumed,
+      remaining: target.amount - consumed,
+      status,
+      outsideBy:
+        status === "below"
+          ? from - consumed
+          : status === "above"
+            ? consumed - upTo
+            : null,
+      complete,
+      text: `${NutrientLabels[name]} ${amount(consumed)} of ${target.semantics === "minimum" ? "at least" : "at most"} ${amount(target.amount)}: ${verdict}.${complete ? "" : " Some entries have no value for it, so the real total may be higher."}`,
     };
   });
 

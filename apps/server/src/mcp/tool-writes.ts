@@ -26,6 +26,7 @@ export interface ToolWrite<A, D, R, R2> {
   readonly params: unknown;
   readonly payload?: unknown;
   readonly success: Schema.Codec<A, unknown>;
+  readonly notOwnData?: string;
   readonly write: Effect.Effect<D, ToolRefused, R>;
   readonly respond: (options: {
     readonly result: D;
@@ -114,11 +115,13 @@ export const runToolWrite = <
       })
       .pipe(
         Effect.catchTags({
-          Forbidden: (error) =>
+          Forbidden: () =>
             Effect.fail(
               refuse({
                 reason: "not-allowed",
-                message: `This would change data this connection did not record, so nothing was saved (${error.message}). Ask the owner to make this change in the Mai app.`,
+                message:
+                  options.notOwnData ??
+                  "This would change data the owner recorded, and this connection may change only what it recorded itself, so nothing was saved. If the owner wants this change, they can make it in the Mai app.",
               })
             ),
           SqlError: () =>
