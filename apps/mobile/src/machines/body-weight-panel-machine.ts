@@ -3,10 +3,11 @@ import {
   InsightRangeDayCount,
 } from "@mai/machines/insight-range";
 import * as Domain from "@mai/nutrition/domain";
+import * as PeriodSummary from "@mai/nutrition/period-summary";
 import * as BodyWeightReports from "@mai/nutrition/services/body-weight-reports";
 import * as BodyWeights from "@mai/nutrition/services/body-weights";
 import { Machine } from "@typeonce/effect-machine";
-import { DateTime, Effect, Match, Option, Schema } from "effect";
+import { Array, DateTime, Effect, Match, Option, Schema } from "effect";
 
 import { dateKeyFromDate, shiftDateKey } from "../lib/date-keys.ts";
 import { formatNumber } from "../lib/format.ts";
@@ -43,10 +44,47 @@ const BodyWeightReportRange = Schema.Struct({
   stableTrendPoints: Schema.Array(BodyWeightReportPoint),
   startDateKey: Domain.DateKey,
   trendPoints: Schema.Array(BodyWeightReportPoint),
+  trendStart: Schema.NullOr(BodyWeightReportPoint).annotate({
+    description:
+      "Trend point the change is measured from: the last one on or before the start date, else the first one after it. Matches PeriodSummary weight change.",
+  }),
   weightedWeightKilograms: Schema.NullOr(Schema.Number),
 });
 
 export type BodyWeightReportRange = typeof BodyWeightReportRange.Type;
+
+export const withWarmTrend = ({
+  report,
+  trendReport,
+}: {
+  readonly report: BodyWeightReports.BodyWeightReportRange;
+  readonly trendReport: BodyWeightReports.BodyWeightReportRange;
+}): BodyWeightReportRange => {
+  const isInRange = ({ dateKey }: { readonly dateKey: Domain.DateKey }) =>
+    dateKey >= report.startDateKey && dateKey <= report.endDateKey;
+  const trendPoints = trendReport.trendPoints.filter(
+    (point) => point.dateKey <= report.endDateKey
+  );
+
+  return {
+    ...report,
+    insights: report.insights.filter((insight) => insight.id !== "trend"),
+    stableTrendPoints: trendReport.stableTrendPoints.filter(isInRange),
+    trendPoints: trendPoints.filter(isInRange),
+    trendStart: Array.findLast(
+      trendPoints,
+      (point) => point.dateKey <= report.startDateKey
+    ).pipe(
+      Option.orElse(() =>
+        Array.findFirst(
+          trendPoints,
+          (point) => point.dateKey >= report.startDateKey
+        )
+      ),
+      Option.getOrNull
+    ),
+  };
+};
 
 export const BodyWeightChartKind = Schema.Literals(["trend", "change"]);
 
@@ -532,14 +570,19 @@ export const BodyWeightRouteMachine = Machine.make({
               days: -(input.reportDayCount - 1),
             })
           ));
-        const monthEntries = yield* bodyWeights.listRange({
-          input: monthRange,
-        });
-        const report = yield* reports.getRange({
-          input: { endDateKey, startDateKey },
-        });
+        const range = { endDateKey, startDateKey };
+        const { monthEntries, report, trendReport } = yield* Effect.all(
+          {
+            monthEntries: bodyWeights.listRange({ input: monthRange }),
+            report: reports.getRange({ input: range }),
+            trendReport: reports.getRange({
+              input: yield* PeriodSummary.weightReportRangeForPeriod(range),
+            }),
+          },
+          { concurrency: "unbounded" }
+        );
 
-        return { monthEntries, report };
+        return { monthEntries, report: withWarmTrend({ report, trendReport }) };
       }),
     loadMonth: (dateKey: Domain.DateKey) =>
       Effect.gen(function* () {
@@ -665,15 +708,20 @@ export const BodyWeightRouteMachine = Machine.make({
             src: "bodyWeightEditor",
             input: ({ root }) => ({
               dateKey: root.dateKey,
-              selectedEntry: findBodyWeightEntryForDateKey({
-                dateKey: root.dateKey,
-                entries: root.monthEntries,
-              }),
+              selectedEntry:
+                findBodyWeightEntryForDateKey({
+                  dateKey: root.dateKey,
+                  entries: root.monthEntries,
+                }) ??
+                findBodyWeightEntryForDateKey({
+                  dateKey: root.dateKey,
+                  entries: root.report?.entries ?? [],
+                }),
             }),
           },
           on: {
             EditorClosed: {
-              target: "Ready.Closed",
+              target: "Ready.LoadingMonth",
               update: { root: _clearMessage },
             },
             EditorDeleted: {

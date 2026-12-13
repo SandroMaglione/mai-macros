@@ -369,3 +369,27 @@ export const weightCalendarColors = [
   { backgroundColor: "#62a9bd", color: palette.ink950 },
   { backgroundColor: palette.sky300, color: palette.ink950 },
 ] as const;
+
+export const trendNutrientColors = {
+  energyKcal: color.nutritionEnergy,
+  proteinGrams: color.protein,
+  carbsGrams: color.carbs,
+  fatGrams: color.fat,
+  fiberGrams: color.nutritionFiber,
+  sugarGrams: color.nutritionSugar,
+  saturatedFatGrams: palette.violet200,
+  saltGrams: color.nutritionSalt,
+} as const;
+
+export const subNutrientParentColors = {
+  fiberGrams: color.carbs,
+  sugarGrams: color.carbs,
+  saturatedFatGrams: color.fat,
+} as const;
+
+export const chartColor = {
+  grid: color.rule,
+  targetHalo: palette.ink950,
+  barInk: palette.ink950,
+  areaOpacity: 0.26,
+} as const;

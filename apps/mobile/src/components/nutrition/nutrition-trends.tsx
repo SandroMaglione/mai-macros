@@ -1,9 +1,22 @@
-import { ChartDateLabel } from "@/components/ui/chart-date-label";
+import { ChartSelection } from "@/components/ui/chart-date-label";
 import * as Reporting from "@mai/nutrition/reporting";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
+import { BigValue } from "@/components/home/period-ui";
+import {
+  ChartAxis,
+  ChartLegendItem,
+  ChartScaleLabels,
+  trendChartStyles,
+} from "@/components/ui/trend-chart";
+import {
+  formatChartLongDate,
+  trendChartLayout,
+  trendChartPressConfig,
+  trendChartScaleSteps,
+} from "@/lib/trend-chart";
 import { useMachine } from "@/hooks/use-machine";
 import { todayDateKey } from "@/lib/date-keys";
 import { formatNumber, niceLinearDomain } from "@/lib/format";
@@ -18,12 +31,16 @@ import {
   type NutritionTrendMetric,
 } from "@/machines/nutrition-trends-machine";
 import {
+  chartColor,
   color,
   estimatedNutrientOpacity,
+  layout,
   radius,
-  shadow,
   spacing,
+  subNutrientParentColors,
+  textStyle,
   tokens,
+  trendNutrientColors,
 } from "@/theme/tokens";
 import * as Domain from "@mai/nutrition/domain";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
@@ -35,8 +52,8 @@ import {
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Array, Option, Schema } from "effect";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
-import { useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useMemo, type ReactNode } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
   StackedBar,
   CartesianChart,
@@ -52,9 +69,9 @@ const trendMetrics = [
   "energyKcal",
   "proteinGrams",
   "carbsGrams",
-  "fatGrams",
   "fiberGrams",
   "sugarGrams",
+  "fatGrams",
   "saturatedFatGrams",
   "saltGrams",
   "costEur",
@@ -74,42 +91,42 @@ const metricLabels = {
   waterLiters: "Water",
 } satisfies Record<NutritionTrendMetric, string>;
 
-const metricAbbreviations = {
-  carbsGrams: "Carb",
-  energyKcal: "Cal",
+const metricChipLabels = {
+  carbsGrams: "Carbs",
+  energyKcal: "Calories",
   fatGrams: "Fat",
-  fiberGrams: "Fib",
-  proteinGrams: "Pro",
+  fiberGrams: "Fiber",
+  proteinGrams: "Protein",
   saltGrams: "Salt",
-  saturatedFatGrams: "Sat",
-  sugarGrams: "Sug",
+  saturatedFatGrams: "Sat fat",
+  sugarGrams: "Sugar",
   costEur: "Cost",
   waterLiters: "Water",
 } satisfies Record<NutritionTrendMetric, string>;
 
 const metricColors = {
-  carbsGrams: color.nutritionCarbs,
-  energyKcal: color.nutritionEnergy,
-  fatGrams: color.nutritionFat,
-  fiberGrams: color.nutritionFiber,
-  proteinGrams: color.nutritionProtein,
-  saltGrams: color.nutritionSalt,
-  saturatedFatGrams: color.warningText,
-  sugarGrams: color.nutritionSugar,
+  ...trendNutrientColors,
   costEur: color.safeText,
   waterLiters: color.water,
 } satisfies Record<NutritionTrendMetric, string>;
 
+const metricParentColors: Partial<Record<NutritionTrendMetric, string>> =
+  subNutrientParentColors;
+
 export function NutritionTrends({
   chartKind,
+  controls,
   includeEstimates,
   currentReport,
   onSelectDate,
+  todayDateKey: today,
 }: {
   readonly includeEstimates: boolean;
   readonly chartKind: NutritionChartKind;
+  readonly controls: ReactNode;
   readonly currentReport: NutritionReports.NutritionReportRange;
   readonly onSelectDate: (dateKey: Domain.DateKey) => void;
+  readonly todayDateKey: Domain.DateKey;
 }) {
   const initialCalendar = useMemo(
     () =>
@@ -124,8 +141,10 @@ export function NutritionTrends({
     <View style={styles.root}>
       <NutritionTrendChart
         chartKind={chartKind}
-        report={currentReport}
+        controls={controls}
         includeEstimates={includeEstimates}
+        report={currentReport}
+        todayDateKey={today}
       />
       <NutritionCalendar
         initialDays={initialCalendar.days}
@@ -141,12 +160,16 @@ export function NutritionTrends({
 
 function NutritionTrendChart({
   chartKind,
+  controls,
   includeEstimates,
   report,
+  todayDateKey: today,
 }: {
   readonly includeEstimates: boolean;
   readonly chartKind: NutritionChartKind;
+  readonly controls: ReactNode;
   readonly report: NutritionReports.NutritionReportRange;
+  readonly todayDateKey: Domain.DateKey;
 }) {
   const [snapshot, send] = useMachine(() =>
     AtomMachine.make(NutritionTrendMetricMachine)
@@ -170,14 +193,6 @@ function NutritionTrendChart({
         : isWaterMetric
           ? "L"
           : "g";
-  const unitLabel =
-    nutrientName === "energyKcal"
-      ? "Kilocalories"
-      : nutrientName === "costEur"
-        ? "Euros"
-        : isWaterMetric
-          ? "Liters"
-          : "Grams";
   const { state: pressState, isActive: isPressActive } = useChartPressState({
     x: 0,
     y: {
@@ -190,218 +205,31 @@ function NutritionTrendChart({
       target: 0,
     },
   });
-  const scaleSteps = [0.25, 0.5, 0.75].map((ratio) => ({
-    top: 10 + (1 - ratio) * 212 - 6,
-    value: chart.maximumValue * ratio,
-  }));
+  const scaleSteps = trendChartScaleSteps([0, chart.maximumValue]);
+  const countedDays = chart.data.filter(
+    (point) =>
+      point.actual !== null &&
+      point.dateKey !== today &&
+      (isWaterMetric || point.mode === "eating")
+  );
+  const average = Array.isReadonlyArrayNonEmpty(countedDays)
+    ? countedDays.reduce((total, point) => total + (point.actual ?? 0), 0) /
+      countedDays.length
+    : null;
+  const target = chart.targetReference;
 
   return (
     <View style={styles.chartSection}>
-      {!chart.hasRecordedValues ? (
-        <Text style={styles.emptyText}>
-          {isWaterMetric
-            ? "Record daily water to display this trend."
-            : "Record nutrition days to display this trend."}
-        </Text>
-      ) : (
-        <View
-          accessibilityLabel={`${metricLabels[nutrientName]} ${chartKind === "trend" ? "trend" : "daily bars"} from ${_formatShortDate({ dateKey: report.startDateKey })} to ${_formatShortDate({ dateKey: report.endDateKey })}. Touch and drag across the chart for daily values.`}
-          accessible
-          style={styles.chartShell}
-        >
-          <View style={styles.chartReferenceSummary}>
-            <Text style={styles.chartReferenceUnit}>{unitLabel}</Text>
-            {chart.targetReference === null ? null : (
-              <Text style={styles.chartTargetReferenceSummary}>
-                {chart.targetReference.label}
-              </Text>
-            )}
-          </View>
-          <View style={styles.chartCanvas}>
-            <CartesianChart
-              chartPressConfig={{
-                pan: {
-                  activateAfterLongPress: 80,
-                  failOffsetY: [-12, 12],
-                },
-              }}
-              chartPressState={pressState}
-              data={chart.data}
-              domain={{ y: [0, chart.maximumValue] }}
-              domainPadding={{ left: 10, right: 10 }}
-              frame={{
-                lineColor: color.divider,
-                lineWidth: { bottom: 0, left: 0, right: 0, top: 0 },
-              }}
-              padding={{ bottom: 10, left: 44, right: 24, top: 10 }}
-              xKey="dayIndex"
-              yKeys={[
-                "actual",
-                "recordedActual",
-                "estimatedActual",
-                "average",
-                "fastingActual",
-                "notRecordedActual",
-                "target",
-              ]}
-            >
-              {({ chartBounds, points, yScale }) => (
-                <>
-                  <SkiaRect
-                    color={color.divider}
-                    height={1}
-                    opacity={0.9}
-                    width={chartBounds.right - chartBounds.left}
-                    x={chartBounds.left}
-                    y={chartBounds.top}
-                  />
-                  {scaleSteps.map((step) => (
-                    <SkiaRect
-                      color={color.divider}
-                      height={1}
-                      key={step.value}
-                      opacity={0.9}
-                      width={chartBounds.right - chartBounds.left}
-                      x={chartBounds.left}
-                      y={yScale(step.value)}
-                    />
-                  ))}
-                  {chartKind === "trend" ? (
-                    <>
-                      <Line
-                        color={metricColors[nutrientName]}
-                        connectMissingData={false}
-                        curveType="natural"
-                        points={points.average}
-                        strokeCap="round"
-                        strokeJoin="round"
-                        strokeWidth={3}
-                      />
-                      <Scatter
-                        color={metricColors[nutrientName]}
-                        opacity={0.52}
-                        points={points.actual}
-                        radius={3}
-                      />
-                      <Scatter
-                        color={color.safeBorder}
-                        points={points.fastingActual}
-                        radius={4}
-                      />
-                      <Scatter
-                        color={color.notRecordedText}
-                        points={points.notRecordedActual}
-                        radius={4}
-                      />
-                    </>
-                  ) : (
-                    <StackedBar
-                      chartBounds={chartBounds}
-                      innerPadding={0.32}
-                      points={[points.recordedActual, points.estimatedActual]}
-                      barOptions={({ seriesIndex, datumIndex, isTop }) => ({
-                        color:
-                          !isWaterMetric &&
-                          chart.data[datumIndex]?.mode === "fasting"
-                            ? color.safeBorder
-                            : !isWaterMetric &&
-                                chart.data[datumIndex]?.mode === "not-recorded"
-                              ? color.notRecordedText
-                              : metricColors[nutrientName],
-                        opacity:
-                          seriesIndex === 1 ? estimatedNutrientOpacity : 1,
-                        roundedCorners: {
-                          topLeft: isTop ? 3 : 0,
-                          topRight: isTop ? 3 : 0,
-                        },
-                      })}
-                    />
-                  )}
-                  <Line
-                    color={color.textMuted}
-                    connectMissingData={false}
-                    opacity={0.72}
-                    points={points.target}
-                    strokeCap="round"
-                    strokeWidth={1.4}
-                  >
-                    <DashPathEffect intervals={[4, 5]} />
-                  </Line>
-                  {isPressActive ? (
-                    <>
-                      <SkiaRect
-                        color={color.textMuted}
-                        height={chartBounds.bottom - chartBounds.top}
-                        opacity={0.42}
-                        width={1}
-                        x={pressState.x.position}
-                        y={chartBounds.top}
-                      />
-                      <SkiaCircle
-                        color={metricColors[nutrientName]}
-                        cx={pressState.x.position}
-                        cy={pressState.y.actual.position}
-                        r={4.5}
-                      />
-                    </>
-                  ) : null}
-                </>
-              )}
-            </CartesianChart>
-            <View pointerEvents="none" style={styles.chartPlotOverlay}>
-              <Text numberOfLines={1} style={styles.chartScaleMaximum}>
-                {_formatNutritionChartAxisValue({
-                  unit,
-                  value: chart.maximumValue,
-                })}
-              </Text>
-              {scaleSteps.map((step) => (
-                <Text
-                  key={step.value}
-                  numberOfLines={1}
-                  style={[styles.chartScaleStep, { top: step.top }]}
-                >
-                  {_formatNutritionChartAxisValue({ unit, value: step.value })}
-                </Text>
-              ))}
-            </View>
-          </View>
-          <View style={styles.chartFooter}>
-            <ChartDateLabel
-              pressState={pressState}
-              style={styles.chartDateRange}
-              rangeLabel={`${_formatShortDate({ dateKey: report.startDateKey })} – ${_formatShortDate({ dateKey: report.endDateKey })}`}
-            />
-            <View style={styles.chartLegend}>
-              {chartKind === "trend" ? (
-                <ChartLegendItem
-                  color={metricColors[nutrientName]}
-                  label="7d avg"
-                />
-              ) : (
-                <ChartLegendItem
-                  color={metricColors[nutrientName]}
-                  label={unit}
-                />
-              )}
-              {isWaterMetric ? null : (
-                <>
-                  <ChartLegendItem color={color.textMuted} label="Target" />
-                  <ChartLegendItem color={color.safeBorder} label="Fasting" />
-                  <ChartLegendItem
-                    color={color.notRecordedText}
-                    label="Not recorded"
-                  />
-                </>
-              )}
-            </View>
-          </View>
-        </View>
-      )}
-      <View accessibilityRole="tablist" style={styles.metricSelector}>
+      <ScrollView
+        accessibilityRole="tablist"
+        contentContainerStyle={styles.metricSelector}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.metricScroller}
+      >
         {trendMetrics.map((metric) => {
           const selected = nutrientName === metric;
-          const metricColor = metricColors[metric];
+          const parentColor = metricParentColors[metric];
 
           return (
             <Pressable
@@ -417,52 +245,322 @@ function NutritionTrendChart({
                 );
               }}
               style={({ pressed }) => [
-                styles.metricSelectorButton,
-                selected
-                  ? {
-                      backgroundColor: color.surfaceRaised,
-                      borderColor: metricColor,
-                    }
-                  : null,
+                styles.metricChip,
+                selected ? styles.metricChipSelected : null,
                 pressed ? styles.pressed : null,
               ]}
             >
               <View
                 style={[
-                  styles.metricSelectorDot,
-                  {
-                    backgroundColor: metricColor,
-                  },
+                  styles.metricDot,
+                  parentColor === undefined
+                    ? { backgroundColor: metricColors[metric] }
+                    : {
+                        backgroundColor: metricColors[metric],
+                        borderColor: parentColor,
+                        borderWidth: 2,
+                      },
                 ]}
               />
               <Text
                 numberOfLines={1}
                 style={[
-                  styles.metricSelectorLabel,
-                  selected ? styles.metricSelectorLabelSelected : null,
+                  styles.metricChipLabel,
+                  selected ? styles.metricChipLabelSelected : null,
                 ]}
               >
-                {metricAbbreviations[metric]}
+                {metricChipLabels[metric]}
               </Text>
             </Pressable>
           );
         })}
-      </View>
-    </View>
-  );
-}
+      </ScrollView>
 
-function ChartLegendItem({
-  color: legendColor,
-  label,
-}: {
-  readonly color: string;
-  readonly label: string;
-}) {
-  return (
-    <View style={styles.legendItem}>
-      <View style={[styles.legendMark, { backgroundColor: legendColor }]} />
-      <Text style={styles.legendLabel}>{label}</Text>
+      {!chart.hasRecordedValues ? (
+        <Text style={styles.emptyText}>
+          {isWaterMetric
+            ? "No water recorded in this range."
+            : `No ${metricLabels[nutrientName].toLowerCase()} recorded in this range.`}
+        </Text>
+      ) : (
+        <>
+          <ChartSelection pressState={pressState}>
+            {(dayIndex) => {
+              const point =
+                dayIndex === null
+                  ? undefined
+                  : chart.data.find((datum) => datum.dayIndex === dayIndex);
+
+              return point === undefined ? (
+                <View style={trendChartStyles.hero}>
+                  <View style={trendChartStyles.heroRow}>
+                    {average === null ? (
+                      <BigValue tone="muted" unit="" value="–" />
+                    ) : (
+                      <BigValue
+                        unit={unit === "€" ? "a day" : `${unit} a day`}
+                        value={
+                          unit === "€"
+                            ? _formatNutritionChartValue({
+                                unit,
+                                value: average,
+                              })
+                            : formatNumber({
+                                maximumFractionDigits:
+                                  unit === "kcal" ? 0 : unit === "L" ? 2 : 1,
+                                value: average,
+                              })
+                        }
+                      />
+                    )}
+                    {average === null || target === null ? null : (
+                      <Text
+                        style={[
+                          trendChartStyles.heroDelta,
+                          average > target.value
+                            ? trendChartStyles.heroDeltaOver
+                            : trendChartStyles.heroDeltaUnder,
+                        ]}
+                      >
+                        {`${average > target.value ? "+" : "−"}${_formatNutritionChartValue({ unit, value: Math.abs(average - target.value) })} vs ${target.semantics === "maximum" ? "limit" : "target"}`}
+                      </Text>
+                    )}
+                  </View>
+                  <Text style={trendChartStyles.heroCaption}>
+                    {average === null
+                      ? `${metricLabels[nutrientName]}: no complete day in this range`
+                      : `${metricLabels[nutrientName]}, average of ${countedDays.length} ${countedDays.length === 1 ? "day" : "days"}${report.endDateKey >= today && report.startDateKey <= today ? ", today not counted" : ""}`}
+                  </Text>
+                </View>
+              ) : (
+                <View style={trendChartStyles.hero}>
+                  <View style={trendChartStyles.heroRow}>
+                    <BigValue
+                      tone={point.actual === null ? "muted" : "default"}
+                      unit={
+                        point.actual === null ||
+                        (!isWaterMetric && point.mode !== "eating") ||
+                        unit === "€"
+                          ? ""
+                          : unit
+                      }
+                      value={
+                        !isWaterMetric && point.mode === "fasting"
+                          ? "Fasting"
+                          : !isWaterMetric && point.mode === "not-recorded"
+                            ? "Not recorded"
+                            : point.actual === null
+                              ? "–"
+                              : unit === "€"
+                                ? _formatNutritionChartValue({
+                                    unit,
+                                    value: point.actual,
+                                  })
+                                : formatNumber({
+                                    maximumFractionDigits:
+                                      unit === "kcal"
+                                        ? 0
+                                        : unit === "L"
+                                          ? 2
+                                          : 1,
+                                    value: point.actual,
+                                  })
+                      }
+                    />
+                  </View>
+                  <Text style={trendChartStyles.heroCaption}>
+                    {[
+                      formatChartLongDate(point.dateKey),
+                      point.estimatedActual !== null &&
+                      point.estimatedActual > 0
+                        ? `≈ ${_formatNutritionChartValue({ unit, value: point.estimatedActual })} estimated`
+                        : null,
+                      point.average === null
+                        ? null
+                        : `7-day avg ${_formatNutritionChartValue({ unit, value: point.average })}`,
+                      point.target === null
+                        ? null
+                        : `${point.targetSemantics === "maximum" ? "limit" : "target"} ${_formatNutritionChartValue({ unit, value: point.target })}`,
+                    ]
+                      .filter((part): part is string => part !== null)
+                      .join(" · ")}
+                  </Text>
+                </View>
+              );
+            }}
+          </ChartSelection>
+          <View
+            accessibilityLabel={`${metricLabels[nutrientName]} ${chartKind === "trend" ? "trend" : "daily bars"} from ${_formatShortDate({ dateKey: report.startDateKey })} to ${_formatShortDate({ dateKey: report.endDateKey })}. Touch and drag across the chart for a day's exact value.`}
+            accessible
+            style={trendChartStyles.canvas}
+          >
+            <CartesianChart
+              chartPressConfig={trendChartPressConfig}
+              chartPressState={pressState}
+              data={chart.data}
+              domain={{ y: [0, chart.maximumValue] }}
+              domainPadding={{ left: 8, right: 8 }}
+              frame={{
+                lineColor: color.transparent,
+                lineWidth: { bottom: 0, left: 0, right: 0, top: 0 },
+              }}
+              padding={trendChartLayout.padding}
+              xKey="dayIndex"
+              yKeys={[
+                "actual",
+                "recordedActual",
+                "estimatedActual",
+                "average",
+                "fastingActual",
+                "notRecordedActual",
+                "target",
+              ]}
+            >
+              {({ chartBounds, points }) => (
+                <>
+                  {scaleSteps.map((step) => (
+                    <SkiaRect
+                      color={chartColor.grid}
+                      height={1}
+                      key={step.ratio}
+                      width={chartBounds.right - chartBounds.left}
+                      x={chartBounds.left}
+                      y={step.top}
+                    />
+                  ))}
+                  {chartKind === "trend" ? (
+                    <>
+                      <Scatter
+                        color={metricColors[nutrientName]}
+                        opacity={0.45}
+                        points={points.actual}
+                        radius={3}
+                      />
+                      <Scatter
+                        color={color.cool}
+                        points={points.fastingActual}
+                        radius={4}
+                      />
+                      <Scatter
+                        color={color.notRecordedText}
+                        points={points.notRecordedActual}
+                        radius={4}
+                      />
+                      <Line
+                        color={metricColors[nutrientName]}
+                        connectMissingData={false}
+                        curveType="natural"
+                        points={points.average}
+                        strokeCap="round"
+                        strokeJoin="round"
+                        strokeWidth={3}
+                      />
+                    </>
+                  ) : (
+                    <StackedBar
+                      chartBounds={chartBounds}
+                      innerPadding={0.3}
+                      points={[points.recordedActual, points.estimatedActual]}
+                      barOptions={({ seriesIndex, datumIndex, isTop }) => ({
+                        color:
+                          !isWaterMetric &&
+                          chart.data[datumIndex]?.mode === "fasting"
+                            ? color.cool
+                            : !isWaterMetric &&
+                                chart.data[datumIndex]?.mode === "not-recorded"
+                              ? color.notRecordedText
+                              : metricColors[nutrientName],
+                        opacity:
+                          seriesIndex === 1 ? estimatedNutrientOpacity : 1,
+                        roundedCorners: {
+                          topLeft: isTop ? 4 : 0,
+                          topRight: isTop ? 4 : 0,
+                        },
+                      })}
+                    />
+                  )}
+                  <Line
+                    color={chartColor.targetHalo}
+                    connectMissingData={false}
+                    points={points.target}
+                    strokeWidth={3}
+                  />
+                  <Line
+                    color={color.text}
+                    connectMissingData={false}
+                    points={points.target}
+                    strokeWidth={1.4}
+                  >
+                    <DashPathEffect intervals={[5, 4]} />
+                  </Line>
+                  {isPressActive ? (
+                    <>
+                      <SkiaRect
+                        color={color.text}
+                        height={chartBounds.bottom - chartBounds.top}
+                        opacity={0.5}
+                        width={1}
+                        x={pressState.x.position}
+                        y={chartBounds.top}
+                      />
+                      <SkiaCircle
+                        color={metricColors[nutrientName]}
+                        cx={pressState.x.position}
+                        cy={pressState.y.actual.position}
+                        r={5}
+                      />
+                    </>
+                  ) : null}
+                </>
+              )}
+            </CartesianChart>
+            <ChartScaleLabels
+              steps={scaleSteps.map((step) => ({
+                label:
+                  unit === "kcal" && step.value >= 1000
+                    ? `${formatNumber({
+                        maximumFractionDigits: step.value % 1000 === 0 ? 0 : 1,
+                        value: step.value / 1000,
+                      })}k`
+                    : unit === "€"
+                      ? `€${formatNumber({ maximumFractionDigits: 1, value: step.value })}`
+                      : formatNumber({
+                          maximumFractionDigits: unit === "kcal" ? 0 : 1,
+                          value: step.value,
+                        }),
+                top: step.top,
+              }))}
+            />
+          </View>
+          <ChartAxis
+            endDateKey={report.endDateKey}
+            pressState={pressState}
+            startDateKey={report.startDateKey}
+          />
+          <View style={trendChartStyles.legend}>
+            <ChartLegendItem
+              color={metricColors[nutrientName]}
+              label={chartKind === "trend" ? "7-day average" : "Per day"}
+            />
+            {target === null ? null : (
+              <ChartLegendItem color={color.text} dashed label={target.label} />
+            )}
+            {isWaterMetric ? null : (
+              <>
+                <ChartLegendItem color={color.cool} label="Fasting" />
+                <ChartLegendItem
+                  color={color.notRecordedText}
+                  label="Not recorded"
+                />
+              </>
+            )}
+          </View>
+          <Text style={trendChartStyles.hint}>
+            Touch and hold the chart to read a day.
+          </Text>
+        </>
+      )}
+      <View style={trendChartStyles.controls}>{controls}</View>
     </View>
   );
 }
@@ -627,9 +725,9 @@ function CalendarLegendItem({
   readonly status: Exclude<CalendarStatus, "none">;
 }) {
   return (
-    <View style={styles.legendItem}>
+    <View style={trendChartStyles.legendItem}>
       <View style={[styles.calendarStatus, calendarStatusStyles[status]]} />
-      <Text style={styles.legendLabel}>{label}</Text>
+      <Text style={trendChartStyles.legendLabel}>{label}</Text>
     </View>
   );
 }
@@ -663,7 +761,7 @@ const calendarMonthFormatter = new Intl.DateTimeFormat("en-US", {
   month: "long",
   year: "numeric",
 });
-const chartShortDateFormatter = new Intl.DateTimeFormat("en-US", {
+const chartShortDateFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
 });
@@ -986,6 +1084,7 @@ const NutritionChartDataModel = {
         ? null
         : {
             label: `${referencePoint.targetSemantics === "maximum" ? "Limit" : "Target"} ${_formatNutritionChartValue({ unit, value: referencePoint.target })}`,
+            semantics: referencePoint.targetSemantics,
             value: referencePoint.target,
           };
     return {
@@ -1012,26 +1111,6 @@ function _formatNutritionChartValue({
       })} ${unit}`;
 }
 
-function _formatNutritionChartAxisValue({
-  unit,
-  value,
-}: {
-  readonly unit: "€" | "g" | "kcal" | "L";
-  readonly value: number;
-}) {
-  return unit === "kcal" && value >= 1000
-    ? `${formatNumber({
-        maximumFractionDigits: value % 1000 === 0 ? 0 : 1,
-        value: value / 1000,
-      })}k`
-    : unit === "€"
-      ? `€${formatNumber({ maximumFractionDigits: 1, value })}`
-      : formatNumber({
-          maximumFractionDigits: unit === "kcal" ? 0 : 1,
-          value,
-        });
-}
-
 function _formatShortDate({ dateKey }: { readonly dateKey: Domain.DateKey }) {
   return chartShortDateFormatter.format(
     CalendarMonthModel.dateFromDateKey({ dateKey })
@@ -1040,173 +1119,63 @@ function _formatShortDate({ dateKey }: { readonly dateKey: Domain.DateKey }) {
 
 const styles = StyleSheet.create({
   root: {
-    gap: spacing.xxxl,
+    gap: spacing.section,
   },
   chartSection: {
-    gap: spacing.xl,
+    gap: spacing.md,
+  },
+  metricScroller: {
+    marginHorizontal: -spacing.gutter,
   },
   metricSelector: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.xs,
-  },
-  metricSelectorButton: {
-    minHeight: 44,
-    minWidth: "22%",
-    flexGrow: 1,
-    flexBasis: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.xs,
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: spacing.sm,
-    backgroundColor: color.surface,
-  },
-  metricSelectorDot: {
-    width: 6,
-    height: 6,
-    borderRadius: radius.pill,
-  },
-  metricSelectorLabel: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  metricSelectorLabelSelected: {
-    color: color.text,
-  },
-  chartShell: {
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.md,
-    paddingTop: spacing.xl,
-    backgroundColor: color.surface,
-    ...shadow.card,
-  },
-  chartCanvas: {
-    position: "relative",
-    height: 232,
-  },
-  chartReferenceSummary: {
-    minWidth: 0,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "flex-end",
     gap: spacing.sm,
-    paddingHorizontal: spacing.xxl,
-    paddingBottom: 36,
+    paddingHorizontal: spacing.gutter,
   },
-  chartReferenceUnit: {
-    marginRight: "auto",
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  chartTargetReferenceSummary: {
-    color: color.text,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  chartPlotOverlay: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-  },
-  chartScaleMaximum: {
-    position: "absolute",
-    top: 4,
-    left: 2,
-    width: 32,
-    color: color.textMuted,
-    fontSize: 10,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: 12,
-    textAlign: "right",
-  },
-  chartScaleStep: {
-    position: "absolute",
-    left: 2,
-    width: 32,
-    color: color.textMuted,
-    fontSize: 10,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: 12,
-    textAlign: "right",
-  },
-  chartFooter: {
-    minWidth: 0,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: color.sheetBorder,
-    marginTop: spacing.xxxl,
-    paddingHorizontal: spacing.xxl,
-    paddingVertical: spacing.lg,
-  },
-  chartDateRange: {
-    flexShrink: 1,
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  chartLegend: {
+  metricChip: {
+    minHeight: layout.minTapTarget,
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
+    gap: spacing.sm,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: color.surface,
   },
-  legendItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
+  metricChipSelected: {
+    backgroundColor: color.surfaceRaised,
   },
-  legendMark: {
-    width: 14,
-    height: 3,
+  metricDot: {
+    width: 10,
+    height: 10,
     borderRadius: radius.pill,
   },
-  legendLabel: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
+  metricChipLabel: {
+    ...textStyle.small,
+  },
+  metricChipLabelSelected: {
+    color: color.text,
     fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
   },
   emptyText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.small,
+    paddingVertical: spacing.xxl,
+    textAlign: "center",
   },
   calendarSection: {
-    gap: spacing.md,
-    marginTop: spacing.xl,
+    gap: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: color.rule,
+    paddingTop: spacing.lg,
   },
   monthNavigator: {
-    minHeight: 44,
+    minHeight: layout.minTapTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.md,
   },
   monthLabel: {
-    color: color.text,
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
+    ...textStyle.heading,
   },
   monthControls: {
     flexDirection: "row",
@@ -1220,37 +1189,27 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   calendarBody: {
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.md,
-    backgroundColor: color.surface,
-    ...shadow.card,
+    gap: spacing.xs,
   },
   weekdayRow: {
     flexDirection: "row",
-    borderBottomWidth: 1,
-    borderBottomColor: color.sheetBorder,
   },
   weekdayLabel: {
+    ...textStyle.caption,
     minWidth: 0,
     flex: 1,
-    paddingVertical: spacing.sm,
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
+    paddingVertical: spacing.xs,
     textAlign: "center",
   },
   calendarGrid: {
-    padding: spacing.xs,
+    gap: spacing.xxs,
   },
   weekRow: {
     flexDirection: "row",
   },
   calendarCell: {
     minWidth: 0,
-    minHeight: 48,
+    minHeight: layout.minTapTarget + spacing.xs,
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -1261,24 +1220,22 @@ const styles = StyleSheet.create({
     opacity: 0.25,
   },
   calendarDay: {
+    ...textStyle.small,
     color: color.text,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    fontVariant: ["tabular-nums"],
   },
   calendarDayOutside: {
     color: color.textSubtle,
   },
   calendarDayUnrecorded: {
-    opacity: 0.38,
+    color: color.textMuted,
   },
   calendarDayFuture: {
     color: color.textSubtle,
-    fontWeight: tokens.type.weight.semibold,
-    opacity: 0.68,
   },
   calendarDayToday: {
-    color: color.primary,
+    color: color.accent,
+    fontWeight: tokens.type.weight.bold,
   },
   calendarStatus: {
     width: 7,
@@ -1288,12 +1245,11 @@ const styles = StyleSheet.create({
   calendarLegend: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: color.sheetBorder,
-    padding: spacing.md,
+    columnGap: spacing.lg,
+    rowGap: spacing.xs,
+    paddingTop: spacing.sm,
   },
   pressed: {
-    opacity: 0.82,
+    opacity: 0.72,
   },
 });
