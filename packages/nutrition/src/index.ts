@@ -12,6 +12,7 @@ import * as MigrationsService from "./migrations/index.ts";
 import * as NutritionReportsService from "./services/nutrition-reports.ts";
 import * as StoreService from "./services/store.ts";
 
+export * as DateKeyArithmetic from "./date-key-arithmetic.ts";
 export * as DefaultFoods from "./default-foods.ts";
 export * as Domain from "./domain.ts";
 export * as FoodQuickInput from "./food-quick-input.ts";
@@ -19,7 +20,10 @@ export * as Metadata from "./metadata.ts";
 export * as Measurements from "./measurements.ts";
 export * as MealComparisons from "./meal-comparisons.ts";
 export * as Migrations from "./migrations/index.ts";
+export * as PeriodSummary from "./period-summary.ts";
+export * as Reminders from "./reminders.ts";
 export * as Reporting from "./reporting.ts";
+export * as TargetMargin from "./target-margin.ts";
 export * as Utils from "./utils.ts";
 export {
   AppDataStoreService as AppDataStore,
