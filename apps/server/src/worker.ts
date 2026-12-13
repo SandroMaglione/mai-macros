@@ -1,7 +1,16 @@
+import {
+  AuthorizationServerMetadataPath,
+  McpPath,
+  McpProtectedResourceMetadataPath,
+  OAuthRegisterPath,
+  OAuthTokenPath,
+  ProtectedResourceMetadataPath,
+} from "@mai/api/http/oauth";
 import { Context, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { ClientAddressHeader, bodyLimitFor, routePath } from "./limits.ts";
+import { mcpChallenge } from "./mcp/challenge.ts";
 import { hasServerToken, unauthenticatedResponse } from "./unauthenticated.ts";
 import { WorkerEnv } from "./worker-env.ts";
 import type { MaiWorkerBindings } from "./worker-env.ts";
@@ -9,6 +18,23 @@ import type { MaiWorkerBindings } from "./worker-env.ts";
 export { MaiData } from "./data-object.ts";
 
 const OwnerObjectName = "owner";
+
+const OAuthMachinePaths: Record<string, string> = {
+  [ProtectedResourceMetadataPath]: "oauth-discovery",
+  [McpProtectedResourceMetadataPath]: "oauth-discovery",
+  [AuthorizationServerMetadataPath]: "oauth-discovery",
+  [OAuthRegisterPath]: "oauth-register",
+  [OAuthTokenPath]: "oauth-token",
+  [McpPath]: "mcp-unauthenticated",
+};
+
+const BearerIgnoringPrefixes: readonly string[] = [
+  "/auth/",
+  "/oauth/",
+  "/.well-known/",
+];
+
+const BearerCheckingPaths: readonly string[] = ["/auth/logout"];
 
 const _json = ({
   status,
@@ -42,14 +68,31 @@ const Forward = HttpRouter.add("*", "/*", (request) =>
     const client = request.headers["cf-connecting-ip"] ?? "unknown";
     const authorization = request.headers.authorization;
     const web = yield* HttpServerRequest.toWeb(request);
-    if (authorization === undefined || !hasServerToken(authorization)) {
+    const wellFormed =
+      authorization !== undefined && hasServerToken(authorization);
+    const ignoresBearer =
+      !BearerCheckingPaths.includes(path) &&
+      BearerIgnoringPrefixes.some((prefix) => path.startsWith(prefix));
+    if (!wellFormed || ignoresBearer) {
+      const machineClass = Option.fromNullishOr(OAuthMachinePaths[path]);
       const outcome = yield* Effect.promise(() =>
-        env.AUTH_THROTTLE.limit({ key: `unauthenticated:${client}` })
+        Option.match(machineClass, {
+          onNone: () =>
+            env.AUTH_THROTTLE.limit({ key: `unauthenticated:${client}` }),
+          onSome: (name) =>
+            env.OAUTH_THROTTLE.limit({ key: `${name}:${client}` }),
+        })
       );
       if (!outcome.success) {
         return _json({ status: 429, error: "rate_limited" });
       }
-      if (authorization !== undefined) {
+      if (!wellFormed && path === McpPath) {
+        return mcpChallenge({
+          origin: new URL(web.url).origin,
+          invalidToken: authorization !== undefined,
+        });
+      }
+      if (!wellFormed && authorization !== undefined) {
         return yield* unauthenticatedResponse({
           path,
           method: request.method,

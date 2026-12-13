@@ -1,0 +1,111 @@
+import { Caller, CurrentCaller } from "@mai/api/caller";
+import { McpPath } from "@mai/api/http/oauth";
+import { ReadTools, WriteTools } from "@mai/api/mcp/tools";
+import { scopeAllows } from "@mai/api/scopes";
+import { Effect, Layer, Option, Schema } from "effect";
+import { McpProtocol, McpServer } from "effect/ai";
+import { HttpRouter, HttpServerRequest } from "effect/http";
+
+import { bearerFromHeader } from "../authorize.ts";
+import { originOf } from "../github-login.ts";
+import { ClientAddressHeader } from "../limits.ts";
+import { ActiveCaller } from "../services/active-caller.ts";
+import { AuthFailures } from "../services/auth-failures.ts";
+import { Credentials } from "../services/credentials.ts";
+import { mcpChallenge } from "./challenge.ts";
+import { McpToolsLayer } from "./handlers.ts";
+import { OwnerDay } from "./owner-day.ts";
+
+export const McpInstructions = `Mai is the owner's personal food diary. Use it to log what they eat and to answer questions about their intake, targets and weight.
+
+- Dates: "today" is the owner's day in their own time zone, which the server knows. Every result names the date it resolved; repeat it when you confirm.
+- Before logging a food, search the catalog with search_foods and prefer a catalog food over a one-off entry. Create a food with create_food only from a real nutrition label, and only after searching; if a similar food exists, use it.
+- Amounts: never invent them. If the owner did not say how much and a photo does not show it clearly, ask. Mark each amount honestly: amountAccuracy measured only when the owner stated, weighed or read it, estimated when you judged it. One-off nutrient values are recorded when they come from a label or the owner, estimated when you approximated them.
+- After a write, tell the owner what was recorded, whether it was measured or estimated, and what remains against today's targets, and offer to undo it (each write returns an activityId).
+- Give every write a fresh idempotencyKey. Reuse a key only to retry the same call after an error or a lost response.
+- You can change, delete or undo only what this connection recorded. For anything else, ask the owner to use the Mai app.`;
+
+const _isWriter = McpServer.visibility(() =>
+  Effect.map(Effect.service(CurrentCaller), (caller) =>
+    scopeAllows({ granted: caller.scope, required: "agent" })
+  )
+);
+
+const McpAuthentication = HttpRouter.middleware<{
+  provides: CurrentCaller;
+}>()(
+  Effect.gen(function* () {
+    const credentials = yield* Credentials;
+    const failures = yield* AuthFailures;
+    return (httpEffect) =>
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const origin = originOf(request);
+        const token = bearerFromHeader(request.headers.authorization);
+        const clientAddress = request.headers[ClientAddressHeader] ?? "unknown";
+        if (Option.isNone(token)) {
+          return mcpChallenge({ origin, invalidToken: false });
+        }
+        const caller = yield* credentials.authenticate(token.value).pipe(
+          Effect.tapErrorTag("Unauthenticated", () =>
+            failures.record(clientAddress)
+          ),
+          Effect.option,
+          Effect.orDie
+        );
+        if (Option.isNone(caller)) {
+          return mcpChallenge({ origin, invalidToken: true });
+        }
+        const mcpCaller = scopeAllows({
+          granted: caller.value.scope,
+          required: "agent",
+        })
+          ? new Caller({ ...caller.value, scope: "agent" })
+          : caller.value;
+        return yield* httpEffect.pipe(
+          Effect.provideService(CurrentCaller, mcpCaller),
+          Effect.provideService(ActiveCaller, Option.some(mcpCaller))
+        );
+      });
+  })
+);
+
+const DailyReview = McpServer.prompt({
+  name: "daily_review",
+  title: "Review a day",
+  description:
+    "Review one diary day against its targets and point out what is missing or estimated.",
+  parameters: {
+    date: Schema.optional(Schema.String).annotate({
+      description: "YYYY-MM-DD, today or yesterday. Default today.",
+    }),
+  },
+  content: ({ date }) =>
+    Effect.succeed(
+      `Review my Mai diary for ${date ?? "today"}. Call get_day, then tell me in a few sentences: what I ate by meal, my totals against each target and what remains, which entries are estimated, and anything that looks missing, such as a meal with no entries, water or weight. If something seems wrong, ask me before changing it; do not log anything unless I say so.`
+    ),
+});
+
+export const McpRoutes = McpServer.layerHttp({
+  name: "mai",
+  version: "1.0.0",
+  description: "The owner's Mai food diary.",
+  instructions: McpInstructions,
+  path: McpPath,
+  protocols: [
+    McpProtocol.v2026_07_28,
+    McpProtocol.v2025_11_25,
+    McpProtocol.v2025_06_18,
+    McpProtocol.v2025_03_26,
+  ],
+  maxSessions: 256,
+  registrations: Layer.mergeAll(
+    McpServer.toolkit(ReadTools),
+    McpServer.toolkit(WriteTools).pipe(Layer.provide(_isWriter.layer)),
+    DailyReview
+  ),
+}).pipe(
+  Layer.provide(McpToolsLayer),
+  Layer.provide(McpAuthentication.layer),
+  Layer.provide(OwnerDay.layer)
+);

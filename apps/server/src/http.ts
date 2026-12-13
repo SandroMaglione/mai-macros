@@ -11,6 +11,7 @@ import {
   RevisionState,
 } from "@mai/api/http/api";
 import { HttpAuthentication, SessionOnly } from "@mai/api/http/authentication";
+import { OAuthConsentPath } from "@mai/api/http/oauth";
 import { Backups } from "@mai/nutrition/services/backup";
 import { Context, Effect, Layer, Option } from "effect";
 import { HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -18,6 +19,18 @@ import { HttpApiBuilder } from "effect/http-api";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { authorize } from "./authorize.ts";
+import {
+  LoginCookie,
+  LoginCookieOptions,
+  OAuthLoginPrefix,
+  gitHubAuthorizeUrl,
+  gitHubCallbackUrl,
+  originOf,
+  withQuery,
+} from "./github-login.ts";
+import { ConnectionsHandlers, OAuthHandlers } from "./oauth/handlers.ts";
+import { messagePage } from "./oauth/pages.ts";
+import { OAuthStore } from "./oauth/store.ts";
 import { ServerConfig } from "./config.ts";
 import { ClientAddressHeader } from "./limits.ts";
 import { AuthFailures } from "./services/auth-failures.ts";
@@ -56,35 +69,6 @@ const HttpAuthenticationLive = Layer.effect(
   })
 );
 
-const _withQuery = ({
-  base,
-  query,
-}: {
-  readonly base: string;
-  readonly query: Record<string, string>;
-}) => {
-  const url = new URL(base);
-  Object.entries(query).forEach(([key, value]) => {
-    url.searchParams.set(key, value);
-  });
-  return url.toString();
-};
-
-const LoginCookie = "__Host-mai-login";
-
-const LoginCookieOptions = {
-  path: "/",
-  secure: true,
-  httpOnly: true,
-  sameSite: "lax",
-} as const;
-
-const _callbackUrl = (request: HttpServerRequest.HttpServerRequest) =>
-  HttpServerRequest.toURL(request).pipe(
-    Option.map((url) => `${url.origin}/auth/github/callback`),
-    Option.getOrElse(() => "/auth/github/callback")
-  );
-
 const AuthHandlers = HttpApiBuilder.group(
   MaiHttpApi,
   "auth",
@@ -93,6 +77,7 @@ const AuthHandlers = HttpApiBuilder.group(
     const logins = yield* Logins;
     const github = yield* GitHub;
     const credentials = yield* Credentials;
+    const oauth = yield* OAuthStore;
     return handlers.handleAll({
       githubStart: ({ query, request }) =>
         Effect.gen(function* () {
@@ -111,14 +96,10 @@ const AuthHandlers = HttpApiBuilder.group(
             redirectUri: query.redirect_uri,
           });
           return yield* HttpServerResponse.redirect(
-            _withQuery({
-              base: "https://github.com/login/oauth/authorize",
-              query: {
-                client_id: config.gitHubApp.value.clientId,
-                redirect_uri: _callbackUrl(request),
-                state: login.state,
-                allow_signup: "false",
-              },
+            gitHubAuthorizeUrl({
+              clientId: config.gitHubApp.value.clientId,
+              request,
+              state: login.state,
             })
           ).pipe(
             HttpServerResponse.setCookie(LoginCookie, login.browserBinding, {
@@ -145,8 +126,52 @@ const AuthHandlers = HttpApiBuilder.group(
               HttpServerResponse.expireCookie(LoginCookie, LoginCookieOptions)
             );
           }
+          if (pending.value.redirectUri.startsWith(OAuthLoginPrefix)) {
+            const ownerAccount =
+              query.code === undefined
+                ? Option.none<string>()
+                : yield* github
+                    .accountIdForCode({
+                      app: config.gitHubApp.value,
+                      code: query.code,
+                      redirectUri: gitHubCallbackUrl(request),
+                    })
+                    .pipe(Effect.option);
+            const verified =
+              Option.isSome(ownerAccount) &&
+              ownerAccount.value === config.ownerGitHubAccountId &&
+              (yield* oauth.markOwnerVerified(
+                pending.value.redirectUri.slice(OAuthLoginPrefix.length)
+              ));
+            if (!verified) {
+              yield* Effect.logWarning(
+                "A GitHub sign-in for OAuth was refused"
+              );
+            }
+            return yield* (
+              verified
+                ? HttpServerResponse.redirect(
+                    withQuery({
+                      base: `${originOf(request)}${OAuthConsentPath}`,
+                      query: {
+                        request: pending.value.redirectUri.slice(
+                          OAuthLoginPrefix.length
+                        ),
+                      },
+                    })
+                  )
+                : messagePage({
+                    title: "Not allowed",
+                    message:
+                      "Only the owner of this Mai server can approve connections.",
+                    status: 403,
+                  })
+            ).pipe(
+              HttpServerResponse.expireCookie(LoginCookie, LoginCookieOptions)
+            );
+          }
           const deny = yield* HttpServerResponse.redirect(
-            _withQuery({
+            withQuery({
               base: pending.value.redirectUri,
               query: { error: "access_denied" },
             })
@@ -160,7 +185,7 @@ const AuthHandlers = HttpApiBuilder.group(
             .accountIdForCode({
               app: config.gitHubApp.value,
               code: query.code,
-              redirectUri: _callbackUrl(request),
+              redirectUri: gitHubCallbackUrl(request),
             })
             .pipe(Effect.option);
           if (
@@ -172,7 +197,7 @@ const AuthHandlers = HttpApiBuilder.group(
           }
           const code = yield* logins.issueCode(pending.value.codeChallenge);
           return yield* HttpServerResponse.redirect(
-            _withQuery({ base: pending.value.redirectUri, query: { code } })
+            withQuery({ base: pending.value.redirectUri, query: { code } })
           ).pipe(
             HttpServerResponse.expireCookie(LoginCookie, LoginCookieOptions)
           );
@@ -332,7 +357,13 @@ const SyncHandlers = HttpApiBuilder.group(
 );
 
 export const HttpApiRoutes = HttpApiBuilder.layer(MaiHttpApi).pipe(
-  Layer.provide([AuthHandlers, SessionHandlers, SyncHandlers]),
+  Layer.provide([
+    AuthHandlers,
+    SessionHandlers,
+    SyncHandlers,
+    OAuthHandlers,
+    ConnectionsHandlers,
+  ]),
   Layer.provide(HttpAuthenticationLive),
   Layer.provide(HttpServer.layerServices)
 );

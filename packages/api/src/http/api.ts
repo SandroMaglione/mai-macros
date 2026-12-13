@@ -19,6 +19,7 @@ import {
 import { ApiScope, RequiredScope } from "../scopes.ts";
 import { IanaTimeZone } from "../time-zone.ts";
 import { HttpAuthentication, SessionOnly } from "./authentication.ts";
+import { ConnectionsApi, OAuthApi } from "./oauth.ts";
 
 export const RevisionHeader = "mai-revision";
 
@@ -166,7 +167,9 @@ export class SyncApi extends HttpApiGroup.make("sync")
 export class MaiHttpApi extends HttpApi.make("mai")
   .add(AuthApi)
   .add(SessionApi)
-  .add(SyncApi) {}
+  .add(SyncApi)
+  .add(OAuthApi)
+  .add(ConnectionsApi) {}
 
 export { Forbidden };
 

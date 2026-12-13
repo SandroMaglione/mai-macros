@@ -1,0 +1,33 @@
+import { Schema } from "effect";
+
+export const ToolRefusalReason = Schema.Literals([
+  "unknown-food",
+  "unknown-portion",
+  "unknown-meal",
+  "unknown-entry",
+  "unknown-event",
+  "unknown-activity",
+  "invalid-date",
+  "future-date",
+  "amount-out-of-range",
+  "invalid-input",
+  "duplicate-food",
+  "no-meal-plan",
+  "not-allowed",
+  "idempotency-key-reused",
+  "nothing-to-undo",
+  "undo-refused",
+  "server-busy",
+]).annotate({
+  description:
+    "Why a tool call recorded nothing. The message says what to do next in a plain sentence.",
+});
+export type ToolRefusalReason = typeof ToolRefusalReason.Type;
+
+export class ToolRefused extends Schema.TaggedError<ToolRefused>()(
+  "ToolRefused",
+  {
+    reason: ToolRefusalReason,
+    message: Schema.String,
+  }
+) {}

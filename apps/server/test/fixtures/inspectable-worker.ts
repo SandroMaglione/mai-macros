@@ -60,6 +60,10 @@ export class InspectableMaiData extends MaiData {
     fixedNow = millis;
   }
 
+  restart(): void {
+    this.ctx.abort("Restarted by a test");
+  }
+
   scheduledAlarm(): number | null {
     return scheduledAlarm;
   }

@@ -127,6 +127,90 @@ const ServerMigrations: readonly {
       `INSERT INTO mai_server_schedule (id, next_check_at) VALUES (1, NULL)`,
     ],
   },
+  {
+    id: 3,
+    name: "mcp-oauth-connections",
+    statements: [
+      `CREATE TABLE mai_server_credentials_next (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('session', 'token', 'connection')),
+        name TEXT NOT NULL,
+        scope TEXT NOT NULL CHECK (scope IN ('read', 'agent', 'log', 'admin')),
+        secret_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER,
+        expires_at INTEGER,
+        revoked_at INTEGER,
+        connection_id TEXT,
+        CHECK ((kind = 'connection') = (connection_id IS NOT NULL))
+      )`,
+      `INSERT INTO mai_server_credentials_next
+        (id, kind, name, scope, secret_hash, created_at, last_used_at, expires_at, revoked_at)
+        SELECT id, kind, name, scope, secret_hash, created_at, last_used_at, expires_at, revoked_at
+        FROM mai_server_credentials`,
+      `DROP TABLE mai_server_credentials`,
+      `ALTER TABLE mai_server_credentials_next RENAME TO mai_server_credentials`,
+      `CREATE INDEX mai_server_credentials_by_connection ON mai_server_credentials(connection_id)`,
+      `CREATE TABLE mai_server_oauth_clients (
+        client_id TEXT PRIMARY KEY NOT NULL,
+        client_name TEXT NOT NULL,
+        redirect_uris TEXT NOT NULL CHECK (json_valid(redirect_uris)),
+        created_at INTEGER NOT NULL,
+        approved_at INTEGER
+      )`,
+      `CREATE TABLE mai_server_oauth_requests (
+        id TEXT PRIMARY KEY NOT NULL,
+        client_id TEXT NOT NULL,
+        redirect_uri TEXT NOT NULL,
+        code_challenge TEXT NOT NULL,
+        state TEXT,
+        requested_scope TEXT NOT NULL CHECK (requested_scope IN ('read', 'agent')),
+        resource TEXT NOT NULL,
+        browser_hash TEXT NOT NULL,
+        csrf_hash TEXT,
+        owner_verified_at INTEGER,
+        created_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE mai_server_oauth_codes (
+        code_hash TEXT PRIMARY KEY NOT NULL,
+        client_id TEXT NOT NULL,
+        redirect_uri TEXT NOT NULL,
+        code_challenge TEXT NOT NULL,
+        scope TEXT NOT NULL CHECK (scope IN ('read', 'agent')),
+        resource TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        redeemed_at INTEGER,
+        connection_id TEXT
+      )`,
+      `CREATE TABLE mai_server_oauth_connections (
+        id TEXT PRIMARY KEY NOT NULL,
+        client_id TEXT NOT NULL,
+        client_name TEXT NOT NULL,
+        redirect_uri TEXT NOT NULL,
+        scope TEXT NOT NULL CHECK (scope IN ('read', 'agent')),
+        resource TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        revoked_at INTEGER
+      )`,
+      `CREATE TABLE mai_server_oauth_refresh_tokens (
+        token_hash TEXT PRIMARY KEY NOT NULL,
+        connection_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used_at INTEGER
+      )`,
+      `CREATE INDEX mai_server_oauth_refresh_tokens_by_connection ON mai_server_oauth_refresh_tokens(connection_id)`,
+      `CREATE TABLE mai_server_mcp_idempotency (
+        principal_id TEXT NOT NULL,
+        idempotency_key TEXT NOT NULL,
+        tool TEXT NOT NULL,
+        request_hash TEXT NOT NULL,
+        response TEXT NOT NULL CHECK (json_valid(response)),
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (principal_id, idempotency_key)
+      )`,
+    ],
+  },
 ];
 
 export const runServerMigrations = Effect.gen(function* () {
