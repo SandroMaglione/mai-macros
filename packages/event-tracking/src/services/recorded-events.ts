@@ -398,3 +398,12 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
 ) {
   static readonly layer = Layer.effect(this)(this.make);
 }
+
+export const RecordedEventsInputSchemas = {
+  recordNow: _RecordNowInput,
+  recordOnPastDay: _RecordOnPastDayInput,
+  recordManyOnPastDay: _RecordManyOnPastDayInput,
+  listRecent: _ListRecentRecordedEventsInput,
+  listRange: _ListRecordedEventsRangeInput,
+  delete: _DeleteRecordedEventInput,
+};

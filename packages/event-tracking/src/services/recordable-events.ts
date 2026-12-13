@@ -329,3 +329,10 @@ export class RecordableEvents extends Context.Service<RecordableEvents>()(
 ) {
   static readonly layer = Layer.effect(this)(this.make);
 }
+
+export const RecordableEventsInputSchemas = {
+  create: _CreateRecordableEventInput,
+  update: _UpdateRecordableEventInput,
+  archive: _RecordableEventIdInput,
+  unarchive: _RecordableEventIdInput,
+};

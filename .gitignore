@@ -54,3 +54,6 @@ data
 scripts/food-catalogue.mjs
 .pnpm-store
 .effect-machine
+
+# Alchemy local state
+.alchemy

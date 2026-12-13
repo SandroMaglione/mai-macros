@@ -433,3 +433,10 @@ export class MealPlans extends Context.Service<MealPlans>()("MealPlans", {
 }) {
   static readonly layer = Layer.effect(this)(this.make);
 }
+
+export const MealPlansInputSchemas = {
+  get: _GetMealPlanInput,
+  create: _CreateMealPlanInput,
+  revise: _ReviseMealPlanInput,
+  setActive: _SetActiveMealPlanInput,
+};

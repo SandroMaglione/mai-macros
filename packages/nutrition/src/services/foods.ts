@@ -1280,3 +1280,24 @@ export function foodEditUsage({
     }),
   });
 }
+
+export const FoodsInputSchemas = {
+  deleteUnused: _GetFoodInput,
+  get: _GetFoodInput,
+  getMany: _GetFoodsInput,
+  inspectEdit: _GetFoodInput,
+  create: _CreateFoodInput,
+  copy: _CopyFoodInput,
+  previewFoodDetailsEdit: _EditFoodDetailsInput,
+  editFoodDetails: _EditFoodDetailsInput,
+  previewFoodMassVolumeConversionEdit: _SetFoodMassVolumeConversionInput,
+  setFoodMassVolumeConversion: _SetFoodMassVolumeConversionInput,
+  addFoodPortion: _AddFoodPortionInput,
+  previewFoodPortionEdit: _EditFoodPortionInput,
+  editFoodPortionEverywhere: _EditFoodPortionInput,
+  removeUnusedFoodPortion: _RemoveFoodPortionInput,
+  addFoodPrice: _AddFoodPriceInput,
+  editFoodPrice: _EditFoodPriceInput,
+  removeFoodPrice: _RemoveFoodPriceInput,
+  selectCurrentFoodPrice: _SelectCurrentFoodPriceInput,
+};

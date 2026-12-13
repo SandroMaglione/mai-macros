@@ -128,3 +128,38 @@ The removal of a recordable event from quick recording while preserving its reco
 - Editing a **Recordable Event** changes the name or emoji shown for all of its recorded events
 - Archiving a **Recordable Event** preserves all of its recorded events
 - Recorded events cannot be assigned to a future local day
+
+# Server Sync
+
+This context defines how the owner's data is kept on the server and shared between the phone, agents and reminders.
+
+## Language
+
+**Owner**:
+The one person whose data the server holds, identified by one GitHub account.
+
+**Credential**:
+A bearer token the server issued. A **Session** comes from signing in; an **API Token** is named and created by a session.
+_Avoid_: API key, password
+
+**Scope**:
+What a credential may do: **read** every read, **log** also records entries, weight, water, events and foods, **admin** also changes plans, imports backups and everything else.
+
+**Revision**:
+A number that increases with every committed write to the owner's data. Equal revisions mean equal data.
+
+**Snapshot**:
+The owner's full data in the backup format, compressed, together with its revision.
+
+**Write Seam**:
+The one service every write passes through. It knows the caller and the operation, and runs the write hooks.
+
+## Relationships
+
+- The server holds exactly one **Owner**
+- A **Session** always has the **admin** scope and expires; an **API Token** has the scope chosen when it was created and lasts until revoked
+- Only a **Session** creates, lists or revokes **Credentials**
+- Every committed write that changes rows increases the **Revision** by one, in the same transaction
+- A failed or empty write leaves the **Revision** unchanged
+- Importing a backup replaces all of the owner's data and is one write
+- The owner's reported time zone decides the local day of **Record Now** on the server

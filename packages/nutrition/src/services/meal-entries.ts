@@ -684,3 +684,14 @@ const _loggedQuantityFromInput = Effect.fn(
     portionSize: portion.size,
   });
 });
+
+export const MealEntriesInputSchemas = {
+  createOneOff: CreateOneOffEntryInput,
+  reviseOneOff: ReviseOneOffEntryInput,
+  listForDay: _ListMealEntriesForDayInput,
+  create: _CreateMealEntryInputSchema,
+  revise: _ReviseMealEntryInput,
+  copyToMeal: _CopyMealEntriesInput,
+  listRepeatSuggestions: _ListRepeatSuggestionsInput,
+  delete: _DeleteMealEntryInput,
+};

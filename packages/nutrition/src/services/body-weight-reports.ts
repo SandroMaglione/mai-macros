@@ -557,3 +557,7 @@ function _formatDateKey({ dateKey }: { readonly dateKey: DateKey }) {
 function _formatKilograms({ value }: { readonly value: number }) {
   return `${value.toFixed(value < 10 ? 1 : 0)} kg`;
 }
+
+export const BodyWeightReportsInputSchemas = {
+  getRange: _GetBodyWeightReportRangeInput,
+};
