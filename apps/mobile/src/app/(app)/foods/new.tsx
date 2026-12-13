@@ -75,7 +75,7 @@ export default function NewFoodScreen() {
 
         if (meal !== undefined) {
           expoRouter.replace({
-            pathname: "/days/[dateKey]/meals/[meal]/add",
+            pathname: "/days/[dateKey]/meals/[meal]",
             params: { dateKey, meal },
           });
           return;

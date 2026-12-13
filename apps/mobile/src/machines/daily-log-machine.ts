@@ -1,7 +1,6 @@
-import { MealComparisons, MealRepeats } from "@mai/nutrition";
+import { MealComparisons } from "@mai/nutrition";
 import * as Domain from "@mai/nutrition/domain";
 import * as DailyLogs from "@mai/nutrition/services/daily-logs";
-import * as MealEntries from "@mai/nutrition/services/meal-entries";
 import * as NutritionViews from "@mai/nutrition/services/nutrition-views";
 import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
@@ -18,25 +17,11 @@ export const DailyLogViewData = Schema.Struct({
   foods: Schema.Array(Domain.Food),
   mealEntries: Schema.Array(Domain.MealEntry),
   plan: Domain.Plan,
-  repeats: Schema.Array(MealRepeats.MealRepeatSuggestion),
 });
 
 export type DailyLogViewData = typeof DailyLogViewData.Type;
 
 const DayNotice = Schema.NullOr(Schema.String);
-
-export function previousMealFor({
-  data,
-  mealId,
-}: {
-  readonly data: DailyLogViewData;
-  readonly mealId: Domain.MealId;
-}) {
-  return (
-    data.repeats.find((suggestion) => suggestion.mealId === mealId)?.previous ??
-    null
-  );
-}
 
 export const DailyLogRouteStates = Machine.state({
   fields: { dateKey: Domain.DateKey },
@@ -49,12 +34,6 @@ export const DailyLogRouteStates = Machine.state({
       states: {
         Idle: {},
         Deleting: {},
-        Repeating: {
-          fields: {
-            mealEntryIds: Schema.Array(Domain.MealEntryId),
-            mealId: Domain.MealId,
-          },
-        },
         UpdatingMode: { fields: { mode: Domain.DailyLogMode } },
         UpdatingWater: {
           fields: { waterServings: Schema.NullOr(Domain.WaterServingCount) },
@@ -67,7 +46,6 @@ export const DailyLogRouteStates = Machine.state({
 export const DailyLogRouteEvents = Machine.events({
   DeleteDay: {},
   Reload: {},
-  RepeatMeal: { mealId: Domain.MealId },
   SetDayMode: { mode: Domain.DailyLogMode },
   SetWaterServings: {
     waterServings: Schema.NullOr(Domain.WaterServingCount),
@@ -93,7 +71,6 @@ const _loadDay = ({ dateKey }: { readonly dateKey: Domain.DateKey }) =>
       foods: view.foods,
       mealEntries: view.mealEntries,
       plan: view.day.selectedPlan,
-      repeats: view.repeats,
     };
   }).pipe(
     Effect.timed,
@@ -119,17 +96,6 @@ export const DailyLogRouteMachine = Machine.make({
           })
         )
       ),
-    repeatMeal: (input: MealEntries.CopyMealEntriesInput) =>
-      Effect.gen(function* () {
-        const mealEntries = yield* MealEntries.MealEntries;
-        const dateKey = yield* Schema.decodeEffect(Domain.DateKey)(
-          input.dateKey
-        );
-
-        yield* mealEntries.copyToMeal({ input });
-
-        return yield* _loadDay({ dateKey });
-      }),
     deleteDailyLog: (dateKey: Domain.DateKey) =>
       Effect.gen(function* () {
         const dailyLogs = yield* DailyLogs.DailyLogs;
@@ -239,31 +205,6 @@ export const DailyLogRouteMachine = Machine.make({
               },
             },
             Reload: { target: "Loading" },
-            RepeatMeal: {
-              guard: ({ ancestors, event }) =>
-                previousMealFor({
-                  data: ancestors.Ready.data,
-                  mealId: event.mealId,
-                }) !== null &&
-                !ancestors.Ready.data.mealEntries.some(
-                  (entry) => entry.mealId === event.mealId
-                ),
-              target: "Ready.Repeating",
-              update: {
-                Ready: ({ ancestors }) => ({
-                  ...ancestors.Ready,
-                  message: null,
-                }),
-              },
-              data: ({ ancestors, event }) => ({
-                mealEntryIds:
-                  previousMealFor({
-                    data: ancestors.Ready.data,
-                    mealId: event.mealId,
-                  })?.entries.map((entry) => entry.id) ?? [],
-                mealId: event.mealId,
-              }),
-            },
             SetDayMode: {
               target: "Ready.UpdatingMode",
               update: {
@@ -307,34 +248,6 @@ export const DailyLogRouteMachine = Machine.make({
                   message: remoteFailureMessage({
                     error,
                     fallback: "Could not delete this day. Please try again.",
-                  }),
-                }),
-              },
-            },
-          },
-        },
-        Repeating: {
-          invoke: {
-            src: "repeatMeal",
-            input: ({ ancestors, state }) => ({
-              dateKey: ancestors.Ready.data.dateKey,
-              mealEntryIds: state.mealEntryIds,
-              mealId: state.mealId,
-            }),
-            onDone: {
-              target: "Ready.Idle",
-              update: {
-                Ready: ({ output }) => ({ data: output, message: null }),
-              },
-            },
-            onFailure: {
-              target: "Ready.Idle",
-              update: {
-                Ready: ({ ancestors, error }) => ({
-                  ...ancestors.Ready,
-                  message: remoteFailureMessage({
-                    error,
-                    fallback: "Could not repeat this meal. Please try again.",
                   }),
                 }),
               },

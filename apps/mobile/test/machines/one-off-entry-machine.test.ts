@@ -45,6 +45,7 @@ const _history = Effect.all([
 const _navigation = () => {
   const replaced: Href[] = [];
   const layer = Layer.mock(Navigation, {
+    canGoBack: Effect.succeed(false),
     replace: (href) => Effect.sync(() => replaced.push(href)),
   });
 
@@ -193,7 +194,10 @@ describe("OneOffEntryMachine", () => {
           },
         ]);
         expect(navigation.replaced).toEqual([
-          { pathname: "/days/[dateKey]", params: { dateKey: pastDateKey } },
+          {
+            pathname: "/days/[dateKey]/meals/[meal]",
+            params: { dateKey: pastDateKey, meal: breakfastMealId },
+          },
         ]);
       }).pipe(Effect.scoped)
   );
@@ -388,7 +392,10 @@ describe("OneOffEntryMachine", () => {
 
       expect(deleted).toEqual([{ mealEntryId: noodlesId }]);
       expect(navigation.replaced).toEqual([
-        { pathname: "/days/[dateKey]", params: { dateKey: pastDateKey } },
+        {
+          pathname: "/days/[dateKey]/meals/[meal]",
+          params: { dateKey: pastDateKey, meal: breakfastMealId },
+        },
       ]);
     }).pipe(Effect.scoped)
   );

@@ -148,7 +148,7 @@ export function InsightRangeSelect({
 }
 
 const styles = StyleSheet.create({
-  keyboard: { flex: 1, backgroundColor: "#00000099" },
+  keyboard: { flex: 1, backgroundColor: color.overlay },
   backdrop: {
     flexGrow: 1,
     justifyContent: "center",

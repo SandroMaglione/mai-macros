@@ -2,9 +2,9 @@ import { nutrientTargetLabels } from "@/lib/nutrient-target-label";
 import { NutrientProgressFill } from "@/components/nutrition/nutrient-progress-fill";
 import { AppScreen } from "@/components/ui/app-screen";
 import { Button } from "@/components/ui/button";
-import { IconButton } from "@/components/ui/icon-button";
 import { LoadingView } from "@/components/ui/loading-view";
-import { AppHeader } from "@/components/ui/mai-header";
+import { BackBar } from "@/components/ui/back-bar";
+import { MealComparison } from "@/components/nutrition/meal-comparison";
 import { Notice } from "@/components/ui/notice";
 import {
   formatCurrencyMinor,
@@ -18,21 +18,23 @@ import {
   MacroDetailsRouteMachine,
   MacroDetailsSelectionEvents,
   MacroDetailsSelectionMachine,
-  type MacroDetailsRouteData,
 } from "@/machines/macro-details-machine";
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { shortDateLabel } from "@/lib/date-labels";
+import {
+  color,
+  layout,
+  radius,
+  spacing,
+  textStyle,
+  tokens,
+} from "@/theme/tokens";
 import * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
 import * as Utils from "@mai/nutrition/utils";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Array, Order } from "effect";
 import { router } from "expo-router";
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  RotateCcw,
-} from "lucide-react-native";
+import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react-native";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
 const FoodWeightMetricName = "foodWeightGrams";
@@ -102,7 +104,7 @@ const nutrientDetails = [
     colorValue: color.nutritionFiber,
     label: "Fiber",
     nutrientName: "fiberGrams",
-    trackColor: "#1d3a29",
+    trackColor: color.okSoft,
     unit: "g",
   },
   {
@@ -126,7 +128,7 @@ export function MacroDetailsRoute({
   meal,
 }: {
   readonly dateKey: Domain.DateKey;
-  readonly meal: Domain.MealId | undefined;
+  readonly meal: Domain.MealId;
 }) {
   const [snapshot, send] = useMachine(() =>
     MachineAtoms.make(MacroDetailsRouteMachine, { dateKey, meal })
@@ -158,20 +160,64 @@ export function MacroDetailsRoute({
     );
   }
 
-  return <MacroDetailsView data={routeState.value.data} />;
+  const { data } = routeState.value;
+
+  return (
+    <AppScreen contentStyle={styles.content} safeAreaEdges={["top"]} scroll>
+      <BackBar
+        detail={shortDateLabel({ dateKey: data.dateKey })}
+        label={data.mealLabel}
+        onPress={() => {
+          if (router.canGoBack()) {
+            router.back();
+            return;
+          }
+
+          router.replace({
+            pathname: "/days/[dateKey]/meals/[meal]",
+            params: { dateKey: data.dateKey, meal: data.meal },
+          });
+        }}
+      />
+      <Text accessibilityRole="header" style={styles.title}>
+        Nutrients and details
+      </Text>
+      <NutrientBreakdown
+        foods={data.foods}
+        mealEntries={data.mealEntries}
+        plan={data.plan}
+        withTarget={false}
+      />
+      {Array.isReadonlyArrayNonEmpty(data.mealEntries) ? (
+        <View style={styles.comparison}>
+          <MealComparison
+            baseline={data.comparison ?? undefined}
+            foods={data.foods}
+            mealEntries={data.mealEntries}
+            mealLabel={data.mealLabel}
+          />
+        </View>
+      ) : null}
+    </AppScreen>
+  );
 }
 
-function MacroDetailsView({ data }: { readonly data: MacroDetailsRouteData }) {
+export function NutrientBreakdown({
+  foods,
+  mealEntries,
+  plan,
+  withTarget,
+}: {
+  readonly foods: readonly Domain.Food[];
+  readonly mealEntries: readonly Domain.MealEntry[];
+  readonly plan: Domain.Plan;
+  readonly withTarget: boolean;
+}) {
   const [snapshot, send] = useMachine(() =>
     AtomMachine.make(MacroDetailsSelectionMachine)
   );
-  const meal = data.scope._tag === "Meal" ? data.scope.meal : null;
-  const mealEntries =
-    meal === null
-      ? data.mealEntries
-      : data.mealEntries.filter((mealEntry) => mealEntry.mealId === meal);
   const nutrition = Reporting.calculateMealEntriesNutrientTotals({
-    foods: data.foods,
+    foods,
     mealEntries,
   });
   const includeEstimates = snapshot.value.includeEstimates;
@@ -179,9 +225,7 @@ function MacroDetailsView({ data }: { readonly data: MacroDetailsRouteData }) {
   const entries = mealEntries
     .filter(Domain.isCatalogMealEntry)
     .flatMap((mealEntry) => {
-      const food = data.foods.find(
-        (candidate) => candidate.id === mealEntry.foodId
-      );
+      const food = foods.find((candidate) => candidate.id === mealEntry.foodId);
 
       return food === undefined
         ? []
@@ -201,178 +245,158 @@ function MacroDetailsView({ data }: { readonly data: MacroDetailsRouteData }) {
           ];
     });
   const weightTotals = Reporting.calculateMealEntriesWeightTotals({
-    foods: data.foods,
+    foods,
     mealEntries,
   });
   const costTotals = Reporting.calculateMealEntriesCostTotals({
-    foods: data.foods,
+    foods,
     mealEntries,
   });
-  const title =
-    meal === null
-      ? "Day details"
-      : (data.day.selectedPlan.meals.find((planMeal) => planMeal.id === meal)
-          ?.name ?? "Meal details");
-  const subtitle = data.dateKey;
+  const gramsPerCalorie = Reporting.calculateGramsPerCalorie({
+    energyKcal: nutrition.totals.energyKcal,
+    quantityGrams: weightTotals.quantityGrams,
+  });
+  const ratio =
+    weightTotals.resolvedEntriesCount !== weightTotals.entriesCount ||
+    nutrition.coverage.energyKcal < nutrition.entriesCount ||
+    gramsPerCalorie === null
+      ? "—"
+      : `${nutrition.estimatedCoverage.energyKcal > 0 ? "≈ " : ""}${formatNumber({ maximumFractionDigits: gramsPerCalorie < 1 ? 2 : 1, value: gramsPerCalorie })}`;
 
   return (
-    <AppScreen
-      contentStyle={styles.content}
-      safeAreaEdges={["top"]}
-      scroll
-      style={styles.headerSafeArea}
-    >
-      <AppHeader
-        embedded
-        leading={
-          <IconButton
-            accessibilityLabel="Back to day"
-            icon={ChevronLeft}
-            onPress={() => {
-              router.replace({
-                pathname: "/days/[dateKey]",
-                params: {
-                  dateKey: data.dateKey,
-                },
-              });
-            }}
-            variant="ghost"
-          />
-        }
-        shadow
-        style={styles.detailsHeader}
-        subtitle={subtitle}
-        title={title}
-      />
-
-      <View style={styles.nutrientList}>
-        <View style={styles.estimateControl}>
-          <View style={styles.nutrientCopy}>
-            <Text style={styles.controlTitle}>Include estimates</Text>
-          </View>
-          <Switch
-            accessibilityLabel="Include estimates"
-            value={includeEstimates}
-            onValueChange={() => {
-              send(MacroDetailsSelectionEvents.ToggleEstimates());
-            }}
-            trackColor={{ true: color.primary }}
-          />
+    <View style={styles.nutrientList}>
+      <View style={styles.estimateControl}>
+        <View style={styles.nutrientCopy}>
+          <Text style={styles.controlTitle}>Include estimates</Text>
         </View>
-        {nutrientDetails.map((nutrient) => {
-          const selected =
-            snapshot.value.selectedMetricName === nutrient.nutrientName;
-          const total = Reporting.getNutrientTotal({
-            nutrientName: nutrient.nutrientName,
-            totals,
-          });
+        <Switch
+          accessibilityLabel="Include estimates"
+          value={includeEstimates}
+          onValueChange={() => {
+            send(MacroDetailsSelectionEvents.ToggleEstimates());
+          }}
+          trackColor={{ true: color.accent }}
+        />
+      </View>
+      {nutrientDetails.map((nutrient) => {
+        const selected =
+          snapshot.value.selectedMetricName === nutrient.nutrientName;
+        const total = Reporting.getNutrientTotal({
+          nutrientName: nutrient.nutrientName,
+          totals,
+        });
 
-          return (
-            <View key={nutrient.nutrientName} style={styles.nutrientGroup}>
-              <NutrientRow
-                estimatedAmount={
-                  includeEstimates
-                    ? nutrition.estimated[nutrient.nutrientName]
-                    : 0
-                }
-                estimated={
-                  nutrition.missing[nutrient.nutrientName] > 0 ||
-                  (includeEstimates &&
-                    nutrition.estimatedCoverage[nutrient.nutrientName] > 0)
-                }
-                unknown={
-                  nutrition.coverage[nutrient.nutrientName] === 0 &&
-                  nutrition.entriesCount > 0
-                }
+        return (
+          <View key={nutrient.nutrientName} style={styles.nutrientGroup}>
+            <NutrientRow
+              estimatedAmount={
+                includeEstimates
+                  ? nutrition.estimated[nutrient.nutrientName]
+                  : 0
+              }
+              estimated={
+                nutrition.missing[nutrient.nutrientName] > 0 ||
+                (includeEstimates &&
+                  nutrition.estimatedCoverage[nutrient.nutrientName] > 0)
+              }
+              unknown={
+                nutrition.coverage[nutrient.nutrientName] === 0 &&
+                nutrition.entriesCount > 0
+              }
+              nutrient={nutrient}
+              onPress={() => {
+                send(
+                  MacroDetailsSelectionEvents.SelectMetric({
+                    metricName: nutrient.nutrientName,
+                  })
+                );
+              }}
+              selected={selected}
+              target={Reporting.getPlanNutrientTarget({
+                nutrientName: nutrient.nutrientName,
+                plan,
+              })}
+              total={total}
+              withTarget={withTarget}
+            />
+            {selected ? (
+              <NutrientContributors
+                entries={entries.filter(
+                  ({ food, mealEntry }) =>
+                    includeEstimates ||
+                    Reporting.resolveMealEntryNutrients({ food, mealEntry })[
+                      nutrient.nutrientName
+                    ]._tag === "Recorded"
+                )}
                 nutrient={nutrient}
-                onPress={() => {
-                  send(
-                    MacroDetailsSelectionEvents.SelectMetric({
-                      metricName: nutrient.nutrientName,
-                    })
-                  );
-                }}
-                selected={selected}
-                target={Reporting.getPlanNutrientTarget({
-                  nutrientName: nutrient.nutrientName,
-                  plan: data.day.selectedPlan,
-                })}
                 total={total}
-                withTarget={data.scope._tag === "Day"}
               />
-              {selected ? (
-                <NutrientContributors
-                  entries={entries.filter(
-                    ({ food, mealEntry }) =>
-                      includeEstimates ||
-                      Reporting.resolveMealEntryNutrients({ food, mealEntry })[
-                        nutrient.nutrientName
-                      ]._tag === "Recorded"
-                  )}
-                  nutrient={nutrient}
-                  total={total}
-                />
-              ) : null}
-            </View>
-          );
-        })}
+            ) : null}
+          </View>
+        );
+      })}
 
-        <View style={styles.secondaryMetricDivider}>
-          <View style={styles.secondaryMetricDividerLine} />
-          <Text style={styles.secondaryMetricDividerLabel}>
-            Secondary metrics
-          </Text>
-          <View style={styles.secondaryMetricDividerLine} />
-        </View>
+      <View style={styles.secondaryMetricDivider}>
+        <View style={styles.secondaryMetricDividerLine} />
+        <Text style={styles.secondaryMetricDividerLabel}>
+          Secondary metrics
+        </Text>
+        <View style={styles.secondaryMetricDividerLine} />
+      </View>
 
-        <View style={styles.nutrientGroup}>
-          <WeightRow
-            isComplete={
-              weightTotals.resolvedEntriesCount === weightTotals.entriesCount
-            }
-            onPress={() => {
-              send(
-                MacroDetailsSelectionEvents.SelectMetric({
-                  metricName: FoodWeightMetricName,
-                })
-              );
-            }}
-            selected={
-              snapshot.value.selectedMetricName === FoodWeightMetricName
-            }
+      <View style={styles.nutrientGroup}>
+        <WeightRow
+          isComplete={
+            weightTotals.resolvedEntriesCount === weightTotals.entriesCount
+          }
+          onPress={() => {
+            send(
+              MacroDetailsSelectionEvents.SelectMetric({
+                metricName: FoodWeightMetricName,
+              })
+            );
+          }}
+          selected={snapshot.value.selectedMetricName === FoodWeightMetricName}
+          total={weightTotals.quantityGrams}
+        />
+        {snapshot.value.selectedMetricName === FoodWeightMetricName ? (
+          <WeightContributors
+            entries={entries}
             total={weightTotals.quantityGrams}
           />
-          {snapshot.value.selectedMetricName === FoodWeightMetricName ? (
-            <WeightContributors
-              entries={entries}
-              total={weightTotals.quantityGrams}
-            />
-          ) : null}
-        </View>
-        <View style={styles.nutrientGroup}>
-          <CostRow
-            isComplete={
-              costTotals.resolvedEntriesCount === costTotals.entriesCount
-            }
-            onPress={() => {
-              send(
-                MacroDetailsSelectionEvents.SelectMetric({
-                  metricName: FoodCostMetricName,
-                })
-              );
-            }}
-            selected={snapshot.value.selectedMetricName === FoodCostMetricName}
+        ) : null}
+      </View>
+      <View
+        accessible
+        accessibilityLabel={`Weight per calorie ${ratio} grams per kilocalorie`}
+        style={[styles.nutrientGroup, styles.ratioRow]}
+      >
+        <Text style={styles.nutrientLabel}>Weight / calorie</Text>
+        <Text style={styles.ratioValue}>{ratio} g/kcal</Text>
+      </View>
+      <View style={styles.nutrientGroup}>
+        <CostRow
+          isComplete={
+            costTotals.resolvedEntriesCount === costTotals.entriesCount
+          }
+          onPress={() => {
+            send(
+              MacroDetailsSelectionEvents.SelectMetric({
+                metricName: FoodCostMetricName,
+              })
+            );
+          }}
+          selected={snapshot.value.selectedMetricName === FoodCostMetricName}
+          totalMinor={costTotals.costMinorByCurrency.EUR}
+        />
+        {snapshot.value.selectedMetricName === FoodCostMetricName ? (
+          <CostContributors
+            entries={entries}
             totalMinor={costTotals.costMinorByCurrency.EUR}
           />
-          {snapshot.value.selectedMetricName === FoodCostMetricName ? (
-            <CostContributors
-              entries={entries}
-              totalMinor={costTotals.costMinorByCurrency.EUR}
-            />
-          ) : null}
-        </View>
+        ) : null}
       </View>
-    </AppScreen>
+    </View>
   );
 }
 
@@ -1046,9 +1070,6 @@ const styles = StyleSheet.create({
     lineHeight: tokens.type.lineHeight.sm,
     marginTop: spacing.xs,
   },
-  headerSafeArea: {
-    backgroundColor: color.header,
-  },
   centered: {
     flex: 1,
     justifyContent: "center",
@@ -1058,15 +1079,34 @@ const styles = StyleSheet.create({
   },
   content: {
     gap: 0,
+    paddingHorizontal: spacing.gutter,
+    paddingTop: spacing.xs,
     paddingBottom: spacing.xxl,
     backgroundColor: color.bg,
   },
-  detailsHeader: {
+  title: {
+    ...textStyle.title2,
+    marginTop: spacing.sm,
     marginBottom: spacing.xl,
+  },
+  comparison: {
+    marginTop: spacing.xl,
+  },
+  ratioRow: {
+    minHeight: layout.rowHeight,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: color.surface,
+  },
+  ratioValue: {
+    ...textStyle.number,
   },
   nutrientList: {
     overflow: "hidden",
-    borderRadius: radius.lg,
+    borderRadius: radius.card,
     backgroundColor: color.surface,
   },
   nutrientGroup: {
@@ -1097,11 +1137,11 @@ const styles = StyleSheet.create({
     minHeight: 76,
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.xl,
+    paddingVertical: spacing.lg,
     backgroundColor: color.surface,
   },
   nutrientRowSelected: {
-    backgroundColor: color.primarySoft,
+    backgroundColor: color.surfaceRaised,
   },
   pressed: {
     opacity: 0.84,

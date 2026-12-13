@@ -290,7 +290,7 @@ describe("CreateFoodMachine", () => {
         expect(calls).toEqual([
           {
             replace: {
-              pathname: "/days/[dateKey]/meals/[meal]/add",
+              pathname: "/days/[dateKey]/meals/[meal]",
               params: {
                 dateKey: "2020-01-02",
                 foodId: "11111111-1111-4111-8111-111111111111",

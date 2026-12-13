@@ -1,3 +1,4 @@
+import { MetricChip } from "@/components/ui/metric-chip";
 import { PillButton } from "@/components/ui/pill-button";
 import { useMachine } from "@/hooks/use-machine";
 import { todayDateKey } from "@/lib/date-keys";
@@ -8,9 +9,9 @@ import {
   DailyBodyWeightMachine,
   DailyBodyWeightStates,
 } from "@/machines/daily-body-weight-machine";
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import type * as Domain from "@mai/nutrition/domain";
-import { Trash2 } from "lucide-react-native";
+import { Trash2, Weight } from "lucide-react-native";
 import {
   Alert,
   Pressable,
@@ -37,59 +38,50 @@ export function DayWeightRow({
 
   if (DailyBodyWeightStates.matches(snapshot, "Loading")) {
     return (
-      <View style={styles.card}>
-        <View style={styles.copy}>
-          <Text style={styles.label}>Weight</Text>
-          <Text style={styles.detail}>Loading</Text>
-        </View>
-      </View>
+      <MetricChip
+        accessibilityLabel="Weight loading"
+        icon={Weight}
+        label="Weight"
+        style={styles.chip}
+        tone="warm"
+      />
     );
   }
 
   if (DailyBodyWeightStates.matches(snapshot, "Failed")) {
     return (
-      <View style={styles.card}>
-        <View style={styles.copy}>
-          <Text style={styles.label}>Weight</Text>
-          <Text style={styles.error}>
-            {message ?? "Could not load the weight for this day."}
-          </Text>
-        </View>
-        <PillButton
-          label="Retry"
-          onPress={() => {
-            send(DailyBodyWeightEvents.Retry());
-          }}
-        />
-      </View>
+      <MetricChip
+        accessibilityHint={message ?? "Could not load the weight for this day."}
+        accessibilityLabel="Weight unavailable, try again"
+        icon={Weight}
+        label="Weight · Retry"
+        onPress={() => {
+          send(DailyBodyWeightEvents.Retry());
+        }}
+        style={styles.chip}
+        tone="warm"
+      />
     );
   }
 
   if (DailyBodyWeightStates.matches(snapshot, "Logged") && entry !== null) {
+    const amount = formatNumber({
+      maximumFractionDigits: 2,
+      value: entry.weightKilograms,
+    });
+
     return (
-      <Pressable
-        accessibilityHint="Edits the weight for this day"
-        accessibilityLabel={`Weight ${formatNumber({ maximumFractionDigits: 2, value: entry.weightKilograms })} kilograms`}
-        accessibilityRole="button"
+      <MetricChip
+        accessibilityHint={message ?? "Edits the weight for this day"}
+        accessibilityLabel={`Weight ${amount} kilograms`}
+        icon={Weight}
+        label={message === null ? `${amount} kg` : `${amount} kg · failed`}
         onPress={() => {
           send(DailyBodyWeightEvents.Edit());
         }}
-        style={({ pressed }) => [styles.card, pressed ? styles.pressed : null]}
-      >
-        <View style={styles.copy}>
-          <Text style={styles.label}>Weight</Text>
-          {message === null ? null : (
-            <Text style={styles.error}>{message}</Text>
-          )}
-        </View>
-        <Text style={styles.value}>
-          {formatNumber({
-            maximumFractionDigits: 2,
-            value: entry.weightKilograms,
-          })}{" "}
-          <Text style={styles.detail}>kg</Text>
-        </Text>
-      </Pressable>
+        style={styles.chip}
+        tone="warm"
+      />
     );
   }
 
@@ -106,8 +98,14 @@ export function DayWeightRow({
         }}
         style={styles.copy}
       >
-        <Text style={styles.label}>Weight</Text>
-        <Text style={message === null ? styles.detail : styles.error}>
+        <View style={styles.labelRow}>
+          <Weight color={color.warm} size={18} strokeWidth={1.9} />
+          <Text style={styles.label}>Weight</Text>
+        </View>
+        <Text
+          numberOfLines={2}
+          style={message === null ? styles.detail : styles.error}
+        >
           {message ??
             (entry === null
               ? previousEntry === null
@@ -182,13 +180,18 @@ export function DayWeightRow({
 }
 
 const styles = StyleSheet.create({
+  chip: {
+    flexBasis: "40%",
+    flexGrow: 1,
+  },
   card: {
-    minHeight: 56,
+    minHeight: layout.chipHeight,
+    flexBasis: "100%",
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    borderRadius: radius.lg,
-    backgroundColor: color.surface,
+    borderRadius: radius.chip,
+    backgroundColor: color.warmSoft,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
@@ -197,50 +200,38 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: spacing.xxs,
   },
+  labelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
   label: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    letterSpacing: 0.7,
-    lineHeight: tokens.type.lineHeight.xs,
-    textTransform: "uppercase",
+    ...textStyle.small,
+    color: color.warm,
+    fontWeight: textStyle.bodyStrong.fontWeight,
   },
   detail: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    lineHeight: tokens.type.lineHeight.xs,
+    ...textStyle.caption,
   },
   error: {
+    ...textStyle.caption,
     color: color.dangerText,
-    fontSize: tokens.type.size.xs,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  value: {
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.bold,
-    fontVariant: ["tabular-nums"],
   },
   inputShell: {
-    minHeight: 34,
-    width: 92,
+    minHeight: layout.minTapTarget,
+    width: 96,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs,
-    borderRadius: radius.pill,
-    backgroundColor: color.surfaceRaised,
+    borderRadius: radius.field,
+    backgroundColor: color.field,
     paddingHorizontal: spacing.md,
   },
   input: {
+    ...textStyle.bodyStrong,
     minWidth: 0,
     flex: 1,
-    color: color.text,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
     fontVariant: ["tabular-nums"],
     padding: 0,
-  },
-  pressed: {
-    opacity: 0.82,
   },
 });
