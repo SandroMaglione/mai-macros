@@ -23,7 +23,7 @@ import { Sockets } from "./sockets.ts";
 const SessionLifetimeMillis = 180 * 24 * 60 * 60 * 1000;
 const LastUsedResolutionMillis = 60 * 1000;
 
-const TokenPattern = /^mai_([a-f0-9]{20})_([A-Za-z0-9_-]{43})$/;
+export const TokenPattern = /^mai_([a-f0-9]{20})_([A-Za-z0-9_-]{43})$/;
 
 const CredentialRow = Schema.Struct({
   id: CredentialId,

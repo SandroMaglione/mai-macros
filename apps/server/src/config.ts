@@ -11,6 +11,8 @@ import {
 export const ServerStage = Schema.Literals(["prod", "preview", "dev", "test"]);
 export type ServerStage = typeof ServerStage.Type;
 
+const DevLoginStages: readonly ServerStage[] = ["dev", "test"];
+
 const GitHubAccountId = Schema.String.check(Schema.isPattern(/^[0-9]+$/));
 
 export interface GitHubAppConfig {
@@ -56,7 +58,7 @@ export class ServerConfig extends Context.Service<
           clientSecret: secret,
         })),
         appRedirectUri,
-        devLoginEnabled: devLogin && stage !== "prod",
+        devLoginEnabled: devLogin && DevLoginStages.includes(stage),
       };
     })
   );

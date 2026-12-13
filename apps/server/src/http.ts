@@ -19,6 +19,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { authorize } from "./authorize.ts";
 import { ServerConfig } from "./config.ts";
+import { ClientAddressHeader } from "./limits.ts";
+import { AuthFailures } from "./services/auth-failures.ts";
 import { gzip, textFromUpload } from "./snapshot.ts";
 import { Credentials } from "./services/credentials.ts";
 import { GitHub } from "./services/github.ts";
@@ -32,14 +34,20 @@ const HttpAuthenticationLive = Layer.effect(
   HttpAuthentication,
   Effect.gen(function* () {
     const credentials = yield* Credentials;
+    const failures = yield* AuthFailures;
     return HttpAuthentication.of({
       bearer: (httpEffect, { credential, endpoint }) =>
-        authorize({
-          token: Option.some(credential),
-          annotations: endpoint.annotations,
-          sessionOnly: Context.get(endpoint.annotations, SessionOnly),
-        }).pipe(
+        HttpServerRequest.HttpServerRequest.pipe(
+          Effect.flatMap((request) =>
+            authorize({
+              token: Option.some(credential),
+              annotations: endpoint.annotations,
+              sessionOnly: Context.get(endpoint.annotations, SessionOnly),
+              clientAddress: request.headers[ClientAddressHeader] ?? "unknown",
+            })
+          ),
           Effect.provideService(Credentials, credentials),
+          Effect.provideService(AuthFailures, failures),
           Effect.flatMap((caller) =>
             Effect.provideService(httpEffect, CurrentCaller, caller)
           )
@@ -61,6 +69,15 @@ const _withQuery = ({
   });
   return url.toString();
 };
+
+const LoginCookie = "__Host-mai-login";
+
+const LoginCookieOptions = {
+  path: "/",
+  secure: true,
+  httpOnly: true,
+  sameSite: "lax",
+} as const;
 
 const _callbackUrl = (request: HttpServerRequest.HttpServerRequest) =>
   HttpServerRequest.toURL(request).pipe(
@@ -89,36 +106,52 @@ const AuthHandlers = HttpApiBuilder.group(
               status: 503,
             });
           }
-          const state = yield* logins.start({
+          const login = yield* logins.start({
             codeChallenge: query.code_challenge,
             redirectUri: query.redirect_uri,
           });
-          return HttpServerResponse.redirect(
+          return yield* HttpServerResponse.redirect(
             _withQuery({
               base: "https://github.com/login/oauth/authorize",
               query: {
                 client_id: config.gitHubApp.value.clientId,
                 redirect_uri: _callbackUrl(request),
-                state,
+                state: login.state,
                 allow_signup: "false",
               },
+            })
+          ).pipe(
+            HttpServerResponse.setCookie(LoginCookie, login.browserBinding, {
+              ...LoginCookieOptions,
+              maxAge: "10 minutes",
             })
           );
         }).pipe(Effect.orDie),
       githubCallback: ({ query, request }) =>
         Effect.gen(function* () {
-          const pending = yield* logins.takePending(query.state ?? "");
+          const browserBinding = request.cookies[LoginCookie];
+          const pending =
+            query.state === undefined || browserBinding === undefined
+              ? Option.none()
+              : yield* logins.takePending({
+                  state: query.state,
+                  browserBinding,
+                });
           if (Option.isNone(pending) || Option.isNone(config.gitHubApp)) {
-            return HttpServerResponse.text(
-              "This sign-in expired. Start again from the app.",
+            return yield* HttpServerResponse.text(
+              "This sign-in expired or was started in another browser. Start again from the app.",
               { status: 400 }
+            ).pipe(
+              HttpServerResponse.expireCookie(LoginCookie, LoginCookieOptions)
             );
           }
-          const deny = HttpServerResponse.redirect(
+          const deny = yield* HttpServerResponse.redirect(
             _withQuery({
               base: pending.value.redirectUri,
               query: { error: "access_denied" },
             })
+          ).pipe(
+            HttpServerResponse.expireCookie(LoginCookie, LoginCookieOptions)
           );
           if (query.code === undefined) {
             return deny;
@@ -138,8 +171,10 @@ const AuthHandlers = HttpApiBuilder.group(
             return deny;
           }
           const code = yield* logins.issueCode(pending.value.codeChallenge);
-          return HttpServerResponse.redirect(
+          return yield* HttpServerResponse.redirect(
             _withQuery({ base: pending.value.redirectUri, query: { code } })
+          ).pipe(
+            HttpServerResponse.expireCookie(LoginCookie, LoginCookieOptions)
           );
         }).pipe(Effect.orDie),
       token: ({ payload }) =>
@@ -243,12 +278,20 @@ const SyncHandlers = HttpApiBuilder.group(
       import: ({ payload }) =>
         Effect.gen(function* () {
           const json = yield* textFromUpload(payload).pipe(
-            Effect.mapError(
-              () =>
-                new ImportRejected({
-                  message: "The upload is not a readable backup file.",
-                })
-            )
+            Effect.catchTags({
+              ByteLimitExceeded: ({ limitBytes }) =>
+                Effect.fail(
+                  new ImportRejected({
+                    message: `The backup is larger than ${limitBytes / (1024 * 1024)} MiB once decompressed.`,
+                  })
+                ),
+              StreamUnreadable: () =>
+                Effect.fail(
+                  new ImportRejected({
+                    message: "The upload is not a readable backup file.",
+                  })
+                ),
+            })
           );
           yield* writes.run({
             operation: "Sync.import",

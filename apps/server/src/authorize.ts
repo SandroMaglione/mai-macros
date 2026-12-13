@@ -4,6 +4,7 @@ import { RequiredScope, scopeAllows } from "@mai/api/scopes";
 import { Context, Effect, Option, Redacted } from "effect";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { AuthFailures } from "./services/auth-failures.ts";
 import { Credentials } from "./services/credentials.ts";
 
 const BearerPattern = /^Bearer (\S+)$/;
@@ -18,14 +19,23 @@ export const authorize = Effect.fn("authorize")(
     readonly token: Option.Option<Redacted.Redacted<string>>;
     readonly annotations: Context.Context<never>;
     readonly sessionOnly: boolean;
+    readonly clientAddress: string;
   }) {
     const credentials = yield* Credentials;
+    const failures = yield* AuthFailures;
     if (Option.isNone(options.token)) {
+      yield* failures.record(options.clientAddress);
       return yield* new Unauthenticated({
         message: "A bearer token is required.",
       });
     }
-    const caller: Caller = yield* credentials.authenticate(options.token.value);
+    const caller: Caller = yield* credentials
+      .authenticate(options.token.value)
+      .pipe(
+        Effect.tapErrorTag("Unauthenticated", () =>
+          failures.record(options.clientAddress)
+        )
+      );
     const required = Context.get(options.annotations, RequiredScope);
     if (!scopeAllows({ granted: caller.scope, required })) {
       return yield* new Forbidden({
