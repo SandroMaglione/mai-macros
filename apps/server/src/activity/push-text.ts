@@ -2,6 +2,7 @@ import type { ActivityEntry, PlainActivitySummary } from "@mai/api/activity";
 import { Match } from "effect";
 
 const _kcal = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
+const _litres = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 const _kg = new Intl.NumberFormat("en-GB", {
   maximumFractionDigits: 1,
   minimumFractionDigits: 1,
@@ -49,7 +50,7 @@ const _describe = ({
     })),
     Match.tag("WaterSet", (water) => ({
       what: "Water logged",
-      body: `${water.servings ?? 0} servings on ${water.dateKey}`,
+      body: `${_litres.format((water.servings ?? 0) / 4)} litres on ${water.dateKey}`,
     })),
     Match.tag("DayModeSet", (day) => ({
       what: `${day.dateKey} marked ${day.mode}`,

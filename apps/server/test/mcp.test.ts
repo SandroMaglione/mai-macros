@@ -378,9 +378,10 @@ describe("mcp endpoint", () => {
           expect(summary.endDate).toBe("2026-12-10");
           expect(summary.startDate).toBe("2026-12-04");
           expect(summary.accounting.countedDayCount).toBe(1);
-          expect(summary.maintenance._tag).toBe(
-            "MaintenanceEstimateUnavailable"
-          );
+          expect(summary.maintenance.estimate).toBeNull();
+          expect(
+            summary.maintenance.missing.map((item) => item.reason)
+          ).toContain("too-few-counted-days");
           expect(summary.maintenanceExplanation).toMatch(
             /No maintenance estimate yet/
           );
@@ -416,7 +417,7 @@ describe("mcp endpoint", () => {
             arguments: { limit: 5 },
           });
           expect(activity.isError).toBe(false);
-          expect(activity.text).toMatch(/by Claude/);
+          expect(activity.text).toMatch(/Lunch logged/);
         }),
       });
     }).pipe(Effect.scoped, Effect.provide(Server))
@@ -617,17 +618,17 @@ describe("mcp endpoint", () => {
 
           yield* callTool({
             name: "add_water",
-            arguments: { servings: 2, idempotencyKey: "water-key-0001" },
+            arguments: { litres: 0.5, idempotencyKey: "water-key-0001" },
           });
           const water = yield* callTool({
             name: "add_water",
-            arguments: { servings: 1, idempotencyKey: "water-key-0002" },
+            arguments: { litres: 0.25, idempotencyKey: "water-key-0002" },
           }).pipe(Effect.flatMap(decodeStructured(AddedWater)));
-          expect(water.waterServings).toBe(3);
+          expect(water.waterLitres).toBe(0.75);
           yield* _refusal({
             name: "add_water",
-            arguments: { servings: 0, idempotencyKey: "water-key-0003" },
-            expect: /whole number from 1 to 20/,
+            arguments: { litres: 0, idempotencyKey: "water-key-0003" },
+            expect: /from 0.25 to 5, in steps of 0.25 litres/,
           });
 
           const walked = yield* callTool({
@@ -639,7 +640,7 @@ describe("mcp endpoint", () => {
             name: "recent_activity",
             arguments: { limit: 1 },
           });
-          expect(walkActivity.text).toMatch(/Event recorded by Claude/);
+          expect(walkActivity.text).toMatch(/Event recorded/);
           expect(walkActivity.text).toMatch(/🚶 Walk/);
           yield* _refusal({
             name: "record_event",
@@ -726,7 +727,7 @@ describe("mcp endpoint", () => {
           const day = yield* _getDay(undefined);
           expect(day).toMatchObject({
             weightKilograms: 72.4,
-            waterServings: 3,
+            waterLitres: 0.75,
             events: ["Walk"],
             eventTypes: ["Walk"],
           });
@@ -908,7 +909,7 @@ describe("mcp endpoint", () => {
           yield* _refusal({
             name: "log_weight",
             arguments: { kilograms: 90, idempotencyKey: "log-token-weight-1" },
-            expect: /did not record, so nothing was saved/,
+            expect: /already recorded a weight for 2026-12-10/,
           });
         }),
       });
