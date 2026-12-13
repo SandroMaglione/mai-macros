@@ -4,7 +4,7 @@ import { Machine } from "@typeonce/effect-machine";
 import { Array, Effect, Option, Schema } from "effect";
 
 import { dateKeyFromDate } from "../lib/date-keys.ts";
-import { isInsideNutritionTargetMargin } from "../lib/nutrition-target-trend.ts";
+import { isNutritionReportDayOnTarget } from "@mai/nutrition/target-margin";
 
 export const NutritionTrendMetric = Schema.Literals([
   "energyKcal",
@@ -114,16 +114,7 @@ export const NutritionCalendarMonth = {
     return report.days.map((day) => ({
       dateKey: day.dateKey,
       hasEntries: Array.isReadonlyArrayNonEmpty(day.entries),
-      isInsideTargetMargin:
-        day.isInsideExpectedPlanRange &&
-        Array.isReadonlyArrayNonEmpty(day.targetStatuses) &&
-        day.targetStatuses.every((status) =>
-          isInsideNutritionTargetMargin({
-            actual: status.value,
-            semantics: status.semantics,
-            target: status.amount,
-          })
-        ),
+      isInsideTargetMargin: isNutritionReportDayOnTarget({ day }),
       mode: day.dailyLog.mode,
     }));
   },
