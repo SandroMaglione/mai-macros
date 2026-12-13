@@ -330,4 +330,37 @@ describe("remote services", () => {
       expect(list).toHaveLength(1);
     }).pipe(Effect.provide(InProcessRemoteLayer))
   );
+  it.effect(
+    "fails invalid input with a typed SchemaError, like the local services",
+    () =>
+      Effect.gen(function* () {
+        const mealEntries = yield* MealEntries;
+        const recordedEvents = yield* RecordedEvents;
+        const bodyWeights = yield* BodyWeights;
+        const emptyCopy = yield* mealEntries
+          .copyToMeal({
+            input: {
+              dateKey,
+              mealId: "11111111-1111-4111-8111-111111111111",
+              mealEntryIds: [],
+            },
+          })
+          .pipe(Effect.flip);
+        expect(emptyCopy._tag).toBe("SchemaError");
+        const malformedDay = yield* mealEntries
+          .listForDay({ input: { dateKey: "20-06-2026" } })
+          .pipe(Effect.flip);
+        expect(malformedDay._tag).toBe("SchemaError");
+        const malformedRange = yield* recordedEvents
+          .listRange({
+            input: { startDateKey: "not-a-day", endDateKey: dateKey },
+          })
+          .pipe(Effect.flip);
+        expect(malformedRange._tag).toBe("SchemaError");
+        const malformedWeight = yield* bodyWeights
+          .findByDate({ input: { dateKey: "yesterday" } })
+          .pipe(Effect.flip);
+        expect(malformedWeight._tag).toBe("SchemaError");
+      }).pipe(Effect.provide(InProcessRemoteLayer))
+  );
 });

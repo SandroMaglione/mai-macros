@@ -1,9 +1,12 @@
-import { MealEntries } from "@mai/nutrition/services/meal-entries";
+import {
+  MealEntries,
+  MealEntriesInputSchemas,
+} from "@mai/nutrition/services/meal-entries";
 import { NutritionStoreError } from "@mai/nutrition/services/store";
 import { Effect, Layer } from "effect";
 
 import { MaiRpcClient } from "./rpc-client.ts";
-import { asStoreFailure } from "./transport.ts";
+import { asStoreFailure, sendValid } from "./transport.ts";
 
 const remote = asStoreFailure((cause) => new NutritionStoreError({ cause }));
 
@@ -13,21 +16,72 @@ export const RemoteMealEntriesLayer = Layer.effect(
     const client = yield* MaiRpcClient;
     return MealEntries.of({
       createOneOff: ({ input }) =>
-        remote(client["MealEntries.createOneOff"](input)),
+        remote(
+          sendValid({
+            schema: MealEntriesInputSchemas.createOneOff,
+            input,
+            send: () => client["MealEntries.createOneOff"](input),
+          })
+        ),
       reviseOneOff: ({ input }) =>
-        remote(client["MealEntries.reviseOneOff"](input)),
+        remote(
+          sendValid({
+            schema: MealEntriesInputSchemas.reviseOneOff,
+            input,
+            send: () => client["MealEntries.reviseOneOff"](input),
+          })
+        ),
       listOneOffHistory: () =>
         remote(client["MealEntries.listOneOffHistory"]()),
       listForDay: ({ input }) =>
-        remote(client["MealEntries.listForDay"](input)),
+        remote(
+          sendValid({
+            schema: MealEntriesInputSchemas.listForDay,
+            input,
+            send: () => client["MealEntries.listForDay"](input),
+          })
+        ),
       listFoodUsage: () => remote(client["MealEntries.listFoodUsage"]()),
-      create: ({ input }) => remote(client["MealEntries.create"](input)),
-      revise: ({ input }) => remote(client["MealEntries.revise"](input)),
+      create: ({ input }) =>
+        remote(
+          sendValid({
+            schema: MealEntriesInputSchemas.create,
+            input,
+            send: () => client["MealEntries.create"](input),
+          })
+        ),
+      revise: ({ input }) =>
+        remote(
+          sendValid({
+            schema: MealEntriesInputSchemas.revise,
+            input,
+            send: () => client["MealEntries.revise"](input),
+          })
+        ),
       copyToMeal: ({ input }) =>
-        remote(client["MealEntries.copyToMeal"](input)),
+        remote(
+          sendValid({
+            schema: MealEntriesInputSchemas.copyToMeal,
+            input,
+            send: () => client["MealEntries.copyToMeal"](input),
+          })
+        ),
       listRepeatSuggestions: ({ input }) =>
-        remote(client["MealEntries.listRepeatSuggestions"](input)),
-      delete: ({ input }) => remote(client["MealEntries.delete"](input)),
+        remote(
+          sendValid({
+            schema: MealEntriesInputSchemas.listRepeatSuggestions,
+            input,
+            send: () => client["MealEntries.listRepeatSuggestions"](input),
+          })
+        ),
+      delete: ({ input }) =>
+        remote(
+          sendValid({
+            schema: MealEntriesInputSchemas.delete,
+            input,
+            send: () => client["MealEntries.delete"](input),
+          })
+        ),
     });
   })
 );
