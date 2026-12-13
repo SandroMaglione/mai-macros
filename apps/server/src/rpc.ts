@@ -8,6 +8,8 @@ import { Context, Effect, Layer } from "effect";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
 import { authorize, bearerFromHeader } from "./authorize.ts";
+import { ClientAddressHeader } from "./limits.ts";
+import { AuthFailures } from "./services/auth-failures.ts";
 import { Credentials } from "./services/credentials.ts";
 import { Writes } from "./services/writes.ts";
 
@@ -15,13 +17,16 @@ const RpcAuthenticationLive = Layer.effect(
   RpcAuthentication,
   Effect.gen(function* () {
     const credentials = yield* Credentials;
+    const failures = yield* AuthFailures;
     return RpcAuthentication.of((effect, { rpc, headers }) =>
       authorize({
         token: bearerFromHeader(headers.authorization),
         annotations: rpc.annotations,
         sessionOnly: false,
+        clientAddress: headers[ClientAddressHeader] ?? "unknown",
       }).pipe(
         Effect.provideService(Credentials, credentials),
+        Effect.provideService(AuthFailures, failures),
         Effect.flatMap((caller) =>
           Effect.provideService(effect, CurrentCaller, caller)
         )

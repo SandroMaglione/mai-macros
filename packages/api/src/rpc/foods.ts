@@ -189,7 +189,7 @@ const SelectedCurrentFoodPriceWire = dataClass({
   self: SelectedCurrentFoodPrice,
 });
 
-const SetNutritionCorrectionsInput = Schema.Struct({
+export const SetNutritionCorrectionsInput = Schema.Struct({
   foodId: FoodId,
   corrections: FoodNutritionCorrections,
 });

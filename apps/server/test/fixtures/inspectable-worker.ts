@@ -9,6 +9,13 @@ export class InspectableMaiData extends MaiData {
       )
       .toArray();
   }
+
+  expireCredential(id: string): void {
+    this.ctx.storage.sql.exec(
+      "UPDATE mai_server_credentials SET expires_at = 1 WHERE id = ?",
+      id
+    );
+  }
 }
 
 export default worker;

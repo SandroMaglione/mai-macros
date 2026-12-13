@@ -33,7 +33,7 @@ const _bundle = Effect.promise(() =>
 export const BundledWorker = await Effect.runPromise(_bundle);
 
 export interface TestServerOptions {
-  readonly stage: "test" | "prod";
+  readonly stage: "test" | "preview" | "prod";
   readonly devLogin: boolean;
   readonly gitHub: (request: MiniflareRequest) => Promise<MiniflareResponse>;
 }

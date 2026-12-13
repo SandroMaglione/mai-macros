@@ -15,15 +15,20 @@ const PendingLoginRow = Schema.Struct({
 
 const LoginCodeRow = Schema.Struct({ codeChallenge: Schema.String });
 
+export interface StartedLogin {
+  readonly state: string;
+  readonly browserBinding: string;
+}
+
 export class Logins extends Context.Service<
   Logins,
   {
     readonly start: (options: {
       readonly codeChallenge: string;
       readonly redirectUri: string;
-    }) => Effect.Effect<string, SqlError>;
+    }) => Effect.Effect<StartedLogin, SqlError>;
     readonly takePending: (
-      state: string
+      login: StartedLogin
     ) => Effect.Effect<Option.Option<typeof PendingLoginRow.Type>, SqlError>;
     readonly issueCode: (
       codeChallenge: string
@@ -60,6 +65,9 @@ export class Logins extends Context.Service<
         `,
       });
 
+      const bindingHash = ({ state, browserBinding }: StartedLogin) =>
+        secrets.hash(`${state}.${browserBinding}`);
+
       const removeExpired = (now: number) =>
         Effect.all([
           sql`DELETE FROM mai_server_pending_logins WHERE created_at <= ${now - PendingLoginLifetimeMillis}`,
@@ -71,8 +79,11 @@ export class Logins extends Context.Service<
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis;
             yield* removeExpired(now);
-            const state = yield* secrets.secret;
-            const stateHash = yield* secrets.hash(state);
+            const login: StartedLogin = {
+              state: yield* secrets.secret,
+              browserBinding: yield* secrets.secret,
+            };
+            const stateHash = yield* bindingHash(login);
             yield* sql`
               INSERT INTO mai_server_pending_logins ${sql.insert({
                 state_hash: stateHash,
@@ -81,12 +92,12 @@ export class Logins extends Context.Service<
                 created_at: now,
               })}
             `;
-            return state;
+            return login;
           }),
-        takePending: (state) =>
+        takePending: (login) =>
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis;
-            const stateHash = yield* secrets.hash(state);
+            const stateHash = yield* bindingHash(login);
             return yield* takePendingRow({
               stateHash,
               since: now - PendingLoginLifetimeMillis,

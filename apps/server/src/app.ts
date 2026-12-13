@@ -6,6 +6,7 @@ import { Digest, SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
 
 import { ServerConfig } from "./config.ts";
+import { AuthFailures } from "./services/auth-failures.ts";
 import { HttpApiRoutes } from "./http.ts";
 import { runServerMigrations } from "./migrations.ts";
 import { RpcRoutes } from "./rpc.ts";
@@ -25,12 +26,15 @@ import { WriteHooks, Writes } from "./services/writes.ts";
 export const makeAppLayer = ({
   state,
   env,
+  failures,
 }: {
   readonly state: DurableObjectState;
   readonly env: unknown;
+  readonly failures: AuthFailures["Service"];
 }) => {
   const Platform = Layer.mergeAll(
     Layer.succeed(DurableObjectContext, state),
+    Layer.succeed(AuthFailures, failures),
     SqliteClient.layer({ storage: state.storage }),
     SecureRandom.layerWebCrypto,
     Digest.layerWebCrypto,

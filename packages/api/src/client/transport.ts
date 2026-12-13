@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { RpcClientError } from "effect/rpc/RpcClientError";
 
 import { Forbidden, Unauthenticated, WriteFailed } from "../errors.ts";
@@ -22,3 +22,12 @@ export const asStoreFailure =
         (cause) => Effect.fail(toStoreError(cause))
       )
     );
+
+export const sendValid = <S extends Schema.Top, A, E, R>(options: {
+  readonly schema: S;
+  readonly input: S["Encoded"];
+  readonly send: () => Effect.Effect<A, E, R>;
+}) =>
+  Schema.decodeEffect(options.schema)(options.input).pipe(
+    Effect.andThen(options.send)
+  );
