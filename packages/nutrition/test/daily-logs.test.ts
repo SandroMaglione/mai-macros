@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Array, Effect, Layer, Schema } from "effect";
 import { assert, describe, it } from "vitest";
 
 import { DailyLogs, Domain, Store } from "../src/index.ts";
@@ -168,7 +168,7 @@ describe("DailyLogs", () => {
     assert.equal(result.stores.dailyLogs[0]?.planId, planInput.id);
   });
 
-  it("does not change the plan for an unrecorded day", async () => {
+  it("creates an unrecorded day on the chosen plan when its plan changes", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {
         const plan = yield* Schema.decodeEffect(Domain.Plan)(planInput);
@@ -179,18 +179,12 @@ describe("DailyLogs", () => {
         return yield* Effect.gen(function* () {
           const dailyLogs = yield* DailyLogs.DailyLogs;
           const store = yield* Store.NutritionStore;
-          const outcome = yield* dailyLogs
-            .changePlan({
-              input: {
-                dateKey: "2026-06-20",
-                planId: secondaryPlan.id,
-              },
-            })
-            .pipe(
-              Effect.catchTag("DailyLogNotFound", () =>
-                Effect.succeed("DailyLogNotFound" as const)
-              )
-            );
+          const outcome = yield* dailyLogs.changePlan({
+            input: {
+              dateKey: "2026-06-20",
+              planId: secondaryPlan.id,
+            },
+          });
           const stores = yield* store.readStores;
 
           return {
@@ -210,8 +204,63 @@ describe("DailyLogs", () => {
       })
     );
 
-    assert.equal(result.outcome, "DailyLogNotFound");
-    assert.equal(result.stores.dailyLogs.length, 0);
+    assert.equal(result.outcome.selectedPlan.id, secondaryPlanInput.id);
+    assert.equal(result.stores.dailyLogs.length, 1);
+    assert.equal(result.stores.dailyLogs[0]?.planId, secondaryPlanInput.id);
+  });
+
+  it("creates an unrecorded day on the active plan when its mode or water is set", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const plan = yield* Schema.decodeEffect(Domain.Plan)(planInput);
+        const secondaryPlan = yield* Schema.decodeEffect(Domain.Plan)(
+          secondaryPlanInput
+        );
+        const selection = yield* Schema.decodeEffect(
+          Domain.ActiveMealPlanSelection
+        )({ id: "active-meal-plan", planId: plan.id, updatedAt: 0 });
+
+        return yield* Effect.gen(function* () {
+          const dailyLogs = yield* DailyLogs.DailyLogs;
+          const store = yield* Store.NutritionStore;
+          const opened = yield* dailyLogs.open({
+            input: { dateKey: "2026-06-21" },
+          });
+          const storesAfterOpen = yield* store.readStores;
+          const fasting = yield* dailyLogs.setMode({
+            input: { dateKey: "2026-06-21", mode: "fasting" },
+          });
+          const water = yield* dailyLogs.setWaterServings({
+            input: { dateKey: "2026-06-22", waterServings: 3 },
+          });
+
+          return {
+            fasting,
+            opened,
+            storesAfterOpen,
+            stores: yield* store.readStores,
+            water,
+          };
+        }).pipe(
+          Effect.provide(
+            _dailyLogsTestLayer({
+              stores: {
+                ...emptyStores,
+                activeMealPlanSelections: [selection],
+                plans: [plan, secondaryPlan],
+              },
+            })
+          )
+        );
+      })
+    );
+
+    assert.equal(result.opened._tag, "UnrecordedDay");
+    assert.equal(result.storesAfterOpen.dailyLogs.length, 0);
+    assert.equal(result.fasting.dailyLog.mode, "fasting");
+    assert.equal(result.fasting.dailyLog.planId, planInput.id);
+    assert.equal(result.water.dailyLog.waterServings, 3);
+    assert.equal(result.stores.dailyLogs.length, 2);
   });
 
   it("removes a recorded day when it has no meal entries", async () => {
@@ -596,6 +645,35 @@ function _dailyLogsTestLayer({
             mealEntry.dateKey >= startDateKey && mealEntry.dateKey <= endDateKey
         )
       ),
+    findMealEntriesForRecentDays: ({ beforeDateKey, dayLimit }) =>
+      Effect.sync(() => {
+        const dateKeys = Array.dedupe(
+          currentStores.mealEntries
+            .map((mealEntry) => mealEntry.dateKey)
+            .filter((dateKey) => dateKey < beforeDateKey)
+        )
+          .sort()
+          .reverse()
+          .slice(0, dayLimit);
+
+        return currentStores.mealEntries
+          .filter((mealEntry) => dateKeys.includes(mealEntry.dateKey))
+          .sort((left, right) =>
+            left.dateKey === right.dateKey
+              ? left.createdAt.epochMilliseconds -
+                right.createdAt.epochMilliseconds
+              : left.dateKey < right.dateKey
+                ? 1
+                : -1
+          );
+      }),
+    insertMealEntries: (mealEntries) =>
+      Effect.sync(() => {
+        currentStores = {
+          ...currentStores,
+          mealEntries: [...currentStores.mealEntries, ...mealEntries],
+        };
+      }),
     findMealEntriesForFoodUsage: Effect.sync(() =>
       currentStores.mealEntries.filter(Domain.isCatalogMealEntry)
     ),

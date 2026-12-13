@@ -12,6 +12,7 @@ import {
   MealEntryId,
   MealId,
   MeasurementUnit,
+  PlanId,
 } from "../domain.ts";
 import {
   Array,
@@ -28,7 +29,9 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { NutritionStore } from "./store.ts";
+import { ensureDailyLog } from "./daily-logs.ts";
 import * as Measurements from "../measurements.ts";
+import * as MealRepeats from "../meal-repeats.ts";
 
 const _FormPositiveNumber = Schema.NumberFromString.check(
   Schema.isFinite(),
@@ -82,6 +85,17 @@ const _DeleteMealEntryInput = Schema.Struct({
   mealEntryId: MealEntryId,
 });
 
+const _CopyMealEntriesInput = Schema.Struct({
+  dateKey: DateKey,
+  mealId: MealId,
+  mealEntryIds: Schema.Array(MealEntryId).check(Schema.isNonEmpty()),
+});
+
+const _ListRepeatSuggestionsInput = Schema.Struct({
+  dateKey: DateKey,
+  planId: PlanId,
+});
+
 const _mealEntryCreatedAtOrder = Order.mapInput(
   Order.Number,
   (mealEntry: MealEntry) => mealEntry.createdAt.epochMilliseconds
@@ -90,6 +104,11 @@ const _mealEntryCreatedAtOrder = Order.mapInput(
 export type CreateMealEntryInput = typeof _CreateMealEntryInputSchema.Encoded;
 
 export type DeleteMealEntryInput = typeof _DeleteMealEntryInput.Encoded;
+
+export type CopyMealEntriesInput = typeof _CopyMealEntriesInput.Encoded;
+
+export type ListRepeatSuggestionsInput =
+  typeof _ListRepeatSuggestionsInput.Encoded;
 
 export type ListMealEntriesForDayInput =
   typeof _ListMealEntriesForDayInput.Encoded;
@@ -102,6 +121,7 @@ export type MealFoodUsage = {
   readonly latestUsedAt: MealEntry["createdAt"];
   readonly meals: readonly {
     readonly latestQuantity: CatalogMealEntry["quantity"];
+    readonly latestQuantityAccuracy: CatalogMealEntry["quantityAccuracy"];
     readonly latestUsedAt: MealEntry["createdAt"];
     readonly mealId: MealEntry["mealId"];
   }[];
@@ -113,6 +133,7 @@ type MutableMealFoodUsage = {
   latestUsedAt: MealFoodUsage["latestUsedAt"];
   meals: {
     latestQuantity: CatalogMealEntry["quantity"];
+    latestQuantityAccuracy: CatalogMealEntry["quantityAccuracy"];
     latestUsedAt: MealEntry["createdAt"];
     mealId: MealEntry["mealId"];
   }[];
@@ -123,6 +144,10 @@ export class CreatedMealEntry<
   Entry extends MealEntry = MealEntry,
 > extends Data.TaggedClass("CreatedMealEntry")<{
   readonly mealEntry: Entry;
+}> {}
+
+export class CopiedMealEntries extends Data.TaggedClass("CopiedMealEntries")<{
+  readonly mealEntries: readonly MealEntry[];
 }> {}
 
 export class DeletedMealEntry extends Data.TaggedClass("DeletedMealEntry")<{
@@ -169,9 +194,7 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
         const decoded = yield* Schema.decodeEffect(CreateOneOffEntryInput)(
           input
         );
-        const day = (yield* store.findDailyLogByDateKey(decoded.dateKey))[0];
-        if (day === undefined)
-          return yield* new MealNotFound({ mealId: decoded.mealId });
+        const day = yield* ensureDailyLog({ dateKey: decoded.dateKey, store });
         const plan = (yield* store.findPlanById(day.planId))[0];
         if (!plan?.meals.some((meal) => meal.id === decoded.mealId))
           return yield* new MealNotFound({ mealId: decoded.mealId });
@@ -257,6 +280,7 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
               meals: [
                 {
                   latestQuantity: mealEntry.quantity,
+                  latestQuantityAccuracy: mealEntry.quantityAccuracy,
                   latestUsedAt: mealEntry.createdAt,
                   mealId: mealEntry.mealId,
                 },
@@ -290,6 +314,7 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
             );
             existingFoodUsage.meals.push({
               latestQuantity: mealEntry.quantity,
+              latestQuantityAccuracy: mealEntry.quantityAccuracy,
               latestUsedAt: mealEntry.createdAt,
               mealId: mealEntry.mealId,
             });
@@ -305,6 +330,7 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
           ) {
             existingFoodUsage.meals[mealIndex] = {
               latestQuantity: mealEntry.quantity,
+              latestQuantityAccuracy: mealEntry.quantityAccuracy,
               latestUsedAt: mealEntry.createdAt,
               mealId: mealEntry.mealId,
             };
@@ -338,18 +364,10 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
               }),
             onSome: (food) =>
               Effect.gen(function* () {
-                const dailyLogs = yield* store.findDailyLogByDateKey(
-                  decodedInput.dateKey
-                );
-                const dailyLog = yield* Array.head(dailyLogs).pipe(
-                  Option.match({
-                    onNone: () =>
-                      new MealNotFound({
-                        mealId: decodedInput.mealId,
-                      }),
-                    onSome: Effect.succeed,
-                  })
-                );
+                const dailyLog = yield* ensureDailyLog({
+                  dateKey: decodedInput.dateKey,
+                  store,
+                });
                 const plans = yield* store.findPlanById(dailyLog.planId);
                 const plan = yield* Array.head(plans).pipe(
                   Option.match({
@@ -471,6 +489,133 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
           })
         );
       }),
+
+      copyToMeal: Effect.fn("MealEntries.copyToMeal")(function* ({
+        input,
+      }: {
+        readonly input: CopyMealEntriesInput;
+      }) {
+        const decodedInput = yield* Schema.decodeEffect(_CopyMealEntriesInput)(
+          input
+        );
+        const sourceEntries = yield* Effect.forEach(
+          decodedInput.mealEntryIds,
+          (mealEntryId) =>
+            store.findMealEntryById(mealEntryId).pipe(
+              Effect.flatMap((mealEntries) =>
+                Array.head(mealEntries).pipe(
+                  Option.match({
+                    onNone: () => new MealEntryNotFound({ mealEntryId }),
+                    onSome: Effect.succeed,
+                  })
+                )
+              )
+            )
+        );
+        const dailyLog = yield* ensureDailyLog({
+          dateKey: decodedInput.dateKey,
+          store,
+        });
+        const plan = Array.head(yield* store.findPlanById(dailyLog.planId));
+
+        if (
+          Option.isNone(plan) ||
+          !plan.value.meals.some((meal) => meal.id === decodedInput.mealId)
+        ) {
+          return yield* new MealNotFound({ mealId: decodedInput.mealId });
+        }
+
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        const mealEntries = yield* Effect.forEach(
+          sourceEntries,
+          (sourceEntry) =>
+            Effect.gen(function* () {
+              const target = {
+                id: yield* crypto.uuidV4(),
+                dateKey: decodedInput.dateKey,
+                mealId: decodedInput.mealId,
+                createdAt: now,
+                updatedAt: now,
+              };
+
+              if (sourceEntry.kind === "one-off") {
+                const encoded =
+                  yield* Schema.encodeEffect(OneOffMealEntry)(sourceEntry);
+
+                return yield* Schema.decodeEffect(OneOffMealEntry)({
+                  ...encoded,
+                  ...target,
+                });
+              }
+
+              const encoded =
+                yield* Schema.encodeEffect(CatalogMealEntry)(sourceEntry);
+
+              return yield* Schema.decodeEffect(CatalogMealEntry)({
+                ...encoded,
+                ...target,
+              });
+            })
+        );
+
+        yield* store.insertMealEntries(mealEntries);
+
+        return new CopiedMealEntries({ mealEntries });
+      }),
+
+      listRepeatSuggestions: Effect.fn("MealEntries.listRepeatSuggestions")(
+        function* ({ input }: { readonly input: ListRepeatSuggestionsInput }) {
+          const decodedInput = yield* Schema.decodeEffect(
+            _ListRepeatSuggestionsInput
+          )(input);
+          const targetPlan = Array.head(
+            yield* store.findPlanById(decodedInput.planId)
+          );
+
+          if (Option.isNone(targetPlan)) {
+            return [];
+          }
+
+          const mealEntries = yield* store.findMealEntriesForRecentDays({
+            beforeDateKey: decodedInput.dateKey,
+            dayLimit: MealRepeats.PreviousMealLookbackDays,
+          });
+          const dateKeys = mealEntries.map((entry) => entry.dateKey).sort();
+          const startDateKey = dateKeys[0];
+          const endDateKey = dateKeys[dateKeys.length - 1];
+
+          if (startDateKey === undefined || endDateKey === undefined) {
+            return targetPlan.value.meals.map(
+              (meal): MealRepeats.MealRepeatSuggestion => ({
+                mealId: meal.id,
+                previous: null,
+                usual: null,
+              })
+            );
+          }
+
+          const dailyLogs = yield* store.findDailyLogsByRange({
+            endDateKey,
+            startDateKey,
+          });
+          const plans = yield* store.findPlansByIds(
+            Array.dedupe(dailyLogs.map((dailyLog) => dailyLog.planId))
+          );
+          const sourceDays = MealRepeats.groupMealRepeatSourceDays({
+            dailyLogs,
+            mealEntries,
+            plans,
+          });
+
+          return targetPlan.value.meals.map((meal) =>
+            MealRepeats.buildMealRepeatSuggestion({
+              sourceDays,
+              targetMealId: meal.id,
+              targetPlan: targetPlan.value,
+            })
+          );
+        }
+      ),
 
       delete: Effect.fn("MealEntries.delete")(function* ({
         input,

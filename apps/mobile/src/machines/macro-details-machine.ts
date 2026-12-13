@@ -6,7 +6,6 @@ import * as MealEntries from "@mai/nutrition/services/meal-entries";
 import { Machine } from "@typeonce/effect-machine";
 import { Effect, Match, Schema } from "effect";
 
-import { todayDateKey } from "../lib/date-keys.ts";
 import { Navigation } from "./services/navigation.ts";
 
 const OpenedDay = Schema.TaggedStruct("OpenedDay", {
@@ -63,17 +62,9 @@ export const MacroDetailsRouteMachine = Machine.make({
         const dailyLogs = yield* DailyLogs.DailyLogs;
         const foodsService = yield* Foods.Foods;
         const mealEntriesService = yield* MealEntries.MealEntries;
-        const day = yield* input.dateKey === todayDateKey()
-          ? dailyLogs.openOrCreate({
-              input: {
-                dateKey: input.dateKey,
-              },
-            })
-          : dailyLogs.open({
-              input: {
-                dateKey: input.dateKey,
-              },
-            });
+        const day = yield* dailyLogs.open({
+          input: { dateKey: input.dateKey },
+        });
 
         if (day._tag === "UnrecordedDay") {
           return {
@@ -175,7 +166,8 @@ export const MacroDetailsRouteMachine = Machine.make({
                 UnrecordedDay: () =>
                   select.target("Failed", {
                     data: {
-                      message: "Create this day before viewing details.",
+                      message:
+                        "Log food or water on this day to see its details.",
                     },
                   }),
               })

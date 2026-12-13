@@ -35,7 +35,7 @@ const nutrients = [
   { name: "saturatedFatGrams", label: "Sat fat" },
 ] as const;
 
-export function MealSection({
+export function MealSectionBody({
   comparison,
   dateKey,
   foods,
@@ -69,39 +69,9 @@ export function MealSection({
     !weightComplete || energy.incomplete || gramsPerCalorie === null
       ? "—"
       : `${nutrition.estimatedCoverage.energyKcal > 0 ? "≈ " : ""}${formatNumber({ maximumFractionDigits: gramsPerCalorie < 1 ? 2 : 1, value: gramsPerCalorie })}`;
-  const populated = Array.isReadonlyArrayNonEmpty(mealEntries);
   return (
-    <View style={styles.mealCard}>
-      <View style={styles.mealHeader}>
-        <View style={styles.headingCopy}>
-          <Text style={styles.mealTitle}>{mealLabel}</Text>
-          {populated ? (
-            <Pressable
-              accessibilityLabel={`${mealLabel} details`}
-              accessibilityRole="button"
-              onPress={() =>
-                router.push({
-                  pathname: "/days/[dateKey]/meals/[meal]/details",
-                  params: { dateKey, meal },
-                })
-              }
-              style={styles.detailsButton}
-            >
-              <Text style={styles.detailsText}>Details</Text>
-              <ChevronRight size={14} color={color.textMuted} />
-            </Pressable>
-          ) : (
-            <Text style={styles.emptyText}>No food logged</Text>
-          )}
-        </View>
-        {populated ? (
-          <View style={styles.energy}>
-            <Text style={styles.energyValue}>{energy.amount}</Text>
-            <Text style={styles.energyUnit}>kcal</Text>
-          </View>
-        ) : null}
-      </View>
-      {populated ? (
+    <View style={styles.mealBody}>
+      {Array.isReadonlyArrayNonEmpty(mealEntries) ? (
         <>
           <View style={styles.macroGrid}>
             {macros.map(({ name, label }) => (
@@ -183,23 +153,43 @@ export function MealSection({
           />
         </>
       ) : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Add food to ${mealLabel}`}
-        onPress={() =>
-          router.push({
-            pathname: "/days/[dateKey]/meals/[meal]/add",
-            params: { dateKey, meal },
-          })
-        }
-        style={({ pressed }) => [
-          styles.addFoodButton,
-          pressed ? styles.pressed : null,
-        ]}
-      >
-        <Plus color={color.primary} size={18} strokeWidth={2} />
-        <Text style={styles.addFoodText}>Add food</Text>
-      </Pressable>
+      <View style={styles.footerActions}>
+        <Pressable
+          accessibilityLabel={`${mealLabel} details`}
+          accessibilityRole="button"
+          onPress={() =>
+            router.push({
+              pathname: "/days/[dateKey]/meals/[meal]/details",
+              params: { dateKey, meal },
+            })
+          }
+          style={({ pressed }) => [
+            styles.footerButton,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          <Text style={styles.detailsText}>Details</Text>
+          <ChevronRight size={14} color={color.textMuted} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Add food to ${mealLabel}`}
+          onPress={() =>
+            router.push({
+              pathname: "/days/[dateKey]/meals/[meal]/add",
+              params: { dateKey, meal },
+            })
+          }
+          style={({ pressed }) => [
+            styles.footerButton,
+            styles.addFoodButton,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          <Plus color={color.primary} size={18} strokeWidth={2} />
+          <Text style={styles.addFoodText}>Add food</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -334,52 +324,14 @@ function MealEntryRow({
 }
 
 const styles = StyleSheet.create({
-  mealCard: {
-    borderRadius: radius.xl,
-    backgroundColor: color.surface,
-    overflow: "hidden",
-  },
-  mealHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: spacing.xl,
-    gap: spacing.md,
-  },
-  headingCopy: { flex: 1, minWidth: 0 },
-  mealTitle: {
-    color: color.text,
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: tokens.type.weight.semibold,
-  },
-  detailsButton: {
-    alignSelf: "flex-start",
-    minHeight: 44,
-    flexDirection: "row",
-    gap: spacing.xs,
-    alignItems: "center",
+  mealBody: {
+    paddingTop: spacing.md,
   },
   detailsText: { color: color.textMuted, fontSize: tokens.type.size.sm },
-  energy: { alignItems: "flex-end", flexShrink: 1 },
-  energyValue: {
-    color: color.nutritionEnergy,
-    fontSize: 32,
-    lineHeight: 40,
-    fontWeight: tokens.type.weight.semibold,
-    fontVariant: ["tabular-nums"],
-  },
-  energyUnit: { color: color.textMuted, fontSize: tokens.type.size.sm },
-  emptyText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    marginTop: spacing.sm,
-  },
   macroGrid: {
     flexDirection: "row",
     gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xl,
+    paddingBottom: spacing.lg,
   },
   metric: { flex: 1, minWidth: 0, gap: spacing.sm },
   prominentMetric: {
@@ -411,14 +363,13 @@ const styles = StyleSheet.create({
   },
   mealEntries: { borderTopWidth: 1, borderTopColor: color.hairline },
   mealEntryRow: {
-    minHeight: 76,
+    minHeight: 64,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: color.hairline,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.lg,
+    paddingVertical: spacing.md,
   },
   entryCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
   entryName: {
@@ -460,10 +411,9 @@ const styles = StyleSheet.create({
   nutrientGrid: {
     flexDirection: "row",
     gap: spacing.md,
-    paddingHorizontal: spacing.xl,
     paddingTop: spacing.lg,
   },
-  metadata: { padding: spacing.xl, gap: spacing.md },
+  metadata: { paddingVertical: spacing.lg, gap: spacing.md },
   costRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -475,15 +425,24 @@ const styles = StyleSheet.create({
     fontSize: tokens.type.size.md,
     fontVariant: ["tabular-nums"],
   },
-  addFoodButton: {
-    minHeight: 56,
+  footerActions: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    paddingTop: spacing.md,
+  },
+  footerButton: {
+    minHeight: 44,
+    flex: 1,
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
-    gap: spacing.sm,
+    gap: spacing.xs,
+    borderRadius: radius.md,
+    backgroundColor: color.surfaceRaised,
+    paddingHorizontal: spacing.md,
+  },
+  addFoodButton: {
     backgroundColor: color.primarySoft,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
   },
   addFoodText: {
     color: color.primary,

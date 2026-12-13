@@ -376,6 +376,109 @@ describe("SqliteNutritionStore", () => {
     );
   });
 
+  it("reads the meal entries of the most recent earlier days that have entries", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* Store.NutritionStore;
+        const plan = yield* testPlan;
+        const food = yield* testFood;
+        const entries = yield* Effect.forEach(
+          [
+            { createdAt: 10, dateKey: "2026-06-17", suffix: "41" },
+            { createdAt: 30, dateKey: "2026-06-18", suffix: "42" },
+            { createdAt: 20, dateKey: "2026-06-18", suffix: "43" },
+            { createdAt: 40, dateKey: "2026-06-19", suffix: "44" },
+            { createdAt: 50, dateKey: "2026-06-20", suffix: "45" },
+          ],
+          (input) =>
+            Schema.decodeEffect(Domain.CatalogMealEntry)({
+              createdAt: input.createdAt,
+              dateKey: input.dateKey,
+              foodId: food.id,
+              id: `9535a059-a61f-42e1-a2e0-35ec87203c${input.suffix}`,
+              mealId: `${plan.id}:breakfast`,
+              nutritionMultiplier: 1,
+              quantity: {
+                _tag: "MeasuredFoodQuantity",
+                amount: 100,
+                unit: "g",
+              },
+              updatedAt: input.createdAt,
+            })
+        );
+
+        yield* store.insertPlan(plan);
+        yield* store.insertFood(food);
+        yield* store.insertMealEntries(entries);
+
+        return yield* store.findMealEntriesForRecentDays({
+          beforeDateKey: Domain.DateKey.make("2026-06-20"),
+          dayLimit: 2,
+        });
+      }).pipe(Effect.provide(testLayer))
+    );
+
+    assert.deepEqual(
+      result.map((mealEntry) => mealEntry.id),
+      [
+        "9535a059-a61f-42e1-a2e0-35ec87203c44",
+        "9535a059-a61f-42e1-a2e0-35ec87203c43",
+        "9535a059-a61f-42e1-a2e0-35ec87203c42",
+      ]
+    );
+  });
+
+  it("inserts a batch of meal entries atomically", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const store = yield* Store.NutritionStore;
+        const plan = yield* testPlan;
+        const food = yield* testFood;
+        const entries = yield* Effect.forEach(
+          [
+            { foodId: food.id, suffix: "51" },
+            { foodId: "9535a059-a61f-42e1-a2e0-35ec87203c99", suffix: "52" },
+          ],
+          (input) =>
+            Schema.decodeEffect(Domain.CatalogMealEntry)({
+              createdAt: 1,
+              dateKey: "2026-06-20",
+              foodId: input.foodId,
+              id: `9535a059-a61f-42e1-a2e0-35ec87203c${input.suffix}`,
+              mealId: `${plan.id}:breakfast`,
+              nutritionMultiplier: 1,
+              quantity: {
+                _tag: "MeasuredFoodQuantity",
+                amount: 100,
+                unit: "g",
+              },
+              updatedAt: 1,
+            })
+        );
+
+        yield* store.insertPlan(plan);
+        yield* store.insertFood(food);
+
+        const outcome = yield* store.insertMealEntries(entries).pipe(
+          Effect.map(() => "Inserted" as const),
+          Effect.catchTag("NutritionStoreError", () =>
+            Effect.succeed("Failed" as const)
+          )
+        );
+
+        return {
+          outcome,
+          stored: yield* store.findMealEntriesByDate(
+            Domain.DateKey.make("2026-06-20")
+          ),
+        };
+      }).pipe(Effect.provide(testLayer))
+    );
+
+    assert.equal(result.outcome, "Failed");
+    assert.equal(result.stored.length, 0);
+  });
+
   it("deletes daily logs by date key", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {

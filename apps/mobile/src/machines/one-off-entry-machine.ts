@@ -109,10 +109,7 @@ export const OneOffEntryMachine = Machine.make({
       Effect.gen(function* () {
         const logs = yield* DailyLogs.DailyLogs;
         const day = yield* logs.open({ input: { dateKey: route.dateKey } });
-        if (
-          day._tag === "UnrecordedDay" ||
-          !day.selectedPlan.meals.some((meal) => meal.id === route.meal)
-        )
+        if (!day.selectedPlan.meals.some((meal) => meal.id === route.meal))
           return yield* Effect.fail("Meal unavailable");
         const service = yield* MealEntries.MealEntries;
         if (route.mealEntryId === null)

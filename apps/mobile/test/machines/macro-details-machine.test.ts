@@ -167,7 +167,9 @@ describe("MacroDetailsRouteMachine", () => {
           MacroDetailsRouteStates.get(failed.state, "Failed"),
           ({ message }) => message
         )
-      ).toEqual(Option.some("Create this day before viewing details."));
+      ).toEqual(
+        Option.some("Log food or water on this day to see its details.")
+      );
     }).pipe(
       Effect.provide(
         _servicesLayer({

@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Array, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { assert, describe, it } from "vitest";
 
@@ -1156,6 +1156,35 @@ function _revisionTestLayer({
             mealEntry.dateKey >= startDateKey && mealEntry.dateKey <= endDateKey
         )
       ),
+    findMealEntriesForRecentDays: ({ beforeDateKey, dayLimit }) =>
+      Effect.sync(() => {
+        const dateKeys = Array.dedupe(
+          currentStores.mealEntries
+            .map((mealEntry) => mealEntry.dateKey)
+            .filter((dateKey) => dateKey < beforeDateKey)
+        )
+          .sort()
+          .reverse()
+          .slice(0, dayLimit);
+
+        return currentStores.mealEntries
+          .filter((mealEntry) => dateKeys.includes(mealEntry.dateKey))
+          .sort((left, right) =>
+            left.dateKey === right.dateKey
+              ? left.createdAt.epochMilliseconds -
+                right.createdAt.epochMilliseconds
+              : left.dateKey < right.dateKey
+                ? 1
+                : -1
+          );
+      }),
+    insertMealEntries: (mealEntries) =>
+      Effect.sync(() => {
+        currentStores = {
+          ...currentStores,
+          mealEntries: [...currentStores.mealEntries, ...mealEntries],
+        };
+      }),
     findMealEntriesForFoodUsage: Effect.sync(() =>
       currentStores.mealEntries.filter(Domain.isCatalogMealEntry)
     ),

@@ -2,7 +2,6 @@ import { DailyLogs, Domain, Foods, MealEntries } from "@mai/nutrition";
 import { Machine } from "@typeonce/effect-machine";
 import { Effect, Match, Schema } from "effect";
 
-import { todayDateKey } from "../lib/date-keys.ts";
 import { Navigation } from "./services/navigation.ts";
 
 export const EditMealEntryData = Schema.Struct({
@@ -56,10 +55,7 @@ export const EditMealEntryLoaderMachine = Machine.make({
         const dailyLogs = yield* DailyLogs.DailyLogs;
         const foodsService = yield* Foods.Foods;
         const mealEntriesService = yield* MealEntries.MealEntries;
-        const today = yield* Effect.sync(todayDateKey);
-        const day = yield* dateKey === today
-          ? dailyLogs.openOrCreate({ input: { dateKey } })
-          : dailyLogs.open({ input: { dateKey } });
+        const day = yield* dailyLogs.open({ input: { dateKey } });
 
         if (day._tag === "UnrecordedDay") {
           return { _tag: "InvalidRoute" as const };

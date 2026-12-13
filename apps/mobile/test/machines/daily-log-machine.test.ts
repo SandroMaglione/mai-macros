@@ -10,16 +10,13 @@ import * as DailyLogs from "@mai/nutrition/services/daily-logs";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Array, Effect, Layer, Option, Schema } from "effect";
 import type { Href } from "expo-router";
 
 import {
   DailyLogRouteEvents,
   DailyLogRouteMachine,
   DailyLogRouteStates,
-  WaterTrackerDisclosureEvents,
-  WaterTrackerDisclosureMachine,
-  WaterTrackerDisclosureStates,
 } from "@/machines/daily-log-machine";
 import { Navigation } from "@/machines/services/navigation";
 
@@ -54,8 +51,33 @@ const _fixtures = Effect.gen(function* () {
     updatedAt: 100,
   }).pipe(Effect.orDie);
 
+  const previousEntry = yield* Schema.decodeEffect(Domain.CatalogMealEntry)({
+    createdAt: 50,
+    dateKey: "2026-01-14",
+    foodId: "44444444-4444-4444-8444-444444444444",
+    id: "55555555-5555-4555-8555-555555555555",
+    mealId: "breakfast",
+    nutritionMultiplier: 1,
+    quantity: { _tag: "MeasuredFoodQuantity", amount: 100, unit: "g" },
+    quantityAccuracy: "measured",
+    updatedAt: 50,
+  }).pipe(Effect.orDie);
+  const copiedEntry = yield* Schema.decodeEffect(Domain.CatalogMealEntry)({
+    createdAt: 200,
+    dateKey: _dateKey,
+    foodId: "44444444-4444-4444-8444-444444444444",
+    id: "66666666-6666-4666-8666-666666666666",
+    mealId: "breakfast",
+    nutritionMultiplier: 1,
+    quantity: { _tag: "MeasuredFoodQuantity", amount: 100, unit: "g" },
+    quantityAccuracy: "measured",
+    updatedAt: 200,
+  }).pipe(Effect.orDie);
+
   return {
+    copiedEntry,
     dailyLog,
+    previousEntry,
     openedDay: new DailyLogs.OpenedDay({
       dailyLog,
       plans: [plan, otherPlan],
@@ -72,7 +94,7 @@ const _fixtures = Effect.gen(function* () {
 });
 
 type _Calls = {
-  readonly create: DailyLogs.ChangeDayPlanInput[];
+  readonly copy: MealEntries.CopyMealEntriesInput[];
   readonly open: DailyLogs.OpenDayInput[];
   readonly remove: DailyLogs.RemoveDayInput[];
   readonly replace: Href[];
@@ -82,7 +104,7 @@ type _Calls = {
 };
 
 const _calls = (): _Calls => ({
-  create: [],
+  copy: [],
   open: [],
   remove: [],
   replace: [],
@@ -94,7 +116,7 @@ const _calls = (): _Calls => ({
 const _servicesLayer = ({
   calls,
   open,
-  failCreate = false,
+  failCopy = false,
   failSetMode = false,
 }: {
   readonly calls: _Calls;
@@ -104,7 +126,7 @@ const _servicesLayer = ({
     DailyLogs.Day,
     DailyLogs.NoMealPlans | Store.NutritionStoreError
   >;
-  readonly failCreate?: boolean;
+  readonly failCopy?: boolean;
   readonly failSetMode?: boolean;
 }) =>
   Layer.mergeAll(
@@ -114,25 +136,6 @@ const _servicesLayer = ({
 
         return open(calls.open.length);
       },
-      create: ({ input }) =>
-        Effect.gen(function* () {
-          calls.create.push(input);
-
-          if (failCreate) {
-            return yield* new Store.NutritionStoreError({ cause: "locked" });
-          }
-
-          const { dailyLog, openedDay, otherPlan } = yield* _fixtures;
-
-          return new DailyLogs.OpenedDay({
-            dailyLog: new Domain.DailyLog({
-              ...dailyLog,
-              planId: otherPlan.id,
-            }),
-            plans: openedDay.plans,
-            selectedPlan: otherPlan,
-          });
-        }),
       remove: ({ input }) =>
         Effect.gen(function* () {
           calls.remove.push(input);
@@ -170,7 +173,44 @@ const _servicesLayer = ({
     }),
     Layer.mock(Foods.Foods, { getMany: () => Effect.succeed([]) }),
     Layer.mock(MealEntries.MealEntries, {
-      listForDay: () => Effect.succeed([]),
+      copyToMeal: ({ input }) =>
+        Effect.gen(function* () {
+          calls.copy.push(input);
+
+          if (failCopy) {
+            return yield* new Store.NutritionStoreError({ cause: "locked" });
+          }
+
+          const { copiedEntry } = yield* _fixtures;
+
+          return new MealEntries.CopiedMealEntries({
+            mealEntries: [copiedEntry],
+          });
+        }),
+      listForDay: () =>
+        Effect.gen(function* () {
+          const { copiedEntry } = yield* _fixtures;
+
+          return Array.isReadonlyArrayNonEmpty(calls.copy) && !failCopy
+            ? [copiedEntry]
+            : [];
+        }),
+      listRepeatSuggestions: () =>
+        Effect.gen(function* () {
+          const { previousEntry } = yield* _fixtures;
+
+          return [
+            {
+              mealId: Domain.MealId.make("breakfast"),
+              previous: {
+                dateKey: Domain.DateKey.make("2026-01-14"),
+                entries: [previousEntry],
+                mealName: "Breakfast",
+              },
+              usual: null,
+            },
+          ];
+        }),
     }),
     Layer.mock(NutritionReports.NutritionReports, {
       getRange: ({ input }) =>
@@ -196,7 +236,7 @@ describe("DailyLogRouteMachine", () => {
     Effect.gen(function* () {
       const trace = yield* MachineTest.run(DailyLogRouteMachine, {
         input: { dateKey: _dateKey },
-        events: [DailyLogRouteEvents.Reload(), DailyLogRouteEvents.CreateDay()],
+        events: [DailyLogRouteEvents.Reload(), DailyLogRouteEvents.DeleteDay()],
       });
 
       yield* MachineTest.verify(DailyLogRouteMachine, trace);
@@ -216,80 +256,70 @@ describe("DailyLogRouteMachine", () => {
         "Failed Reload",
         "Loading loadDailyLog done",
         "Loading loadDailyLog failure",
-        "Recorded.Deleting deleteDailyLog done",
-        "Recorded.Deleting deleteDailyLog failure",
-        "Recorded.Ready DeleteDay",
-        "Recorded.Ready Reload",
-        "Recorded.Ready SetDayMode",
-        "Recorded.Ready SetWaterServings",
-        "Recorded.UpdatingMode setDailyLogMode done",
-        "Recorded.UpdatingMode setDailyLogMode failure",
-        "Recorded.UpdatingWater setWaterServings done",
-        "Recorded.UpdatingWater setWaterServings failure",
+        "Ready.Deleting deleteDailyLog done",
+        "Ready.Deleting deleteDailyLog failure",
+        "Ready.Idle DeleteDay",
+        "Ready.Idle Reload",
+        "Ready.Idle RepeatMeal",
+        "Ready.Idle SetDayMode",
+        "Ready.Idle SetWaterServings",
+        "Ready.Repeating repeatMeal done",
+        "Ready.Repeating repeatMeal failure",
+        "Ready.UpdatingMode setDailyLogMode done",
+        "Ready.UpdatingMode setDailyLogMode failure",
+        "Ready.UpdatingWater setWaterServings done",
+        "Ready.UpdatingWater setWaterServings failure",
         "Redirected redirectToNewPlan done",
-        "Unrecorded.Creating createDailyLog done",
-        "Unrecorded.Creating createDailyLog failure",
-        "Unrecorded.Ready CreateDay",
-        "Unrecorded.Ready Reload",
-        "Unrecorded.Ready SelectPlan",
       ]);
     })
   );
 
   it.live(
-    "creates an unrecorded day with the selected plan, then deletes it",
+    "shows an unrecorded day without creating it, records it on the first write and deletes it when empty",
     () => {
       const calls = _calls();
 
       return Effect.gen(function* () {
-        const { otherPlan } = yield* _fixtures;
+        const { plan } = yield* _fixtures;
         const route = yield* LocalMachine.start(DailyLogRouteMachine, {
           dateKey: _dateKey,
         });
-        yield* Machine.waitFor(route, ({ state }) =>
-          DailyLogRouteStates.matches(state, "Unrecorded.Ready")
+        const unrecorded = yield* Machine.waitFor(route, ({ state }) =>
+          DailyLogRouteStates.matches(state, "Ready.Idle")
         );
 
-        yield* route.send(DailyLogRouteEvents.SelectPlan({ plan: otherPlan }));
-        const selected = yield* Machine.waitFor(route, ({ state }) =>
-          Option.exists(
-            DailyLogRouteStates.get(state, "Unrecorded"),
-            ({ data }) => data.day.selectedPlan.id === otherPlan.id
-          )
-        );
-
-        expect(
-          DailyLogRouteStates.matches(selected.state, "Unrecorded.Ready")
-        ).toBe(true);
-
-        yield* route.send(DailyLogRouteEvents.CreateDay());
-        const recorded = yield* Machine.waitFor(route, ({ state }) =>
-          DailyLogRouteStates.matches(state, "Recorded.Ready")
-        );
-
-        expect(calls.create).toEqual([
-          { dateKey: _dateKey, planId: otherPlan.id },
-        ]);
         expect(
           Option.map(
-            DailyLogRouteStates.get(recorded.state, "Recorded"),
-            ({ data, message }) => ({
-              comparisons: data.comparisons,
-              foods: data.foods,
-              mealEntries: data.mealEntries,
-              message,
-              planId: data.day.selectedPlan.id,
+            DailyLogRouteStates.get(unrecorded.state, "Ready"),
+            ({ data }) => ({
+              dailyLog: data.dailyLog,
+              planId: data.plan.id,
+              repeats: data.repeats.length,
             })
           )
-        ).toEqual(
-          Option.some({
-            comparisons: [],
-            foods: [],
-            mealEntries: [],
-            message: null,
-            planId: otherPlan.id,
-          })
+        ).toEqual(Option.some({ dailyLog: null, planId: plan.id, repeats: 1 }));
+        expect(
+          yield* Machine.can(
+            DailyLogRouteMachine,
+            unrecorded.state,
+            DailyLogRouteEvents.DeleteDay()
+          )
+        ).toBe(false);
+
+        yield* route.send(DailyLogRouteEvents.SetDayMode({ mode: "fasting" }));
+        const recorded = yield* Machine.waitFor(
+          route,
+          ({ state }) =>
+            calls.setMode.length === 1 &&
+            DailyLogRouteStates.matches(state, "Ready.Idle")
         );
+
+        expect(
+          Option.map(
+            DailyLogRouteStates.get(recorded.state, "Ready"),
+            ({ data }) => data.dailyLog?.mode
+          )
+        ).toEqual(Option.some("fasting"));
         expect(
           yield* Machine.can(
             DailyLogRouteMachine,
@@ -299,11 +329,20 @@ describe("DailyLogRouteMachine", () => {
         ).toBe(true);
 
         yield* route.send(DailyLogRouteEvents.DeleteDay());
-        yield* Machine.waitFor(route, ({ state }) =>
-          DailyLogRouteStates.matches(state, "Unrecorded.Ready")
+        const deleted = yield* Machine.waitFor(
+          route,
+          ({ state }) =>
+            calls.remove.length === 1 &&
+            DailyLogRouteStates.matches(state, "Ready.Idle")
         );
 
         expect(calls.remove).toEqual([{ dateKey: _dateKey }]);
+        expect(
+          Option.map(
+            DailyLogRouteStates.get(deleted.state, "Ready"),
+            ({ data }) => data.dailyLog
+          )
+        ).toEqual(Option.some(null));
       }).pipe(
         Effect.provide(
           _servicesLayer({
@@ -317,6 +356,109 @@ describe("DailyLogRouteMachine", () => {
     }
   );
 
+  it.live("repeats the previous meal into an empty meal in one tap", () => {
+    const calls = _calls();
+
+    return Effect.gen(function* () {
+      const { copiedEntry, previousEntry } = yield* _fixtures;
+      const route = yield* LocalMachine.start(DailyLogRouteMachine, {
+        dateKey: _dateKey,
+      });
+      yield* Machine.waitFor(route, ({ state }) =>
+        DailyLogRouteStates.matches(state, "Ready.Idle")
+      );
+
+      yield* route.send(
+        DailyLogRouteEvents.RepeatMeal({
+          mealId: Domain.MealId.make("breakfast"),
+        })
+      );
+      const repeated = yield* Machine.waitFor(
+        route,
+        ({ state }) =>
+          calls.copy.length === 1 &&
+          DailyLogRouteStates.matches(state, "Ready.Idle")
+      );
+
+      expect(calls.copy).toEqual([
+        {
+          dateKey: _dateKey,
+          mealEntryIds: [previousEntry.id],
+          mealId: "breakfast",
+        },
+      ]);
+      expect(
+        Option.map(
+          DailyLogRouteStates.get(repeated.state, "Ready"),
+          ({ data }) => data.mealEntries.map((entry) => entry.id)
+        )
+      ).toEqual(Option.some([copiedEntry.id]));
+      expect(
+        yield* Machine.can(
+          DailyLogRouteMachine,
+          repeated.state,
+          DailyLogRouteEvents.RepeatMeal({
+            mealId: Domain.MealId.make("breakfast"),
+          })
+        )
+      ).toBe(false);
+    }).pipe(
+      Effect.provide(
+        _servicesLayer({
+          calls,
+          open: () => Effect.map(_fixtures, ({ openedDay }) => openedDay),
+        })
+      ),
+      Effect.scoped
+    );
+  });
+
+  it.live("reports a failed repeat and keeps the day", () => {
+    const calls = _calls();
+
+    return Effect.gen(function* () {
+      const route = yield* LocalMachine.start(DailyLogRouteMachine, {
+        dateKey: _dateKey,
+      });
+      yield* Machine.waitFor(route, ({ state }) =>
+        DailyLogRouteStates.matches(state, "Ready.Idle")
+      );
+
+      yield* route.send(
+        DailyLogRouteEvents.RepeatMeal({
+          mealId: Domain.MealId.make("breakfast"),
+        })
+      );
+      const failed = yield* Machine.waitFor(
+        route,
+        ({ state }) =>
+          calls.copy.length === 1 &&
+          DailyLogRouteStates.matches(state, "Ready.Idle")
+      );
+
+      expect(
+        Option.map(
+          DailyLogRouteStates.get(failed.state, "Ready"),
+          ({ data, message }) => ({ entries: data.mealEntries.length, message })
+        )
+      ).toEqual(
+        Option.some({
+          entries: 0,
+          message: "Could not repeat this meal. Please try again.",
+        })
+      );
+    }).pipe(
+      Effect.provide(
+        _servicesLayer({
+          calls,
+          failCopy: true,
+          open: () => Effect.map(_fixtures, ({ openedDay }) => openedDay),
+        })
+      ),
+      Effect.scoped
+    );
+  });
+
   it.live(
     "loads a recorded day with meal comparisons from the lookback range",
     () => {
@@ -327,7 +469,7 @@ describe("DailyLogRouteMachine", () => {
           dateKey: _dateKey,
         });
         yield* Machine.waitFor(route, ({ state }) =>
-          DailyLogRouteStates.matches(state, "Recorded.Ready")
+          DailyLogRouteStates.matches(state, "Ready.Idle")
         );
 
         expect(calls.open).toEqual([{ dateKey: _dateKey }]);
@@ -357,7 +499,7 @@ describe("DailyLogRouteMachine", () => {
         dateKey: _dateKey,
       });
       yield* Machine.waitFor(route, ({ state }) =>
-        DailyLogRouteStates.matches(state, "Recorded.Ready")
+        DailyLogRouteStates.matches(state, "Ready.Idle")
       );
 
       yield* route.send(
@@ -369,7 +511,7 @@ describe("DailyLogRouteMachine", () => {
         route,
         ({ state }) =>
           calls.setWaterServings.length === 1 &&
-          DailyLogRouteStates.matches(state, "Recorded.Ready")
+          DailyLogRouteStates.matches(state, "Ready.Idle")
       );
 
       expect(calls.setWaterServings).toEqual([
@@ -377,8 +519,8 @@ describe("DailyLogRouteMachine", () => {
       ]);
       expect(
         Option.map(
-          DailyLogRouteStates.get(updated.state, "Recorded"),
-          ({ data }) => data.day.dailyLog.waterServings
+          DailyLogRouteStates.get(updated.state, "Ready"),
+          ({ data }) => data.dailyLog?.waterServings
         )
       ).toEqual(Option.some(4));
       expect(
@@ -407,7 +549,7 @@ describe("DailyLogRouteMachine", () => {
         dateKey: _dateKey,
       });
       yield* Machine.waitFor(route, ({ state }) =>
-        DailyLogRouteStates.matches(state, "Recorded.Ready")
+        DailyLogRouteStates.matches(state, "Ready.Idle")
       );
 
       yield* route.send(DailyLogRouteEvents.SetDayMode({ mode: "fasting" }));
@@ -415,14 +557,14 @@ describe("DailyLogRouteMachine", () => {
         route,
         ({ state }) =>
           calls.setMode.length === 1 &&
-          DailyLogRouteStates.matches(state, "Recorded.Ready")
+          DailyLogRouteStates.matches(state, "Ready.Idle")
       );
 
       expect(calls.setMode).toEqual([{ dateKey: _dateKey, mode: "fasting" }]);
       expect(
         Option.map(
-          DailyLogRouteStates.get(failed.state, "Recorded"),
-          ({ data, message }) => ({ mode: data.day.dailyLog.mode, message })
+          DailyLogRouteStates.get(failed.state, "Ready"),
+          ({ data, message }) => ({ mode: data.dailyLog?.mode, message })
         )
       ).toEqual(
         Option.some({
@@ -450,7 +592,7 @@ describe("DailyLogRouteMachine", () => {
         dateKey: _dateKey,
       });
       yield* Machine.waitFor(route, ({ state }) =>
-        DailyLogRouteStates.matches(state, "Recorded.Ready")
+        DailyLogRouteStates.matches(state, "Ready.Idle")
       );
 
       yield* route.send(DailyLogRouteEvents.SetDayMode({ mode: "fasting" }));
@@ -458,13 +600,13 @@ describe("DailyLogRouteMachine", () => {
         route,
         ({ state }) =>
           calls.setMode.length === 1 &&
-          DailyLogRouteStates.matches(state, "Recorded.Ready")
+          DailyLogRouteStates.matches(state, "Ready.Idle")
       );
 
       expect(
         Option.map(
-          DailyLogRouteStates.get(changed.state, "Recorded"),
-          ({ data }) => data.day.dailyLog.mode
+          DailyLogRouteStates.get(changed.state, "Ready"),
+          ({ data }) => data.dailyLog?.mode
         )
       ).toEqual(Option.some("fasting"));
     }).pipe(
@@ -472,44 +614,6 @@ describe("DailyLogRouteMachine", () => {
         _servicesLayer({
           calls,
           open: () => Effect.map(_fixtures, ({ openedDay }) => openedDay),
-        })
-      ),
-      Effect.scoped
-    );
-  });
-
-  it.live("reports a failed day creation", () => {
-    const calls = _calls();
-
-    return Effect.gen(function* () {
-      const route = yield* LocalMachine.start(DailyLogRouteMachine, {
-        dateKey: _dateKey,
-      });
-      yield* Machine.waitFor(route, ({ state }) =>
-        DailyLogRouteStates.matches(state, "Unrecorded.Ready")
-      );
-
-      yield* route.send(DailyLogRouteEvents.CreateDay());
-      const failed = yield* Machine.waitFor(
-        route,
-        ({ state }) =>
-          calls.create.length === 1 &&
-          DailyLogRouteStates.matches(state, "Unrecorded.Ready")
-      );
-
-      expect(
-        Option.map(
-          DailyLogRouteStates.get(failed.state, "Unrecorded"),
-          ({ message }) => message
-        )
-      ).toEqual(Option.some("Could not create this day. Please try again."));
-    }).pipe(
-      Effect.provide(
-        _servicesLayer({
-          calls,
-          failCreate: true,
-          open: () =>
-            Effect.map(_fixtures, ({ unrecordedDay }) => unrecordedDay),
         })
       ),
       Effect.scoped
@@ -566,7 +670,7 @@ describe("DailyLogRouteMachine", () => {
 
       yield* route.send(DailyLogRouteEvents.Reload());
       yield* Machine.waitFor(route, ({ state }) =>
-        DailyLogRouteStates.matches(state, "Recorded.Ready")
+        DailyLogRouteStates.matches(state, "Ready.Idle")
       );
 
       expect(calls.open.length).toBe(2);
@@ -583,31 +687,4 @@ describe("DailyLogRouteMachine", () => {
       Effect.scoped
     );
   });
-});
-
-describe("WaterTrackerDisclosureMachine", () => {
-  it.effect("toggles the water controls", () =>
-    Effect.gen(function* () {
-      const trace = yield* MachineTest.run(WaterTrackerDisclosureMachine, {
-        events: [
-          WaterTrackerDisclosureEvents.Toggle(),
-          WaterTrackerDisclosureEvents.Toggle(),
-        ],
-      });
-
-      yield* MachineTest.verify(WaterTrackerDisclosureMachine, trace);
-      expect(
-        trace.steps.map(({ after }) =>
-          WaterTrackerDisclosureStates.matches(after, "Expanded")
-        )
-      ).toEqual([true, false]);
-
-      const coverage = MachineTest.coverage(
-        WaterTrackerDisclosureMachine,
-        trace
-      );
-      expect(coverage.transitions.definitions.missing).toBe(0);
-      expect(coverage.states.activation.missing).toBe(0);
-    })
-  );
 });

@@ -1,9 +1,12 @@
 import * as Domain from "@mai/nutrition/domain";
 import * as BodyWeights from "@mai/nutrition/services/body-weights";
 import { Machine } from "@typeonce/effect-machine";
-import { Effect, Schema } from "effect";
+import { Array, Effect, Option, Order, pipe, Schema } from "effect";
 
+import { shiftDateKey } from "../lib/date-keys.ts";
 import { formatNumber } from "../lib/format.ts";
+
+export const previousWeightLookbackDays = 60;
 
 function _entryInput({
   entry,
@@ -24,20 +27,24 @@ export const DailyBodyWeightStates = Machine.state({
     dateKey: Domain.DateKey,
     entry: Schema.NullOr(Domain.BodyWeightEntry),
     message: Schema.NullOr(Schema.String),
+    previousEntry: Schema.NullOr(Domain.BodyWeightEntry),
     weightInput: Schema.String,
   },
   states: {
     Deleting: {},
+    Editing: {},
     Failed: {},
-    Idle: {},
     Loading: {},
+    Logged: {},
     Saving: {},
   },
 });
 
 export const DailyBodyWeightEvents = Machine.events({
+  CancelEdit: {},
   ChangeWeight: { value: Schema.String },
   DeleteWeight: {},
+  Edit: {},
   Retry: {},
   Save: {},
 });
@@ -57,7 +64,31 @@ export const DailyBodyWeightMachine = Machine.make({
     loadWeight: (dateKey: Domain.DateKey) =>
       Effect.gen(function* () {
         const bodyWeights = yield* BodyWeights.BodyWeights;
-        return yield* bodyWeights.findByDate({ input: { dateKey } });
+        const entry = yield* bodyWeights.findByDate({ input: { dateKey } });
+        const earlierEntries = yield* bodyWeights.listRange({
+          input: {
+            endDateKey: shiftDateKey({ dateKey, days: -1 }),
+            startDateKey: shiftDateKey({
+              dateKey,
+              days: -previousWeightLookbackDays,
+            }),
+          },
+        });
+
+        return {
+          entry,
+          previousEntry: pipe(
+            earlierEntries,
+            Array.sortBy(
+              Order.mapInput(
+                Order.String,
+                (candidate: Domain.BodyWeightEntry) => candidate.dateKey
+              )
+            ),
+            Array.last,
+            Option.getOrNull
+          ),
+        };
       }),
     saveWeight: (input: {
       readonly dateKey: Domain.DateKey;
@@ -84,6 +115,7 @@ export const DailyBodyWeightMachine = Machine.make({
     dateKey: input.dateKey,
     entry: null,
     message: null,
+    previousEntry: null,
     weightInput: "",
   }),
   initial: { target: "Loading" },
@@ -93,14 +125,22 @@ export const DailyBodyWeightMachine = Machine.make({
         src: "loadWeight",
         input: ({ root }) => root.dateKey,
         onDone: {
-          target: "Idle",
-          update: {
-            root: ({ output, root }) => ({
+          branches: [
+            { target: "Editing", update: "root" },
+            { target: "Logged", update: "root" },
+          ],
+          resolve: ({ output, root, select }) => {
+            const data = {
               dateKey: root.dateKey,
-              entry: output,
+              entry: output.entry,
               message: null,
-              weightInput: _entryInput({ entry: output }),
-            }),
+              previousEntry: output.previousEntry,
+              weightInput: _entryInput({ entry: output.entry }),
+            };
+
+            return output.entry === null
+              ? select.target("Editing", { update: { root: data } })
+              : select.target("Logged", { update: { root: data } });
           },
         },
         onFailure: {
@@ -114,8 +154,25 @@ export const DailyBodyWeightMachine = Machine.make({
         },
       },
     },
-    Idle: {
+    Logged: {
       on: {
+        DeleteWeight: { target: "Deleting" },
+        Edit: { target: "Editing" },
+      },
+    },
+    Editing: {
+      on: {
+        CancelEdit: {
+          target: "Logged",
+          guard: ({ root }) => root.entry !== null,
+          update: {
+            root: ({ root }) => ({
+              ...root,
+              message: null,
+              weightInput: _entryInput({ entry: root.entry }),
+            }),
+          },
+        },
         ChangeWeight: {
           update: {
             root: ({ root, event }) => ({
@@ -129,7 +186,10 @@ export const DailyBodyWeightMachine = Machine.make({
           target: "Deleting",
           guard: ({ root }) => root.entry !== null,
         },
-        Save: { target: "Saving" },
+        Save: {
+          target: "Saving",
+          guard: ({ root }) => root.weightInput.trim() !== "",
+        },
       },
     },
     Saving: {
@@ -140,24 +200,33 @@ export const DailyBodyWeightMachine = Machine.make({
           weightInput: root.weightInput,
         }),
         onDone: {
-          target: "Idle",
-          update: {
-            root: ({ output, root }) =>
-              output._tag === "Saved"
-                ? {
-                    dateKey: root.dateKey,
-                    entry: output.entry,
-                    message: null,
-                    weightInput: _entryInput({ entry: output.entry }),
-                  }
-                : {
-                    ...root,
-                    message: "Enter a positive weight in kilograms.",
+          branches: [
+            { target: "Editing", update: "root" },
+            { target: "Logged", update: "root" },
+          ],
+          resolve: ({ output, root, select }) =>
+            output._tag === "Saved"
+              ? select.target("Logged", {
+                  update: {
+                    root: {
+                      ...root,
+                      entry: output.entry,
+                      message: null,
+                      weightInput: _entryInput({ entry: output.entry }),
+                    },
                   },
-          },
+                })
+              : select.target("Editing", {
+                  update: {
+                    root: {
+                      ...root,
+                      message: "Enter a positive weight in kilograms.",
+                    },
+                  },
+                }),
         },
         onFailure: {
-          target: "Idle",
+          target: "Editing",
           update: {
             root: ({ root }) => ({
               ...root,
@@ -172,10 +241,10 @@ export const DailyBodyWeightMachine = Machine.make({
         src: "deleteWeight",
         input: ({ root }) => root.dateKey,
         onDone: {
-          target: "Idle",
+          target: "Editing",
           update: {
             root: ({ root }) => ({
-              dateKey: root.dateKey,
+              ...root,
               entry: null,
               message: null,
               weightInput: "",
@@ -183,7 +252,7 @@ export const DailyBodyWeightMachine = Machine.make({
           },
         },
         onFailure: {
-          target: "Idle",
+          target: "Logged",
           update: {
             root: ({ root }) => ({
               ...root,
