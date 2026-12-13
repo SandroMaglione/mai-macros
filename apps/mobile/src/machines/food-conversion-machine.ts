@@ -1,4 +1,5 @@
 import { Domain, Foods } from "@mai/nutrition";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Effect, Predicate, Schema } from "effect";
 
@@ -87,7 +88,10 @@ function _mutationErrorMessage(error: unknown) {
   if (Predicate.isTagged(error, "IncompatibleFoodMeasurement")) {
     return "This conversion cannot interpret every previous meal entry.";
   }
-  return "Could not save the conversion. Check the values and try again.";
+  return remoteFailureMessage({
+    error,
+    fallback: "Could not save the conversion. Check the values and try again.",
+  });
 }
 
 export const FoodConversionData = Schema.Struct({

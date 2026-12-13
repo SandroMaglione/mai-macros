@@ -1,5 +1,6 @@
 import { FoodFormMachine } from "@mai/machines";
 import { Domain, Foods } from "@mai/nutrition";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Effect, Schema } from "effect";
 
@@ -186,7 +187,12 @@ export const CreateFoodMachine = Machine.make({
             },
             onFailure: {
               target: "Form.Failure",
-              data: { notice: createFoodFailureNotice },
+              data: ({ error }) => ({
+                notice: remoteFailureMessage({
+                  error,
+                  fallback: createFoodFailureNotice,
+                }),
+              }),
             },
           },
         },

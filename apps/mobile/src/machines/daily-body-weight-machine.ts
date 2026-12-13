@@ -1,5 +1,6 @@
 import * as Domain from "@mai/nutrition/domain";
 import * as BodyWeights from "@mai/nutrition/services/body-weights";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Array, Effect, Option, Order, pipe, Schema } from "effect";
 
@@ -158,9 +159,12 @@ export const DailyBodyWeightMachine = Machine.make({
         onFailure: {
           target: "Failed",
           update: {
-            root: ({ root }) => ({
+            root: ({ error, root }) => ({
               ...root,
-              message: "Could not load the weight for this day.",
+              message: remoteFailureMessage({
+                error,
+                fallback: "Could not load the weight for this day.",
+              }),
             }),
           },
         },
@@ -290,9 +294,12 @@ export const DailyBodyWeightMachine = Machine.make({
         onFailure: {
           target: "Editing",
           update: {
-            root: ({ root }) => ({
+            root: ({ error, root }) => ({
               ...root,
-              message: "Could not save this weight.",
+              message: remoteFailureMessage({
+                error,
+                fallback: "Could not save this weight.",
+              }),
             }),
           },
         },
@@ -316,9 +323,12 @@ export const DailyBodyWeightMachine = Machine.make({
         onFailure: {
           target: "Logged",
           update: {
-            root: ({ root }) => ({
+            root: ({ error, root }) => ({
               ...root,
-              message: "Could not delete this weight.",
+              message: remoteFailureMessage({
+                error,
+                fallback: "Could not delete this weight.",
+              }),
             }),
           },
         },

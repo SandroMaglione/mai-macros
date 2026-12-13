@@ -1,5 +1,6 @@
 import { MealPlanFormMachine } from "@mai/machines";
 import { DailyLogs, Domain, MealPlans } from "@mai/nutrition";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Effect, Schema } from "effect";
 
@@ -223,10 +224,13 @@ export const PlansMachine = Machine.make({
             notice: "This plan is no longer available.",
           })
         ),
-        Effect.catch(() =>
+        Effect.catch((error) =>
           Effect.succeed({
             _tag: "Failed" as const,
-            notice: "Could not save plan. Please try again.",
+            notice: remoteFailureMessage({
+              error,
+              fallback: "Could not save plan. Please try again.",
+            }),
           })
         )
       ),
@@ -396,9 +400,12 @@ export const PlansMachine = Machine.make({
             onFailure: {
               target: "Loaded.Ready",
               update: {
-                Loaded: ({ containingState }) => ({
+                Loaded: ({ containingState, error }) => ({
                   ...containingState,
-                  notice: "Could not change plan. Please try again.",
+                  notice: remoteFailureMessage({
+                    error,
+                    fallback: "Could not change plan. Please try again.",
+                  }),
                 }),
               },
             },

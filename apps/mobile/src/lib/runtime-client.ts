@@ -13,7 +13,11 @@ import { RpcClient, RpcSerialization } from "effect/rpc";
 import { AccountLayer } from "./account-layer.ts";
 import { NavigationLayer } from "./navigation-layer.ts";
 import { LegacyDeviceDatabaseLayer } from "./legacy-device-database.ts";
-import { DataChangesLayer, LiveConnection } from "./live-connection-layer.ts";
+import {
+  ConnectivityLayer,
+  DataChangesLayer,
+  LiveConnection,
+} from "./live-connection-layer.ts";
 import { ReactNativeCryptoLayer } from "./react-native-crypto.ts";
 import { ServerConnection } from "./server-connection.ts";
 import { ServerDataLayer } from "./server-data-layer.ts";
@@ -81,7 +85,8 @@ const AppServicesLayer = Layer.mergeAll(
   AccountLayer,
   ServerDataLayer,
   LegacyDeviceDatabaseLayer,
-  DataChangesLayer
+  DataChangesLayer,
+  ConnectivityLayer
 ).pipe(Layer.provideMerge(LiveConnection.layer));
 
 export const AppLayer = AppServicesLayer.pipe(

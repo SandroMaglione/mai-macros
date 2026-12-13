@@ -9,6 +9,7 @@ import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schema, Stream } from "effect";
 
 import { shiftDateKey, todayDateKey } from "@/lib/date-keys";
+import { offlineMessage, offlineStoreError } from "./remote-failures.ts";
 import {
   MonthPeriodEvents,
   MonthPeriodMachine,
@@ -37,9 +38,15 @@ type _Calls = {
   readonly nutrition: _Range[];
   readonly setMode: DailyLogs.SetDayModeInput[];
   readonly weight: _Range[];
+  unreachable: boolean;
 };
 
-const _calls = (): _Calls => ({ nutrition: [], setMode: [], weight: [] });
+const _calls = (): _Calls => ({
+  nutrition: [],
+  setMode: [],
+  unreachable: false,
+  weight: [],
+});
 
 const _layer = ({
   calls,
@@ -54,6 +61,10 @@ const _layer = ({
       getRange: ({ input }) =>
         Effect.gen(function* () {
           calls.nutrition.push(input);
+
+          if (calls.unreachable) {
+            return yield* offlineStoreError();
+          }
 
           if (noPlans) {
             return yield* new NutritionReports.NoNutritionReportPlans();
@@ -90,6 +101,9 @@ const _layer = ({
       setMode: ({ input }) =>
         Effect.gen(function* () {
           calls.setMode.push(input);
+          if (calls.unreachable) {
+            return yield* offlineStoreError();
+          }
           const plan = yield* Effect.orDie(_plan);
           const dailyLog = yield* Schema.decodeEffect(Domain.DailyLog)({
             createdAt: 100,
@@ -237,6 +251,66 @@ describe("WeekPeriodMachine", () => {
     }).pipe(Effect.scoped)
   );
 
+  it.live("keeps the loaded week when a refresh cannot reach the server", () =>
+    Effect.gen(function* () {
+      const calls = _calls();
+      const machine = yield* LocalMachine.start(WeekPeriodMachine, {
+        anchorDateKey: _anchor,
+      }).pipe(Effect.provide(_layer({ calls })));
+      yield* Machine.waitFor(machine, ({ state }) =>
+        WeekPeriodStates.matches(state, "Week.Ready.Idle")
+      );
+
+      calls.unreachable = true;
+      yield* machine.send(WeekPeriodEvents.Refresh());
+      const kept = yield* Machine.waitFor(
+        machine,
+        ({ state }) =>
+          WeekPeriodStates.matches(state, "Week.Ready.Idle") &&
+          calls.nutrition.length === 2
+      );
+
+      expect(
+        Option.map(
+          WeekPeriodStates.get(kept.state, "Week.Ready"),
+          ({ notice, summary }) => [notice, summary.startDateKey]
+        )
+      ).toEqual(Option.some([null, "2026-12-07"]));
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("says why marking a fasting day failed", () =>
+    Effect.gen(function* () {
+      const calls = _calls();
+      const machine = yield* LocalMachine.start(WeekPeriodMachine, {
+        anchorDateKey: _anchor,
+      }).pipe(Effect.provide(_layer({ calls })));
+      yield* Machine.waitFor(machine, ({ state }) =>
+        WeekPeriodStates.matches(state, "Week.Ready.Idle")
+      );
+
+      calls.unreachable = true;
+      yield* machine.send(
+        WeekPeriodEvents.MarkFasting({
+          dateKey: Domain.DateKey.make("2026-12-08"),
+        })
+      );
+      const failed = yield* Machine.waitFor(
+        machine,
+        ({ state }) =>
+          WeekPeriodStates.matches(state, "Week.Ready.Idle") &&
+          calls.setMode.length === 1
+      );
+
+      expect(
+        Option.map(
+          WeekPeriodStates.get(failed.state, "Week.Ready"),
+          ({ notice }) => notice
+        )
+      ).toEqual(Option.some(offlineMessage));
+    }).pipe(Effect.scoped)
+  );
+
   it.live("asks for a plan when none exists and retries on refresh", () =>
     Effect.gen(function* () {
       const calls = _calls();
@@ -350,6 +424,34 @@ describe("MonthPeriodMachine", () => {
           )
         ).toEqual(Option.some([start, 30, 30, start]));
       }).pipe(Effect.scoped)
+  );
+
+  it.live("keeps the loaded range when a refresh cannot reach the server", () =>
+    Effect.gen(function* () {
+      const calls = _calls();
+      const machine = yield* LocalMachine.start(MonthPeriodMachine, {
+        rangeDayCount: 30,
+      }).pipe(Effect.provide(_layer({ calls })));
+      yield* Machine.waitFor(machine, ({ state }) =>
+        MonthPeriodStates.matches(state, "Range.Ready.Idle")
+      );
+
+      calls.unreachable = true;
+      yield* machine.send(MonthPeriodEvents.Refresh());
+      const kept = yield* Machine.waitFor(
+        machine,
+        ({ state }) =>
+          MonthPeriodStates.matches(state, "Range.Ready.Idle") &&
+          calls.nutrition.length === 2
+      );
+
+      expect(
+        Option.map(
+          MonthPeriodStates.get(kept.state, "Range.Ready"),
+          ({ view }) => view.summary.dayAccounting.calendarDayCount
+        )
+      ).toEqual(Option.some(30));
+    }).pipe(Effect.scoped)
   );
 
   it.live("reloads when another range is selected", () =>

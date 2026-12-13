@@ -29,6 +29,10 @@ interface CachedRead {
   readonly stamp: CacheStamp;
 }
 
+export const ReadOutcome = Schema.Literals(["Answered", "Unanswered"]);
+
+export type ReadOutcome = typeof ReadOutcome.Type;
+
 export type CacheLookup =
   | { readonly _tag: "Miss" }
   | { readonly _tag: "Fresh"; readonly exit: EncodedExit }
@@ -64,6 +68,8 @@ export class ReadCache extends Context.Service<
     readonly forgetRevision: Effect.Effect<void>;
     readonly clear: Effect.Effect<void>;
     readonly changes: Stream.Stream<void>;
+    readonly noteRead: (outcome: ReadOutcome) => Effect.Effect<void>;
+    readonly reads: Stream.Stream<ReadOutcome>;
     readonly size: Effect.Effect<number>;
   }
 >()("@mai/api/ReadCache") {
@@ -72,6 +78,7 @@ export class ReadCache extends Context.Service<
   }) {
     const state = yield* Ref.make(emptyState);
     const changes = yield* PubSub.unbounded<void>();
+    const reads = yield* PubSub.sliding<ReadOutcome>(16);
     return ReadCache.of({
       lookup: (key) =>
         Ref.get(state).pipe(
@@ -150,6 +157,9 @@ export class ReadCache extends Context.Service<
       })),
       clear: Ref.set(state, emptyState),
       changes: Stream.fromPubSub(changes),
+      noteRead: (outcome) =>
+        PubSub.publish(reads, outcome).pipe(Effect.map(() => undefined)),
+      reads: Stream.fromPubSub(reads),
       size: Ref.get(state).pipe(
         Effect.map((current) => current.entries.length)
       ),
@@ -176,6 +186,16 @@ const UnauthenticatedExit = Schema.Struct({
     })
   ).check(Schema.isMinLength(1)),
 });
+
+const isServerFault = Schema.is(
+  Schema.Union([
+    Schema.Struct({ _tag: Schema.Literal("Die") }),
+    Schema.Struct({
+      _tag: Schema.Literal("Fail"),
+      error: Schema.Struct({ _tag: Schema.Literal("RemoteFailure") }),
+    }),
+  ])
+);
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -232,6 +252,12 @@ export const makeCachedProtocol = Effect.fnUntraced(function* (options: {
       }
       return yield* input.forward;
     }
+    yield* cache.noteRead(
+      input.data.exit._tag === "Failure" &&
+        input.data.exit.cause.some(isServerFault)
+        ? "Unanswered"
+        : "Answered"
+    );
     if (succeeded) {
       yield* cache.store({
         key: value.key,
@@ -264,24 +290,30 @@ export const makeCachedProtocol = Effect.fnUntraced(function* (options: {
     readonly request: RpcMessage.RequestEncoded;
   }) {
     const key = `${input.request.tag}:${yield* encodeJson(input.request.payload).pipe(Effect.orDie)}`;
+    const id = String(input.request.id);
+    const unanswered = Effect.suspend(() => {
+      if (!MutableHashMap.has(pending, id)) {
+        return Effect.void;
+      }
+      MutableHashMap.remove(pending, id);
+      return cache.noteRead("Unanswered");
+    });
     const lookup = yield* cache.lookup(key);
     const stamp = yield* cache.stamp;
     if (lookup._tag === "Miss") {
-      MutableHashMap.set(pending, String(input.request.id), {
-        _tag: "Read",
-        key,
-        stamp,
-      });
-      return yield* options.inner.send(input.clientId, input.request);
+      MutableHashMap.set(pending, id, { _tag: "Read", key, stamp });
+      return yield* options.inner
+        .send(input.clientId, input.request)
+        .pipe(Effect.tapError(() => unanswered));
     }
     yield* respond({
       clientId: input.clientId,
       data: { _tag: "Exit", requestId: input.request.id, exit: lookup.exit },
     });
     if (lookup._tag === "Fresh") {
-      return;
+      return yield* cache.noteRead("Answered");
     }
-    MutableHashMap.set(pending, String(input.request.id), {
+    MutableHashMap.set(pending, id, {
       _tag: "Refresh",
       key,
       stamp,
@@ -289,9 +321,7 @@ export const makeCachedProtocol = Effect.fnUntraced(function* (options: {
     });
     yield* options.inner.send(input.clientId, input.request).pipe(
       Effect.catch((error) =>
-        Effect.sync(() =>
-          MutableHashMap.remove(pending, String(input.request.id))
-        ).pipe(
+        unanswered.pipe(
           Effect.andThen(
             Effect.logDebug("A background refresh did not complete", error)
           )

@@ -133,10 +133,13 @@ export const WeekPeriodMachine = Machine.make({
 
         return yield* _loadWeek(root);
       }).pipe(
-        Effect.catch(() =>
+        Effect.catch((error) =>
           Effect.succeed({
             _tag: "MarkFailed" as const,
-            message: "Could not mark that day as fasting.",
+            message: remoteFailureMessage({
+              error,
+              fallback: "Could not mark that day as fasting.",
+            }),
           })
         )
       ),
@@ -227,15 +230,14 @@ export const WeekPeriodMachine = Machine.make({
                 }),
                 onDone: {
                   branches: [
-                    { target: "Week.Failed" },
+                    { target: "Week.Ready.Idle" },
                     { target: "Week.NoPlans" },
                     { target: "Week.Ready.Idle", update: "Week.Ready" },
                   ],
                   resolve: ({ output, select }) =>
                     Match.value(output).pipe(
                       Match.tagsExhaustive({
-                        Failed: ({ message }) =>
-                          select.target("Week.Failed", { data: { message } }),
+                        Failed: () => select.target("Week.Ready.Idle"),
                         Loaded: ({ summary }) =>
                           select.target("Week.Ready.Idle", {
                             update: {
@@ -260,15 +262,14 @@ export const WeekPeriodMachine = Machine.make({
                 }),
                 onDone: {
                   branches: [
-                    { target: "Week.Failed" },
+                    { target: "Week.Ready.Idle" },
                     { target: "Week.NoPlans" },
                     { target: "Week.Ready.Idle", update: "Week.Ready" },
                   ],
                   resolve: ({ ancestors, output, select }) =>
                     Match.value(output).pipe(
                       Match.tagsExhaustive({
-                        Failed: ({ message }) =>
-                          select.target("Week.Failed", { data: { message } }),
+                        Failed: () => select.target("Week.Ready.Idle"),
                         Loaded: ({ summary }) =>
                           select.target("Week.Ready.Idle", {
                             update: {

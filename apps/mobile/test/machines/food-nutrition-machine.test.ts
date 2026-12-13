@@ -14,6 +14,8 @@ import {
   nutritionDraft,
 } from "@/machines/food-nutrition-machine";
 
+import { offlineMessage, offlineStoreError } from "./remote-failures.ts";
+
 const foodId = Domain.FoodId.make("11111111-1111-4111-8111-111111111111");
 
 const _food = (nutritionCorrections: Domain.FoodNutritionCorrections) =>
@@ -199,6 +201,35 @@ describe("FoodNutritionMachine", () => {
       );
 
       expect(failedSnapshot.state.value.draft).toEqual(nutritionDraft({}));
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("says the server is unreachable and keeps the typed values", () =>
+    Effect.gen(function* () {
+      const editor = yield* LocalMachine.start(FoodNutritionMachine, {
+        food: yield* _food({}),
+        usage: yield* _usage,
+      }).pipe(
+        Effect.provide(
+          Layer.mock(Foods.Foods, {
+            setNutritionCorrections: () => Effect.fail(offlineStoreError()),
+          })
+        )
+      );
+
+      yield* editor.send(
+        FoodNutritionEvents.Change({ field: "proteinGrams", value: "20" })
+      );
+      yield* editor.send(FoodNutritionEvents.Save());
+      const failed = yield* Machine.waitFor(
+        editor,
+        ({ state }) =>
+          FoodNutritionStates.matches(state, "Editing") &&
+          state.value.message !== null
+      );
+
+      expect(failed.state.value.message).toBe(offlineMessage);
+      expect(failed.state.value.draft.proteinGrams).toBe("20");
     }).pipe(Effect.scoped)
   );
 });
