@@ -13,7 +13,9 @@ import {
 import type { Digest, SecureRandom } from "effect/crypto";
 import type { HttpClient } from "effect/http";
 import Constants from "expo-constants";
+import type { Href } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
+import { Platform, Settings } from "react-native";
 
 import { Navigation } from "@/machines/services/navigation";
 import {
@@ -121,11 +123,28 @@ export const authorizationCodeFrom = (url: string) =>
   });
 
 const DevelopmentScreenHref = {
-  activity: "/settings/activity",
   account: "/settings/account",
+  activity: "/settings/activity",
+  intake: { pathname: "/insights", params: { from: "Week", tab: "nutrition" } },
+  maintenance: "/maintenance",
+  month: "/month",
+  week: "/week",
+  weight: { pathname: "/insights", params: { from: "Month", tab: "weight" } },
 } as const;
 
-const DevelopmentScreen = Schema.Literals(["activity", "account"]);
+const DevelopmentScreen = Schema.Literals([
+  "account",
+  "activity",
+  "intake",
+  "maintenance",
+  "month",
+  "week",
+  "weight",
+]);
+
+const DatedDevelopmentScreen = Schema.String.check(
+  Schema.isPattern(/^(day|week):\d{4}-\d{2}-\d{2}$/)
+);
 
 const _currentTimeZone = Effect.sync(
   () => Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -143,17 +162,36 @@ export const SessionLayer = Layer.effect(
       HttpClient.HttpClient | SecureRandom.SecureRandom | Digest.Digest
     >();
 
+    const developmentScreen: unknown =
+      process.env.EXPO_PUBLIC_DEV_OPEN_SCREEN ??
+      (__DEV__ && Platform.OS === "ios" ? Settings.get("devOpenScreen") : null);
     const openDevelopmentScreen = Option.match(
       __DEV__
-        ? Schema.decodeUnknownOption(DevelopmentScreen)(
-            process.env.EXPO_PUBLIC_DEV_OPEN_SCREEN
+        ? Schema.decodeUnknownOption(DevelopmentScreen)(developmentScreen).pipe(
+            Option.map((screen): Href => DevelopmentScreenHref[screen]),
+            Option.orElse(() =>
+              Schema.decodeUnknownOption(DatedDevelopmentScreen)(
+                developmentScreen
+              ).pipe(
+                Option.map((screen): Href => {
+                  const [kind, dateKey] = screen.split(":");
+
+                  return kind === "day"
+                    ? {
+                        pathname: "/days/[dateKey]",
+                        params: { dateKey: dateKey ?? "" },
+                      }
+                    : { pathname: "/week", params: { dateKey: dateKey ?? "" } };
+                })
+              )
+            )
           )
         : Option.none(),
       {
         onNone: () => Effect.void,
-        onSome: (screen) =>
+        onSome: (href) =>
           navigation
-            .push(DevelopmentScreenHref[screen])
+            .push(href)
             .pipe(Effect.delay("1500 millis"), Effect.forkDetach),
       }
     );

@@ -1,21 +1,17 @@
-import { CompactToggle } from "@/components/ui/compact-toggle";
 import { BodyWeightPanel } from "@/components/body-weight/body-weight-panel";
+import { InsightRangeHeader } from "@/components/nutrition/insight-range-header";
 import {
   NutritionTrends,
   type NutritionChartKind,
 } from "@/components/nutrition/nutrition-trends";
 import { RangeSummary } from "@/components/nutrition/range-summary";
-import { AppScreen } from "@/components/ui/app-screen";
-import { BottomActionBar } from "@/components/ui/bottom-action-bar";
-import { Button } from "@/components/ui/button";
-import { InsightRangeSelect } from "@/components/nutrition/insight-range-select";
 import {
-  InsightDateRange,
-  type InsightRangeDayCount,
-} from "@mai/machines/insight-range";
-import { LoadingView } from "@/components/ui/loading-view";
-import { MaiHeader } from "@/components/ui/mai-header";
-import { Notice } from "@/components/ui/notice";
+  PeriodFailed,
+  PeriodLoading,
+  PeriodNoPlans,
+} from "@/components/home/period-ui";
+import { AppScreen } from "@/components/ui/app-screen";
+import { CompactToggle } from "@/components/ui/compact-toggle";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
@@ -26,25 +22,23 @@ import {
   NutritionInsightsEvents,
   NutritionInsightsMachine,
 } from "@/machines/insights-machine";
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { color, spacing } from "@/theme/tokens";
+import {
+  InsightDateRange,
+  type InsightRangeDayCount,
+} from "@mai/machines/insight-range";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Option, Schema } from "effect";
 import { router, useRouter } from "expo-router";
-import type { LucideIcon } from "lucide-react-native";
-import {
-  Activity,
-  ChartColumn,
-  ChevronLeft,
-  Plus,
-  Scale,
-  TrendingUp,
-} from "lucide-react-native";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { ChartColumn, TrendingUp } from "lucide-react-native";
+import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 
 type InsightRangeDayCount = typeof InsightRangeDayCount.Type;
 
 const InsightsSearchParams = Schema.Struct({
   endDateKey: Schema.optionalKey(Schema.String),
+  from: Schema.optionalKey(Schema.Literals(["Week", "Month"])),
   startDateKey: Schema.optionalKey(Schema.String),
   tab: Schema.optionalKey(InsightTab),
 });
@@ -56,6 +50,10 @@ export default function InsightsScreen() {
       onNone: () => "nutrition" as const,
       onSome: ({ tab }) => tab ?? "nutrition",
     })
+  );
+  const backLabel = params.pipe(
+    Option.flatMap(({ from }) => Option.fromUndefinedOr(from)),
+    Option.getOrElse(() => "Back")
   );
   const initialDateRange = params.pipe(
     Option.flatMap(({ endDateKey, startDateKey }) =>
@@ -71,43 +69,39 @@ export default function InsightsScreen() {
   );
   const view = snapshot.value;
   const appRouter = useRouter();
+  const rangeKey = `${view.rangeDayCount}-${view.dateRange?.startDateKey}-${view.dateRange?.endDateKey}`;
 
   return (
-    <View style={styles.screen}>
-      <AppScreen
-        scroll
-        contentStyle={styles.content}
-        safeAreaEdges={["top"]}
-        scrollProps={{
-          showsVerticalScrollIndicator: false,
-        }}
-        topSafeAreaColor={color.header}
-      >
-        <InsightsHeader
-          onBack={() => {
-            if (appRouter.canGoBack()) {
-              appRouter.back();
-              return;
-            }
+    <AppScreen
+      scroll
+      contentStyle={styles.content}
+      safeAreaEdges={["top"]}
+      scrollProps={{
+        showsVerticalScrollIndicator: false,
+      }}
+    >
+      <InsightRangeHeader
+        backLabel={backLabel}
+        dateRange={view.dateRange}
+        onBack={() => {
+          if (appRouter.canGoBack()) {
+            appRouter.back();
+            return;
+          }
 
-            appRouter.replace("/");
-          }}
-        />
-        <View style={styles.reportControls}>
-          <View style={styles.rangeControl}>
-            <InsightRangeSelect
-              compact
-              rangeDayCount={view.rangeDayCount}
-              dateRange={view.dateRange}
-              onSelect={(rangeDayCount, dateRange) => {
-                send(
-                  InsightsViewEvents.SelectRange({ rangeDayCount, dateRange })
-                );
-              }}
-            />
-          </View>
-          {view.activeTab === "nutrition" ? (
-            <View style={styles.toggleControls}>
+          appRouter.replace("/");
+        }}
+        onSelect={(rangeDayCount, dateRange) => {
+          send(InsightsViewEvents.SelectRange({ rangeDayCount, dateRange }));
+        }}
+        rangeDayCount={view.rangeDayCount}
+        title={view.activeTab === "nutrition" ? "Intake" : "Weight"}
+      />
+      {view.activeTab === "nutrition" ? (
+        <NutritionInsightsPanel
+          chartKind={view.chartKind}
+          controls={
+            <>
               <CompactToggle
                 value={view.chartKind}
                 onSelect={(chartKind) => {
@@ -137,8 +131,17 @@ export default function InsightsScreen() {
                   },
                 ]}
               />
-            </View>
-          ) : (
+            </>
+          }
+          key={`nutrition-${rangeKey}`}
+          dateRange={view.dateRange}
+          includeEstimates={view.includeEstimates}
+          rangeDayCount={view.rangeDayCount}
+        />
+      ) : (
+        <BodyWeightPanel
+          chartKind={view.weightChartKind}
+          controls={
             <CompactToggle
               value={view.weightChartKind}
               onSelect={(chartKind) => {
@@ -157,56 +160,25 @@ export default function InsightsScreen() {
                 },
               ]}
             />
-          )}
-        </View>
-        {view.activeTab === "nutrition" ? (
-          <NutritionInsightsPanel
-            chartKind={view.chartKind}
-            key={`nutrition-${view.rangeDayCount}-${view.dateRange?.startDateKey}-${view.dateRange?.endDateKey}`}
-            dateRange={view.dateRange}
-            includeEstimates={view.includeEstimates}
-            rangeDayCount={view.rangeDayCount}
-          />
-        ) : (
-          <BodyWeightPanel
-            chartKind={view.weightChartKind}
-            calendarPosition="bottom"
-            key={`weight-${view.rangeDayCount}-${view.dateRange?.startDateKey}-${view.dateRange?.endDateKey}`}
-            reportDateRange={view.dateRange}
-            reportDayCount={view.rangeDayCount}
-            showImport
-          />
-        )}
-      </AppScreen>
-      <BottomActionBar variant="tab">
-        <InsightsBottomTab
-          active={view.activeTab === "nutrition"}
-          icon={Activity}
-          label="Nutrition"
-          onPress={() => {
-            send(InsightsViewEvents.SelectTab({ tab: "nutrition" }));
-          }}
+          }
+          key={`weight-${rangeKey}`}
+          reportDateRange={view.dateRange}
+          reportDayCount={view.rangeDayCount}
         />
-        <InsightsBottomTab
-          active={view.activeTab === "weight"}
-          icon={Scale}
-          label="Weight"
-          onPress={() => {
-            send(InsightsViewEvents.SelectTab({ tab: "weight" }));
-          }}
-        />
-      </BottomActionBar>
-    </View>
+      )}
+    </AppScreen>
   );
 }
 
 function NutritionInsightsPanel({
   chartKind,
+  controls,
   dateRange,
   includeEstimates,
   rangeDayCount,
 }: {
   readonly chartKind: NutritionChartKind;
+  readonly controls: ReactNode;
   readonly dateRange: InsightDateRange | null;
   readonly includeEstimates: boolean;
   readonly rangeDayCount: InsightRangeDayCount;
@@ -220,62 +192,29 @@ function NutritionInsightsPanel({
   const state = snapshot.state;
 
   if (state.path === "Loading") {
-    return (
-      <View style={styles.centered}>
-        <LoadingView message="Loading nutrition insights..." />
-      </View>
-    );
+    return <PeriodLoading message="Loading intake" />;
   }
 
   if (state.path === "Failure") {
     return (
-      <View style={styles.failure}>
-        <Notice
-          message={state.value.message}
-          title="Nutrition insights unavailable"
-          tone="warning"
-        />
-        <Button
-          onPress={() => {
-            send(NutritionInsightsEvents.Retry());
-          }}
-          variant="secondary"
-        >
-          Retry
-        </Button>
-      </View>
+      <PeriodFailed
+        message={state.value.message}
+        onRetry={() => {
+          send(NutritionInsightsEvents.Retry());
+        }}
+      />
     );
   }
 
   if (state.path === "NoPlans") {
-    return (
-      <View style={styles.failure}>
-        <Notice
-          message={state.value.message}
-          title="Nutrition unavailable"
-          tone="neutral"
-        />
-        <Button
-          icon={Plus}
-          onPress={() => {
-            router.push({
-              pathname: "/plans/new",
-              params: {
-                dateKey: state.value.dateKey,
-              },
-            });
-          }}
-        >
-          Create plan
-        </Button>
-      </View>
-    );
+    return <PeriodNoPlans dateKey={state.value.dateKey} />;
   }
 
   return (
     <View style={styles.nutritionStack}>
       <NutritionTrends
         chartKind={chartKind}
+        controls={controls}
         includeEstimates={includeEstimates}
         currentReport={state.value.currentReport}
         onSelectDate={(dateKey) => {
@@ -286,6 +225,7 @@ function NutritionInsightsPanel({
             },
           });
         }}
+        todayDateKey={state.value.todayDateKey}
       />
       <RangeSummary
         includeEstimates={includeEstimates}
@@ -297,130 +237,14 @@ function NutritionInsightsPanel({
   );
 }
 
-function InsightsBottomTab({
-  active,
-  icon: Icon,
-  label,
-  onPress,
-}: {
-  readonly active: boolean;
-  readonly icon: LucideIcon;
-  readonly label: string;
-  readonly onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="tab"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.bottomTab,
-        active ? styles.bottomTabActive : null,
-        pressed ? styles.pressed : null,
-      ]}
-    >
-      <Icon
-        color={active ? color.primary : color.actionSheetText}
-        size={20}
-        strokeWidth={2.8}
-      />
-      <Text
-        style={[
-          styles.bottomTabLabel,
-          active ? styles.bottomTabLabelActive : null,
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function InsightsHeader({ onBack }: { readonly onBack: () => void }) {
-  return (
-    <MaiHeader
-      action={
-        <Pressable
-          accessibilityLabel="Back"
-          accessibilityRole="button"
-          onPress={onBack}
-          style={({ pressed }) => [
-            styles.headerAction,
-            pressed ? styles.pressed : null,
-          ]}
-        >
-          <ChevronLeft color={color.white} size={31} strokeWidth={2.6} />
-        </Pressable>
-      }
-      title="Details"
-    />
-  );
-}
-
 const styles = StyleSheet.create({
-  reportControls: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-  },
-  rangeControl: { flex: 1, minWidth: 0, alignItems: "flex-start" },
-  toggleControls: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  screen: {
-    flex: 1,
-    backgroundColor: color.bg,
-  },
   content: {
-    gap: spacing.lg,
+    paddingHorizontal: spacing.gutter,
     paddingBottom: spacing.xxxl,
     backgroundColor: color.bg,
   },
-  headerAction: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.pill,
-  },
-  centered: {
-    minHeight: 260,
-    justifyContent: "center",
-  },
-  failure: {
-    gap: spacing.lg,
-    paddingVertical: spacing.xl,
-  },
   nutritionStack: {
     gap: spacing.xxxl,
-  },
-  pressed: {
-    opacity: 0.82,
-  },
-  bottomTab: {
-    minHeight: 52,
-    minWidth: 0,
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.xxs,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: spacing.xs,
-  },
-  bottomTabActive: {
-    backgroundColor: color.primarySoft,
-  },
-  bottomTabLabel: {
-    color: color.actionSheetText,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  bottomTabLabelActive: {
-    color: color.primary,
+    marginTop: spacing.xl,
   },
 });

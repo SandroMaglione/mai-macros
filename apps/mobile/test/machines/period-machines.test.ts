@@ -13,6 +13,7 @@ import {
   MonthPeriodEvents,
   MonthPeriodMachine,
   MonthPeriodStates,
+  latestIntakeAverage,
 } from "@/machines/month-period-machine";
 import {
   WeekPeriodEvents,
@@ -257,6 +258,42 @@ describe("WeekPeriodMachine", () => {
   );
 });
 
+describe("latestIntakeAverage", () => {
+  const _point = ({
+    average,
+    dateKey,
+  }: {
+    readonly average: number | null;
+    readonly dateKey: string;
+  }) => ({
+    average,
+    dateKey: Domain.DateKey.make(dateKey),
+    dayCount: average === null ? 0 : 7,
+  });
+
+  it("takes the last day that has an average, skipping trailing gaps", () => {
+    expect(
+      latestIntakeAverage({
+        intakeAverages: [
+          _point({ average: 2100, dateKey: "2026-12-10" }),
+          _point({ average: 2150.5, dateKey: "2026-12-11" }),
+          _point({ average: null, dateKey: "2026-12-12" }),
+          _point({ average: null, dateKey: "2026-12-13" }),
+        ],
+      })
+    ).toEqual({ average: 2150.5, dateKey: "2026-12-11" });
+  });
+
+  it("has nothing to show when no day has an average", () => {
+    expect(
+      latestIntakeAverage({
+        intakeAverages: [_point({ average: null, dateKey: "2026-12-13" })],
+      })
+    ).toBeNull();
+    expect(latestIntakeAverage({ intakeAverages: [] })).toBeNull();
+  });
+});
+
 describe("MonthPeriodMachine", () => {
   it.effect("starts by loading the selected range", () =>
     Effect.gen(function* () {
@@ -298,7 +335,7 @@ describe("MonthPeriodMachine", () => {
         expect(calls.weight).toEqual([
           {
             endDateKey: today,
-            startDateKey: shiftDateKey({ dateKey: start, days: -20 }),
+            startDateKey: shiftDateKey({ dateKey: start, days: -14 }),
           },
         ]);
         expect(

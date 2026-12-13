@@ -21,6 +21,7 @@ import {
   BodyWeightRouteEvents,
   BodyWeightRouteMachine,
   BodyWeightRouteStates,
+  withWarmTrend,
 } from "@/machines/body-weight-panel-machine";
 
 const _dateKey = Domain.DateKey.make("2026-11-08");
@@ -95,6 +96,84 @@ const _routeInput = {
   reportDateRange: null,
   reportDayCount: 30,
 };
+
+describe("withWarmTrend", () => {
+  const _point = ({
+    dateKey,
+    weightKilograms,
+  }: {
+    readonly dateKey: string;
+    readonly weightKilograms: number;
+  }) => ({
+    dateKey: Domain.DateKey.make(dateKey),
+    weightKilograms,
+  });
+  const _range = {
+    cleanedEntries: [],
+    endDateKey: Domain.DateKey.make("2026-11-30"),
+    entries: [],
+    insights: [
+      { id: "trend", parts: [], text: "Trend", tone: "neutral" as const },
+      { id: "outliers", parts: [], text: "Outliers", tone: "warning" as const },
+    ],
+    latestEntry: null,
+    outliers: [],
+    stableTrendPoints: [
+      _point({ dateKey: "2026-11-20", weightKilograms: 80.4 }),
+    ],
+    startDateKey: Domain.DateKey.make("2026-11-10"),
+    trendPoints: [
+      _point({ dateKey: "2026-11-12", weightKilograms: 81 }),
+      _point({ dateKey: "2026-11-20", weightKilograms: 80.4 }),
+    ],
+    weightedWeightKilograms: 80.3,
+  };
+
+  it("takes the warmed-up trend inside the range and measures from the last point before it", () => {
+    const report = withWarmTrend({
+      report: _range,
+      trendReport: {
+        ..._range,
+        startDateKey: Domain.DateKey.make("2026-10-27"),
+        stableTrendPoints: [
+          _point({ dateKey: "2026-11-05", weightKilograms: 81.6 }),
+          _point({ dateKey: "2026-11-20", weightKilograms: 80.6 }),
+        ],
+        trendPoints: [
+          _point({ dateKey: "2026-10-28", weightKilograms: 82 }),
+          _point({ dateKey: "2026-11-05", weightKilograms: 81.5 }),
+          _point({ dateKey: "2026-11-12", weightKilograms: 81.1 }),
+          _point({ dateKey: "2026-11-20", weightKilograms: 80.5 }),
+        ],
+      },
+    });
+
+    expect(report.trendStart).toEqual(
+      _point({ dateKey: "2026-11-05", weightKilograms: 81.5 })
+    );
+    expect(report.trendPoints).toEqual([
+      _point({ dateKey: "2026-11-12", weightKilograms: 81.1 }),
+      _point({ dateKey: "2026-11-20", weightKilograms: 80.5 }),
+    ]);
+    expect(report.stableTrendPoints).toEqual([
+      _point({ dateKey: "2026-11-20", weightKilograms: 80.6 }),
+    ]);
+    expect(report.insights.map((insight) => insight.id)).toEqual(["outliers"]);
+    expect(report.weightedWeightKilograms).toBe(80.3);
+  });
+
+  it("measures from the first point in the range when nothing comes before it", () => {
+    expect(
+      withWarmTrend({ report: _range, trendReport: _range }).trendStart
+    ).toEqual(_point({ dateKey: "2026-11-12", weightKilograms: 81 }));
+    expect(
+      withWarmTrend({
+        report: _range,
+        trendReport: { ..._range, trendPoints: [] },
+      }).trendStart
+    ).toBeNull();
+  });
+});
 
 describe("BodyWeightCalendarDates", () => {
   it("navigates months while clamping the day", () => {
@@ -471,12 +550,84 @@ describe("BodyWeightRouteMachine", () => {
       yield* Machine.waitFor(
         route,
         ({ state }) =>
-          reports.length === 2 &&
+          reports.length === 4 &&
           BodyWeightRouteStates.matches(state, "Ready.Closed")
       );
 
       expect(imported).toEqual([{ text: "26-06-26 77.40" }]);
     }).pipe(Effect.scoped)
+  );
+
+  it.effect(
+    "edits a weigh-in from the report outside the shown month and reloads that month on close",
+    () =>
+      Effect.gen(function* () {
+        yield* _setTodayToNovember8InEveryZone;
+        const octoberEntry = yield* _entry({
+          dateKey: "2026-10-28",
+          weightKilograms: 79.6,
+        });
+        const ranges: BodyWeights.BodyWeightRangeInput[] = [];
+        const route = yield* LocalMachine.start(
+          BodyWeightRouteMachine,
+          _routeInput
+        ).pipe(
+          Effect.provide(
+            _routeLayer({
+              bodyWeights: {
+                listRange: ({ input }) =>
+                  Effect.sync(() => {
+                    ranges.push(input);
+
+                    return input.startDateKey === "2026-10-01"
+                      ? [octoberEntry]
+                      : [];
+                  }),
+              },
+              getRange: ({ input }) =>
+                Effect.map(_report({ input }), (report) => ({
+                  ...report,
+                  entries: [octoberEntry],
+                  latestEntry: octoberEntry,
+                })),
+            })
+          )
+        );
+
+        yield* Machine.waitFor(route, ({ state }) =>
+          BodyWeightRouteStates.matches(state, "Ready.Closed")
+        );
+        yield* route.send(
+          BodyWeightRouteEvents.SelectDate({
+            dateKey: Domain.DateKey.make("2026-10-28"),
+          })
+        );
+        yield* Machine.waitFor(route, ({ state }) =>
+          BodyWeightRouteStates.matches(state, "Ready.Editing")
+        );
+        const editor = yield* _activeChildWithoutSleeping(
+          route.child(BodyWeightEditorChild)
+        );
+
+        expect((yield* editor.state).value).toMatchObject({
+          dateKey: "2026-10-28",
+          weightInput: "79.60",
+        });
+
+        yield* editor.send(BodyWeightEditorEvents.Close());
+        const closed = yield* Machine.waitFor(
+          route,
+          ({ state }) =>
+            ranges.length === 2 &&
+            BodyWeightRouteStates.matches(state, "Ready.Closed")
+        );
+
+        expect(ranges).toEqual([
+          { endDateKey: "2026-11-30", startDateKey: "2026-11-01" },
+          { endDateKey: "2026-10-31", startDateKey: "2026-10-01" },
+        ]);
+        expect(closed.state.value.monthEntries).toEqual([octoberEntry]);
+      }).pipe(Effect.scoped)
   );
 
   it.live("navigates months and reports month load failures", () =>

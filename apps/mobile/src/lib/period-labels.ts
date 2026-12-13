@@ -29,6 +29,11 @@ const _weekdayFormatter = new Intl.DateTimeFormat("en-GB", {
   weekday: "long",
 });
 
+const _weekdayShortFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "UTC",
+  weekday: "short",
+});
+
 export const periodNutrientLabels = {
   carbsGrams: "Carbs",
   energyKcal: "Calories",
@@ -45,6 +50,9 @@ export const formatDayMonth = ({ dateKey }: { readonly dateKey: string }) =>
 
 export const formatWeekday = ({ dateKey }: { readonly dateKey: string }) =>
   _weekdayFormatter.format(_utcDate({ dateKey }));
+
+export const formatWeekdayShort = ({ dateKey }: { readonly dateKey: string }) =>
+  _weekdayShortFormatter.format(_utcDate({ dateKey }));
 
 export const formatWeekdayInitial = ({
   dateKey,
@@ -146,6 +154,32 @@ export const maintenanceRefusalText = ({
           : `Your weigh-ins cover ${dayCountLabel({ count: spanDays })}. It needs at least ${minimumSpanDays} to see a trend.`,
     })
   );
+};
+
+export const maintenanceRefusalShortText = ({
+  reason,
+}: {
+  readonly reason: PeriodSummary.MaintenanceRefusal;
+}) =>
+  Match.value(reason).pipe(
+    Match.tagsExhaustive({
+      EstimatedShareTooHigh: ({ estimatedEnergyShare }) =>
+        `${formatPercent({ share: estimatedEnergyShare })} of calories are estimated`,
+      TooFewCountedDays: ({ countedDayCount, minimumCountedDays }) =>
+        `${countedDayCount} of ${minimumCountedDays} complete days needed`,
+      TooFewWeighIns: ({ minimumWeighIns, weighInCount }) =>
+        `${weighInCount} of ${minimumWeighIns} weigh-ins needed`,
+      WeightSpanTooShort: ({ minimumSpanDays, spanDays }) =>
+        `Weigh-ins span ${dayCountLabel({ count: spanDays })} of ${minimumSpanDays} needed`,
+    })
+  );
+
+export const formatSignedKcal = ({ value }: { readonly value: number }) => {
+  const rounded = Math.round(value);
+
+  return rounded === 0
+    ? "±0"
+    : `${rounded < 0 ? "−" : "+"}${formatKcal({ value: Math.abs(rounded) })}`;
 };
 
 export type WeekBarKind =

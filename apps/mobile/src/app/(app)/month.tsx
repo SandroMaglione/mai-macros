@@ -9,15 +9,15 @@ const MonthRouteParams = Schema.Struct({
 });
 
 export default function MonthScreen() {
-  const anchorDateKey = useSchemaLocalSearchParams(MonthRouteParams).pipe(
+  const dateKey = useSchemaLocalSearchParams(MonthRouteParams).pipe(
     Option.flatMap(({ dateKey }) => Option.fromUndefinedOr(dateKey)),
-    Option.orElse(() => Schema.decodeOption(Domain.DateKey)(todayDateKey()))
+    Option.getOrNull
   );
 
-  return Option.match(anchorDateKey, {
+  return Option.match(Schema.decodeOption(Domain.DateKey)(todayDateKey()), {
     onNone: () => null,
-    onSome: (dateKey) => (
-      <MonthPeriodRoute anchorDateKey={dateKey} key={dateKey} />
+    onSome: (today) => (
+      <MonthPeriodRoute dateKey={dateKey} key={dateKey} todayDateKey={today} />
     ),
   });
 }

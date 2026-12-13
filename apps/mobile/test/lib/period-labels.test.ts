@@ -3,10 +3,13 @@ import * as Domain from "@mai/nutrition/domain";
 
 import {
   formatDateRange,
+  formatSignedKcal,
   formatSignedKilograms,
   formatWeekday,
+  formatWeekdayShort,
   loggedDaysLabel,
   maintenanceDerivationText,
+  maintenanceRefusalShortText,
   maintenanceRefusalText,
   offTargetLabel,
 } from "@/lib/period-labels";
@@ -172,5 +175,58 @@ describe("period labels", () => {
     ).toBe(
       "You ate 2,700 kcal a day on average over 80 days fully logged. Your weight trend fell 2.5 kg over 90 days. At 7,700 kcal per kg, that is about 210 kcal a day less than you burned."
     );
+  });
+});
+
+describe("short period labels", () => {
+  it("names the weekday in short form", () => {
+    expect(formatWeekdayShort({ dateKey: "2026-12-14" })).toBe("Mon");
+    expect(formatWeekdayShort({ dateKey: "2026-12-13" })).toBe("Sun");
+  });
+
+  it("signs a calorie difference and keeps zero neutral", () => {
+    expect(formatSignedKcal({ value: 179.4 })).toBe("+179");
+    expect(formatSignedKcal({ value: -1250 })).toBe("−1,250");
+    expect(formatSignedKcal({ value: 0.3 })).toBe("±0");
+  });
+
+  it("says in a few words what the maintenance estimate still needs", () => {
+    expect(
+      maintenanceRefusalShortText({
+        reason: {
+          _tag: "TooFewWeighIns",
+          minimumWeighIns: 6,
+          weighInCount: 3,
+        },
+      })
+    ).toBe("3 of 6 weigh-ins needed");
+    expect(
+      maintenanceRefusalShortText({
+        reason: {
+          _tag: "TooFewCountedDays",
+          countedDayCount: 4,
+          minimumCountedDays: 14,
+          pastDayCount: 20,
+        },
+      })
+    ).toBe("4 of 14 complete days needed");
+    expect(
+      maintenanceRefusalShortText({
+        reason: {
+          _tag: "WeightSpanTooShort",
+          minimumSpanDays: 14,
+          spanDays: 9,
+        },
+      })
+    ).toBe("Weigh-ins span 9 days of 14 needed");
+    expect(
+      maintenanceRefusalShortText({
+        reason: {
+          _tag: "EstimatedShareTooHigh",
+          estimatedEnergyShare: 0.42,
+          maximumEstimatedEnergyShare: 0.25,
+        },
+      })
+    ).toBe("42% of calories are estimated");
   });
 });

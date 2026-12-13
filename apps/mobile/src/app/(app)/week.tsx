@@ -9,15 +9,15 @@ const WeekRouteParams = Schema.Struct({
 });
 
 export default function WeekScreen() {
-  const anchorDateKey = useSchemaLocalSearchParams(WeekRouteParams).pipe(
+  const dateKey = useSchemaLocalSearchParams(WeekRouteParams).pipe(
     Option.flatMap(({ dateKey }) => Option.fromUndefinedOr(dateKey)),
-    Option.orElse(() => Schema.decodeOption(Domain.DateKey)(todayDateKey()))
+    Option.getOrNull
   );
 
-  return Option.match(anchorDateKey, {
+  return Option.match(Schema.decodeOption(Domain.DateKey)(todayDateKey()), {
     onNone: () => null,
-    onSome: (dateKey) => (
-      <WeekPeriodRoute anchorDateKey={dateKey} key={dateKey} />
+    onSome: (today) => (
+      <WeekPeriodRoute dateKey={dateKey} key={dateKey} todayDateKey={today} />
     ),
   });
 }

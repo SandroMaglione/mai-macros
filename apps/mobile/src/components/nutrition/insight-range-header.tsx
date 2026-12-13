@@ -1,9 +1,12 @@
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { InputSelect } from "@/components/ui/input-select";
+import { BackBar } from "@/components/ui/back-bar";
+import { IconButton } from "@/components/ui/icon-button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Notice } from "@/components/ui/notice";
 import { shiftDateKey, todayDateKey } from "@/lib/date-keys";
-import { color, radius, spacing } from "@/theme/tokens";
+import { formatDateRange } from "@/lib/period-labels";
+import { color, radius, spacing, textStyle } from "@/theme/tokens";
 import {
   InsightDateRange,
   insightRangeDayCount,
@@ -16,6 +19,7 @@ import {
 } from "@/machines/insight-range-editor-machine";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Option, Schema } from "effect";
+import { CalendarDays } from "lucide-react-native";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -25,57 +29,80 @@ import {
   View,
 } from "react-native";
 
-export function InsightRangeSelect({
-  compact = false,
-  rangeDayCount,
+const rangeOptions = [
+  { label: "7 days", value: "7" },
+  { label: "30 days", value: "30" },
+  { label: "90 days", value: "90" },
+  { label: "1 year", value: "365" },
+] as const;
+
+export function InsightRangeHeader({
+  backLabel,
   dateRange,
+  onBack,
   onSelect,
+  rangeDayCount,
+  title,
 }: {
-  readonly compact?: boolean;
-  readonly rangeDayCount: number;
+  readonly backLabel: string;
   readonly dateRange: InsightDateRange | null;
+  readonly onBack: () => void;
   readonly onSelect: (
     rangeDayCount: number,
     dateRange: InsightDateRange | null
   ) => void;
+  readonly rangeDayCount: number;
+  readonly title: string;
 }) {
   const [snapshot, send] = useMachine(() =>
     AtomMachine.make(InsightRangeEditorMachine)
   );
   const editor = snapshot.value;
+  const today = todayDateKey();
+  const shown = dateRange ?? {
+    endDateKey: today,
+    startDateKey: shiftDateKey({ dateKey: today, days: -(rangeDayCount - 1) }),
+  };
+  const rangeLabel = formatDateRange(shown);
+
   return (
     <>
-      <InputSelect
-        title="Report range"
-        selectedValue={dateRange === null ? String(rangeDayCount) : "custom"}
-        triggerLabel={
-          dateRange === null
-            ? undefined
-            : compact
-              ? "Custom"
-              : `${dateRange.startDateKey} – ${dateRange.endDateKey}`
+      <BackBar
+        detail={rangeLabel}
+        label={backLabel}
+        onPress={onBack}
+        trailing={
+          <IconButton
+            accessibilityHint="Opens a form to type a start and end date"
+            accessibilityLabel={`Choose dates, now ${rangeLabel}`}
+            icon={CalendarDays}
+            iconColor={color.textMuted}
+            iconSize={20}
+            onPress={() => {
+              send(
+                InsightRangeEditorEvents.Open({
+                  end: shown.endDateKey,
+                  start: shown.startDateKey,
+                })
+              );
+            }}
+            style={styles.datesButton}
+            variant="ghost"
+          />
         }
-        options={[
-          { label: "7 days", value: "7" },
-          { label: "30 days", value: "30" },
-          { label: "90 days", value: "90" },
-          { label: "Custom range…", value: "custom" },
-        ]}
+      />
+      <Text accessibilityRole="header" style={styles.heading}>
+        {title}
+      </Text>
+      <SegmentedControl
+        accessibilityRole="radiogroup"
         onSelect={(value) => {
-          if (value === "custom") {
-            const end = dateRange?.endDateKey ?? todayDateKey();
-            send(
-              InsightRangeEditorEvents.Open({
-                start:
-                  dateRange?.startDateKey ??
-                  shiftDateKey({ dateKey: end, days: -(rangeDayCount - 1) }),
-                end,
-              })
-            );
-          } else if (value === "7" || value === "30" || value === "90") {
-            onSelect(Number(value), null);
-          }
+          onSelect(Number(value), null);
         }}
+        options={rangeOptions}
+        selected={dateRange === null ? String(rangeDayCount) : "custom"}
+        style={styles.range}
+        tone="quiet"
       />
       <Modal
         transparent
@@ -160,5 +187,16 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: spacing.md,
   },
-  title: { color: color.text, fontSize: 18, fontWeight: "600" },
+  title: { ...textStyle.heading },
+  heading: {
+    ...textStyle.title,
+    marginTop: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  range: {
+    marginBottom: spacing.xs,
+  },
+  datesButton: {
+    marginRight: -spacing.sm,
+  },
 });

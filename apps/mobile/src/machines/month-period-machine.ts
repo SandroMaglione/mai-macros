@@ -26,6 +26,19 @@ export const MonthPeriodView = Schema.Struct({
 
 export type MonthPeriodView = typeof MonthPeriodView.Type;
 
+export const latestIntakeAverage = ({
+  intakeAverages,
+}: {
+  readonly intakeAverages: readonly PeriodSummary.TrailingAveragePoint[];
+}) =>
+  intakeAverages
+    .flatMap((point) =>
+      point.average === null
+        ? []
+        : [{ average: point.average, dateKey: point.dateKey }]
+    )
+    .at(-1) ?? null;
+
 export const MonthPeriodInput = Schema.Struct({
   rangeDayCount: MonthRangeDayCount,
 });
@@ -72,16 +85,16 @@ const _loadRange = ({
         days: 1 - IntakeAverageWindowDays,
       }),
     };
-    const weightRange =
-      yield* PeriodSummary.weightReportRangeForPeriod(averagesRange);
+    const weightRange = yield* PeriodSummary.weightReportRangeForPeriod(range);
     const nutritionReports = yield* NutritionReports.NutritionReports;
     const bodyWeightReports = yield* BodyWeightReports.BodyWeightReports;
-    const nutrition = yield* nutritionReports.getRange({
-      input: averagesRange,
-    });
-    const weight = yield* bodyWeightReports.getRange({
-      input: weightRange,
-    });
+    const { nutrition, weight } = yield* Effect.all(
+      {
+        nutrition: nutritionReports.getRange({ input: averagesRange }),
+        weight: bodyWeightReports.getRange({ input: weightRange }),
+      },
+      { concurrency: "unbounded" }
+    );
     const averagesSummary = yield* PeriodSummary.summarizeNutritionPeriod({
       nutrition,
       todayDateKey,

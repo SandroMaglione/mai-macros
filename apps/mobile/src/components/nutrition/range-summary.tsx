@@ -40,7 +40,15 @@ import {
   formatNumber,
   mealEntryMassGrams,
 } from "@/lib/format";
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import {
+  color,
+  layout,
+  radius,
+  spacing,
+  textStyle,
+  tokens,
+  trendNutrientColors,
+} from "@/theme/tokens";
 
 import {
   getNutritionReportInsights,
@@ -92,16 +100,7 @@ const nutrientLabels = {
   sugarGrams: "Sugar",
 } satisfies Record<Reporting.NutrientName, string>;
 
-const nutrientColors = {
-  carbsGrams: color.nutritionCarbs,
-  energyKcal: color.nutritionEnergy,
-  fatGrams: color.nutritionFat,
-  fiberGrams: color.nutritionFiber,
-  proteinGrams: color.nutritionProtein,
-  saltGrams: color.nutritionSalt,
-  saturatedFatGrams: color.warningText,
-  sugarGrams: color.nutritionSugar,
-} satisfies Record<Reporting.NutrientName, string>;
+const nutrientColors = trendNutrientColors;
 
 const summaryInsightLimit = 5;
 const foodContributorPreviewLimit = 3;
@@ -111,17 +110,17 @@ type TargetTrendKind = NutritionTargetTrend | "none";
 const targetTrendIndicators = {
   above: {
     accessibilityLabel: "Average above target",
-    color: color.primary,
+    color: color.warm,
     icon: TrendingUp,
   },
   below: {
     accessibilityLabel: "Average below target",
-    color: color.textMuted,
+    color: color.cool,
     icon: TrendingDown,
   },
   inside: {
     accessibilityLabel: "Average inside target",
-    color: color.successText,
+    color: color.ok,
     icon: Minus,
   },
   none: {
@@ -387,7 +386,7 @@ export function RangeSummary({
             })}
           />
           <SecondaryMetricBalanceCard
-            label="Daily average"
+            label="Per counted day"
             showTargetStatus={false}
             value={formatCurrencyMinor({
               currency: "EUR",
@@ -955,7 +954,7 @@ const styles = StyleSheet.create({
   section: {
     gap: spacing.lg,
     borderTopWidth: 1,
-    borderTopColor: color.sheetBorder,
+    borderTopColor: color.rule,
     paddingTop: spacing.xxl,
   },
   summarySection: {
@@ -966,52 +965,41 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   sectionHeading: {
-    color: color.text,
-    fontSize: tokens.type.size.xl,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xl,
+    ...textStyle.heading,
   },
   sectionSubtitle: {
-    color: color.textSubtle,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
+    ...textStyle.small,
   },
   insightList: {
     borderTopWidth: 1,
-    borderTopColor: color.sheetBorder,
+    borderTopColor: color.rule,
   },
   insightCard: {
     borderBottomWidth: 1,
-    borderBottomColor: color.sheetBorder,
-    paddingVertical: spacing.sm,
+    borderBottomColor: color.rule,
+    paddingVertical: spacing.md,
   },
   insightText: {
-    color: color.text,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
+    ...textStyle.body,
+    color: color.textMuted,
   },
   insightFoodText: {
-    color: color.warningText,
+    color: color.warm,
     fontWeight: tokens.type.weight.semibold,
   },
   insightMealText: {
-    color: color.nutritionProtein,
+    color: color.cool,
     fontWeight: tokens.type.weight.semibold,
   },
   summaryToggle: {
-    minHeight: 32,
+    minHeight: layout.minTapTarget,
     minWidth: 0,
     alignSelf: "flex-start",
     borderWidth: 0,
     paddingHorizontal: 0,
   },
   emptyText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
+    ...textStyle.small,
   },
   nutrientGrid: {
     flexDirection: "row",
@@ -1022,11 +1010,9 @@ const styles = StyleSheet.create({
     minWidth: 150,
     flexBasis: "48%",
     flexGrow: 1,
-    gap: spacing.md,
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.sm,
-    backgroundColor: color.sheet,
+    gap: spacing.xs,
+    borderRadius: radius.lg,
+    backgroundColor: color.surface,
     padding: spacing.lg,
   },
   nutrientCardPressed: {
@@ -1040,11 +1026,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   nutrientCardTitle: {
+    ...textStyle.bodyStrong,
     minWidth: 0,
     flex: 1,
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
   },
   targetTrendIcon: {
     width: 18,
@@ -1054,16 +1038,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   nutrientDelta: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
+    ...textStyle.caption,
+    fontVariant: ["tabular-nums"],
   },
   nutrientValue: {
-    color: color.text,
-    fontSize: tokens.type.size.xxl,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xxl,
+    ...textStyle.heading,
+    fontSize: tokens.type.size.title2,
+    lineHeight: tokens.type.lineHeight.title2,
+    fontVariant: ["tabular-nums"],
   },
   foodGroups: {
     gap: spacing.lg,
@@ -1081,7 +1063,7 @@ const styles = StyleSheet.create({
     maxWidth: 480,
     gap: spacing.lg,
     borderWidth: 1,
-    borderColor: color.sheetBorder,
+    borderColor: color.rule,
     borderRadius: radius.md,
     padding: spacing.lg,
     backgroundColor: color.sheet,
@@ -1114,7 +1096,7 @@ const styles = StyleSheet.create({
   },
   dialogList: {
     borderTopWidth: 1,
-    borderTopColor: color.sheetBorder,
+    borderTopColor: color.rule,
   },
   dialogFoodRow: {
     minHeight: 52,
@@ -1122,7 +1104,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: color.sheetBorder,
+    borderBottomColor: color.rule,
     paddingRight: spacing.md,
     paddingVertical: spacing.md,
   },
@@ -1160,18 +1142,16 @@ const styles = StyleSheet.create({
     lineHeight: tokens.type.lineHeight.md,
   },
   foodRows: {
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.sm,
-    backgroundColor: color.sheet,
-    paddingHorizontal: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: color.surface,
+    paddingHorizontal: spacing.lg,
   },
   divider: {
     height: 1,
-    backgroundColor: color.sheetBorder,
+    backgroundColor: color.rule,
   },
   foodRow: {
-    minHeight: 40,
+    minHeight: layout.minTapTarget,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
@@ -1202,7 +1182,7 @@ const styles = StyleSheet.create({
     lineHeight: tokens.type.lineHeight.xs,
   },
   foodContributorToggle: {
-    minHeight: 40,
+    minHeight: layout.minTapTarget,
     alignItems: "center",
     justifyContent: "center",
   },
