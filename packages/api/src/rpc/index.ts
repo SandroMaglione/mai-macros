@@ -1,5 +1,6 @@
 import { RpcGroup } from "effect/rpc";
 
+import { ActivityLogRpcs } from "./activity-log.ts";
 import { RpcAuthentication } from "./authentication.ts";
 import { BackupsRpcs } from "./backups.ts";
 import { BodyWeightReportsRpcs } from "./body-weight-reports.ts";
@@ -10,11 +11,14 @@ import { FoodsRpcs } from "./foods.ts";
 import { MealEntriesRpcs } from "./meal-entries.ts";
 import { MealPlansRpcs } from "./meal-plans.ts";
 import { NutritionReportsRpcs } from "./nutrition-reports.ts";
+import { PushDevicesRpcs } from "./push-devices.ts";
 import { RecordableEventsRpcs } from "./recordable-events.ts";
 import { RecordedEventsRpcs } from "./recorded-events.ts";
+import { RemindersRpcs } from "./reminders.ts";
 import { RpcWriteSeam } from "./write-seam.ts";
 
 export {
+  ActivityLogRpcs,
   BackupsRpcs,
   BodyWeightReportsRpcs,
   BodyWeightsRpcs,
@@ -24,8 +28,10 @@ export {
   MealEntriesRpcs,
   MealPlansRpcs,
   NutritionReportsRpcs,
+  PushDevicesRpcs,
   RecordableEventsRpcs,
   RecordedEventsRpcs,
+  RemindersRpcs,
   RpcAuthentication,
   RpcWriteSeam,
 };
@@ -44,5 +50,12 @@ export const DomainRpcs = RpcGroup.make().merge(
   RecordedEventsRpcs
 );
 
-export const MaiRpcs =
-  DomainRpcs.middleware(RpcWriteSeam).middleware(RpcAuthentication);
+export const ServerRpcs = RpcGroup.make().merge(
+  ActivityLogRpcs,
+  PushDevicesRpcs,
+  RemindersRpcs
+);
+
+export const MaiRpcs = DomainRpcs.merge(ServerRpcs)
+  .middleware(RpcWriteSeam)
+  .middleware(RpcAuthentication);

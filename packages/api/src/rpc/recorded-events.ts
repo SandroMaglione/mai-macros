@@ -101,7 +101,7 @@ export const RecordedEventsRpcs = RpcGroup.make(
       RecordableEventNotFoundWire,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("RecordedEvents.recordOnPastDay", {
     payload: payload(RecordedEventsInputSchemas.recordOnPastDay),
     success: RecordedEventOnPastDayWire,
@@ -112,7 +112,7 @@ export const RecordedEventsRpcs = RpcGroup.make(
       RecordedEventDateNotInPastWire,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("RecordedEvents.recordManyOnPastDay", {
     payload: payload(RecordedEventsInputSchemas.recordManyOnPastDay),
     success: RecordedEventsOnPastDayWire,
@@ -123,7 +123,7 @@ export const RecordedEventsRpcs = RpcGroup.make(
       RecordedEventDateNotInPastWire,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("RecordedEvents.listRecent", {
     payload: payload(RecordedEventsInputSchemas.listRecent),
     success: Schema.mutable(Schema.Array(RecordedEvent)),
@@ -138,5 +138,5 @@ export const RecordedEventsRpcs = RpcGroup.make(
     payload: payload(RecordedEventsInputSchemas.delete),
     success: DeletedRecordedEventWire,
     error: Schema.Union([Store, RecordedEventNotFoundWire, Invalid]),
-  }).annotate(RequiredScope, "log")
+  }).annotate(RequiredScope, "agent")
 );

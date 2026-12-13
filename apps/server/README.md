@@ -4,46 +4,77 @@ The owner's data on Cloudflare: one Worker in front of one SQLite Durable Object
 
 ## Layout
 
-| Path                     | What it does                                                                                                                                                           |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/worker.ts`          | The Worker: `GET /health`, body size limits, token format check, the per-address limit on unauthenticated requests, then forwards to the Durable Object named `owner`. |
-| `src/data-object.ts`     | `MaiData`, the Durable Object. It serves one Effect `HttpRouter` built from `src/app.ts`, and owns the hibernating WebSockets.                                         |
-| `src/admission.ts`       | What the Durable Object checks before routing: the failed-authentication block and the real body byte cap.                                                             |
-| `src/limits.ts`          | Body limits, the router configuration and the bounded stream reader shared by the Worker, the Durable Object and the import.                                           |
-| `src/app.ts`             | Every layer: DO SQLite, the domain stores and migrations from `@mai/sqlite`, the domain services, auth, sync.                                                          |
-| `src/rpc.ts`             | `POST /rpc`: the `MaiRpcs` groups from `@mai/api`, with the authentication and write-seam middleware.                                                                  |
-| `src/http.ts`            | The `MaiHttpApi` handlers: auth, owner settings, tokens, sync.                                                                                                         |
-| `src/services/writes.ts` | The write seam and its hooks.                                                                                                                                          |
-| `src/migrations.ts`      | Server-only tables (`mai_server_*`).                                                                                                                                   |
-| `test/`                  | Tests that run the bundled Worker in workerd through Miniflare.                                                                                                        |
+| Path                           | What it does                                                                                                                                                           |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/worker.ts`                | The Worker: `GET /health`, body size limits, token format check, the per-address limit on unauthenticated requests, then forwards to the Durable Object named `owner`. |
+| `src/data-object.ts`           | `MaiData`, the Durable Object. It serves one Effect `HttpRouter` built from `src/app.ts`, and owns the hibernating WebSockets.                                         |
+| `src/admission.ts`             | What the Durable Object checks before routing: the failed-authentication block and the real body byte cap.                                                             |
+| `src/limits.ts`                | Body limits, the router configuration and the bounded stream reader shared by the Worker, the Durable Object and the import.                                           |
+| `src/app.ts`                   | Every layer: DO SQLite, the domain stores and migrations from `@mai/sqlite`, the domain services, auth, sync.                                                          |
+| `src/rpc.ts`                   | `POST /rpc`: the `MaiRpcs` groups from `@mai/api`, with the authentication and write-seam middleware.                                                                  |
+| `src/http.ts`                  | The `MaiHttpApi` handlers: auth, owner settings, tokens, sync.                                                                                                         |
+| `src/services/writes.ts`       | The write seam and its hooks.                                                                                                                                          |
+| `src/services/row-capture.ts`  | The capture triggers and the row changes undo restores from.                                                                                                           |
+| `src/services/activity.ts`     | The activity log hook and `ActivityLog` (list, get, undo).                                                                                                             |
+| `src/services/agent-policy.ts` | What an `agent` token may change, checked on the rows a write changed.                                                                                                 |
+| `src/services/push.ts`         | Expo push: devices, sending, receipts, and the write-confirmation hook.                                                                                                |
+| `src/services/reminders.ts`    | Reminder settings, the alarm schedule, evaluation and quick actions.                                                                                                   |
+| `src/activity/`                | Activity summaries and the text of write confirmations.                                                                                                                |
+| `src/migrations.ts`            | Server-only tables (`mai_server_*`).                                                                                                                                   |
+| `test/`                        | Tests that run the bundled Worker in workerd through Miniflare.                                                                                                        |
 
 ## Endpoints
 
 All of them except `/health` and `/auth/*` need `Authorization: Bearer <token>`.
 
-| Endpoint                                                | Scope         |                                                                                                                      |
-| ------------------------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `POST /rpc`                                             | per operation | Every domain service operation (`Foods.create`, `MealEntries.listForDay`, ...). Effect RPC over HTTP, JSON.          |
-| `GET /auth/github/start`                                | none          | Starts the GitHub sign-in in the system browser. See [GitHub sign-in](#github-sign-in).                              |
-| `GET /auth/github/callback`                             | none          | GitHub returns here. Needs the cookie set by `start`. Redirects to `mai://auth?code=...`, or `?error=access_denied`. |
-| `POST /auth/token`                                      | none          | `{ code, codeVerifier, deviceName }`. Exchanges the one-time code (two minutes, single use) for a session token.     |
-| `POST /auth/dev-login`                                  | none          | `{ deviceName }`. Local development only, see below.                                                                 |
-| `POST /auth/logout`                                     | session       | Revokes the calling session.                                                                                         |
-| `GET /owner/me`                                         | read          | The caller and the stored time zone.                                                                                 |
-| `PUT /owner/time-zone`                                  | log           | `{ timeZone }`, an IANA zone such as `Pacific/Auckland`.                                                             |
-| `GET`, `POST /owner/tokens`, `DELETE /owner/tokens/:id` | session       | List, create (`{ name, scope }`) and revoke credentials.                                                             |
-| `GET /sync/revision`                                    | read          | `{ revision }`.                                                                                                      |
-| `GET /sync/snapshot`                                    | read          | The full data in the backup format, gzip, with the revision in the `mai-revision` header.                            |
-| `POST /sync/import`                                     | admin         | Replaces all data with a backup file (plain or gzip).                                                                |
-| `GET /sync/socket`                                      | read          | A WebSocket. Sends `{"_tag":"Revision","revision":n}` on connect and after every write.                              |
+| Endpoint                                                | Scope         |                                                                                                                                            |
+| ------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /rpc`                                             | per operation | Every domain service operation (`Foods.create`, `MealEntries.listForDay`, ...), and the server features below. Effect RPC over HTTP, JSON. |
+| `GET /auth/github/start`                                | none          | Starts the GitHub sign-in in the system browser. See [GitHub sign-in](#github-sign-in).                                                    |
+| `GET /auth/github/callback`                             | none          | GitHub returns here. Needs the cookie set by `start`. Redirects to `mai://auth?code=...`, or `?error=access_denied`.                       |
+| `POST /auth/token`                                      | none          | `{ code, codeVerifier, deviceName }`. Exchanges the one-time code (two minutes, single use) for a session token.                           |
+| `POST /auth/dev-login`                                  | none          | `{ deviceName }`. Local development only, see below.                                                                                       |
+| `POST /auth/logout`                                     | session       | Revokes the calling session.                                                                                                               |
+| `GET /owner/me`                                         | read          | The caller and the stored time zone.                                                                                                       |
+| `PUT /owner/time-zone`                                  | log           | `{ timeZone }`, an IANA zone such as `Pacific/Auckland`.                                                                                   |
+| `GET`, `POST /owner/tokens`, `DELETE /owner/tokens/:id` | session       | List, create (`{ name, scope }`) and revoke credentials.                                                                                   |
+| `GET /sync/revision`                                    | read          | `{ revision }`.                                                                                                                            |
+| `GET /sync/snapshot`                                    | read          | The full data in the backup format, gzip, with the revision in the `mai-revision` header.                                                  |
+| `POST /sync/import`                                     | admin         | Replaces all data with a backup file (plain or gzip).                                                                                      |
+| `GET /sync/socket`                                      | read          | A WebSocket. Sends `{"_tag":"Revision","revision":n}` on connect and after every write.                                                    |
+
+### Server features over RPC
+
+| Operation                               | Scope     | What it does                                                                                                       |
+| --------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------ |
+| `ActivityLog.list`                      | read      | `{ before?, limit? }`: activity entries, newest first, and `nextBefore` for the next page.                         |
+| `ActivityLog.get`                       | read      | `{ activityId }`: one entry.                                                                                       |
+| `ActivityLog.undo`                      | agent     | `{ activityId }`: undoes the write; an `agent` token only its own. Fails with `UndoRefused` and a reason.          |
+| `PushDevices.register`, `.unregister`   | read      | `{ expoPushToken, platform, deviceName }` / `{ expoPushToken }`. Sessions only; the device belongs to the session. |
+| `PushDevices.list`                      | read      | The registered devices.                                                                                            |
+| `Reminders.getSettings`, `.setSettings` | read, log | The `ReminderSettings` of `@mai/nutrition/reminders`. Saving re-evaluates and reschedules.                         |
+| `Reminders.snooze`                      | log       | `{ reminderId }`: the "Later" button.                                                                              |
+| `Reminders.runAction`                   | log       | `{ reminderId, action }`: "Same as yesterday" or "Fasting" from a notification, logged as the reminder's action.   |
+| `Reminders.status`                      | read      | The time zone, the next alarm, the device count and the reminders sent in the last two days.                       |
+
+## Activity, undo, agents, push and reminders
+
+- **Activity log.** A write hook records every committed write in `mai_server_activity`: the time, the caller (session, token, or a reminder action from the phone), the operation and a structured `ActivitySummary` (`MealLogged`, `WeightSaved`, `FoodCreated`, ... and `Changed` for anything else) that the client renders. Its id is the revision the write produced.
+- **Undo: captured row images.** Server-only triggers `mai_server_capture_*` on every domain table record each row's JSON before and after a change in `mai_server_row_changes`, only while a write runs. They are dropped before the migrations and recreated from the current columns at every start, so the phone schema and its migrations do not change, and new tables and columns are captured without server work. Undo takes each row's state before the write, checks that the row is still exactly as the write left it, and restores it in one write that is itself logged. Undoing an undo redoes the write. It is generic, so creates, edits, deletes and multi-row writes such as `MealEntries.copyToMeal` are undone the same way.
+- **Undo refusals** (`UndoRefused.reason`): `changed-since` (a later write changed one of the rows; `conflicts` names it and the later entry), `would-break-references` (later data refers to a row the undo would remove), `would-collide` (a restored row collides with a unique value written later), `already-undone`, `not-undoable` (nothing to restore, an import, or older than the retention), `not-own-write` (an `agent` token undoing someone else's write).
+- **Undo limits.** Row images are kept 30 days; older entries become `UndoUnavailable { reason: "expired" }`. Imports (`/sync/import`) are logged but not undoable. A change of a primary key is not supported by the restore. An undo never merges: it refuses instead of overwriting a later change.
+- **The `agent` scope**, between `read` and `log`, for AI agents and scripts. It may call the operations that add (`MealEntries.create`, `createOneOff`, `copyToMeal`, `BodyWeights.save`, `DailyLogs.setWaterServings`, `RecordedEvents.record*`, `RecordableEvents.create`, `Foods.create`, `copy`, `addFoodPortion`, ...) and the edits and deletes of those rows, and `ActivityLog.undo`. In the write seam every row the write updated or deleted must have been inserted by the same credential and changed only by it since; raising a day's water servings is the one allowed change to someone else's row. Anything else fails with `Forbidden { requiredScope: "log" }` and rolls back. It cannot call `Foods.editFoodDetails`, `setFoodMassVolumeConversion`, `setNutritionCorrections`, `editFoodPortionEverywhere`, the price operations, `DailyLogs.setMode`, `remove`, `changePlan`, the imports, or anything `admin`.
+- **Push.** The phone registers its Expo push token with `PushDevices.register`. The server sends through `https://exp.host/--/api/v2/push/send` with Effect `HttpClient`, retrying 429 and 5xx, with `EXPO_ACCESS_TOKEN` as the bearer when it is set. A ticket or receipt with `DeviceNotRegistered` removes the device; receipts are checked 15 minutes after sending, from the alarm. Devices of a revoked or expired session are dropped, so signing out stops pushes. After a write by anything but a session, the phone gets a write confirmation ("Lunch logged by Claude", "1 item · 86 kcal · 1 estimated") with the activity id for Undo. The phone's own writes do not notify it.
+- **Reminders.** The settings are stored on the server. The Durable Object alarm wakes at the next moment something could be due: the next reminder time in the owner's zone, the end of a snooze, or a receipt check. It never polls. At the alarm the server builds the `dueReminders` input from the data, records each due reminder in `mai_server_reminders_sent` and pushes it with its kind, day, meal and quick actions. A reminder is sent at most once; "Later" sends it again after the snooze if it is still due. Changing the time zone or the settings re-evaluates at once and reschedules. Reminders stay off until the phone reports a time zone and registers a device.
+- **Notification payloads** are defined once in `@mai/api/notifications`: data schemas, category and action ids, Android channels and the phone's setup steps.
 
 ## Decisions
 
 - **One Durable Object for everything.** One owner, one SQLite database, one writer at a time: the Durable Object serializes writes, so transactions and the revision need no locks. The Worker stays thin so it can later route `/mcp` or an OAuth authorization server.
 - **The phone's stores and migrations, unchanged.** `@mai/sqlite` runs on `@effect/sql-sqlite-do`. All migrations pass in workerd, and `test/storage.test.ts` checks that the server schema equals the fully migrated phone schema. Only `PRAGMA integrity_check` and `PRAGMA journal_mode` are refused by DO SQLite; the phone's analysis export uses them, and the server does not.
 - **The contract is `@mai/api`.** RPC groups mirror the domain services with the same inputs, outputs and typed errors. Its client layers implement the same service tags (`Foods`, `MealEntries`, ...) over any RPC protocol, so the app can switch a layer, not its screens. Transport, authentication and authorization failures reach a client as the service's store error, with the original as `cause`.
-- **Scopes.** `read` < `log` < `admin`. Each RPC is annotated with the scope it needs; an operation without one needs `admin`.
-- **One write seam.** `Writes.run` wraps every write in one transaction, compares `total_changes()` before and after, and when rows changed bumps the revision in that transaction and runs the `WriteHooks`: `inTransaction` (later: activity log, undo) and `afterCommit` (now: notify sockets; later: push). The RPC middleware `RpcWriteSeam` sends every non-read operation through it, and so does the import.
+- **Scopes.** `read` < `agent` < `log` < `admin`. Each RPC is annotated with the scope it needs; an operation without one needs `admin`.
+- **One write seam.** `Writes.run` wraps every write in one transaction, compares `total_changes()` before and after, and when rows changed bumps the revision in that transaction and runs the `WriteHooks`: `inTransaction` (the activity log) and `afterCommit` (notify sockets, write-confirmation push). The RPC middleware `RpcWriteSeam` sends every non-read operation through it, and so does the import.
 - **Credentials.** Tokens are `mai_<id>_<secret>`. The server keeps the SHA-256 of the secret, compares it in constant time, and never logs it. Sessions last 180 days; API tokens last until revoked. Revoking a credential closes its sockets.
 - **GitHub sign-in for a native app.** The app opens the system browser with a PKCE S256 challenge. GitHub's code is exchanged on the server, the account id is checked against `OWNER_GITHUB_ACCOUNT_ID`, and the app receives a one-time code on `mai://auth`, which only the matching verifier turns into a session. The sign-in is bound to the browser that started it with a `__Host-` cookie, so a sign-in link started by someone else cannot finish in the owner's browser.
 - **Exact paths.** The Durable Object's router matches paths exactly: case-sensitive, no merging of duplicate slashes, no decoding of percent-escapes (only one trailing slash is ignored, as the RPC client posts to `/rpc/`). The Worker compares the same exact path, so `/Auth/token`, `//auth/token` and `/%61uth/token` are not the sign-in routes; they are 404s.
@@ -107,7 +138,7 @@ curl -X POST localhost:8787/sync/import -H "authorization: Bearer $TOKEN" \
   -H 'content-type: application/octet-stream' --data-binary @/tmp/seed.json
 ```
 
-Tests run the same Worker in workerd through Miniflare, with GitHub replaced by a stub:
+Tests run the same Worker in workerd through Miniflare, with GitHub and Expo replaced by stubs (`gitHubAs`, `ExpoFake`). The test Durable Object `InspectableMaiData` takes its time from the test and records its alarm instead of scheduling it, so reminder tests set the clock and fire the alarm:
 
 ```sh
 pnpm --filter @mai/server test
@@ -123,6 +154,7 @@ Set them in `apps/server/.env` (see [`.env.example`](./.env.example)) or in the 
 | `GITHUB_CLIENT_ID`        | binding          | deploy   | The GitHub OAuth app. Its callback URL is `https://<worker host>/auth/github/callback`. |
 | `GITHUB_CLIENT_SECRET`    | secret           | deploy   | The OAuth app's secret, stored as a Worker secret.                                      |
 | `APP_REDIRECT_URI`        | binding          | no       | Where sign-in returns in the app. Default `mai://auth`.                                 |
+| `EXPO_ACCESS_TOKEN`       | secret           | no       | Expo push access token, needed when "Enhanced Security for Push Notifications" is on.   |
 | `MAI_STAGE`               | set by the stack |          | `prod`, `preview`, or `dev` under `alchemy dev`.                                        |
 | `DEV_LOGIN`               | set by the stack |          | `true` only under `alchemy dev`.                                                        |
 | `DATA`                    | set by the stack |          | The `MaiData` Durable Object namespace (SQLite).                                        |

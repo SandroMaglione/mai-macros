@@ -45,3 +45,9 @@ export class DevLoginDisabled extends Schema.TaggedError<DevLoginDisabled>()(
   { message: Schema.String },
   { httpApiStatus: 403 }
 ) {}
+
+export class ServerFailure extends Schema.TaggedError<ServerFailure>()(
+  "ServerFailure",
+  { message: Schema.String },
+  { httpApiStatus: 503 }
+) {}

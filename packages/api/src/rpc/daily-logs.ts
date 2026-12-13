@@ -104,7 +104,7 @@ export const DailyLogsRpcs = RpcGroup.make(
     payload: payload(DailyLogsInputSchemas.create),
     success: OpenedDayWire,
     error: Schema.Union([Store, PlanNotFoundWire, Invalid]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("DailyLogs.remove", {
     payload: payload(DailyLogsInputSchemas.remove),
     success: RemovedDayWire,
@@ -120,7 +120,7 @@ export const DailyLogsRpcs = RpcGroup.make(
     payload: payload(DailyLogsInputSchemas.openOrCreate),
     success: OpenedDayWire,
     error: Schema.Union([NoMealPlansWire, Store, PlanNotFoundWire, Invalid]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("DailyLogs.setMode", {
     payload: payload(DailyLogsInputSchemas.setMode),
     success: ChangedDayModeWire,
@@ -130,7 +130,7 @@ export const DailyLogsRpcs = RpcGroup.make(
     payload: payload(DailyLogsInputSchemas.setWaterServings),
     success: ChangedWaterServingsWire,
     error: Schema.Union([NoMealPlansWire, Store, Invalid]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("DailyLogs.changePlan", {
     payload: payload(DailyLogsInputSchemas.changePlan),
     success: ChangedDayPlanWire,

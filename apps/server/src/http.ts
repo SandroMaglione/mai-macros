@@ -297,6 +297,7 @@ const SyncHandlers = HttpApiBuilder.group(
             operation: "Sync.import",
             payload: { bytes: payload.byteLength },
             effect: backups.importFromJson({ input: { json } }),
+            capture: false,
           });
           const revision = yield* revisions.current.pipe(Effect.orDie);
           return new RevisionState({ revision });

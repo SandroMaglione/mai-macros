@@ -75,11 +75,25 @@ describe("Durable Object SQLite", () => {
           );
         });
         const phone = yield* nodeMigratedSchema;
-        const domainTables = server.filter(
-          (entry) => !entry.tbl_name.startsWith("mai_server_")
-        );
+        const serverOnly = (entry: typeof SchemaEntry.Type) =>
+          entry.tbl_name.startsWith("mai_server_") ||
+          entry.name.startsWith("mai_server_");
+        const domainSchema = server.filter((entry) => !serverOnly(entry));
         expect(phone.length).toBeGreaterThan(10);
-        expect(domainTables).toEqual(phone);
+        expect(domainSchema).toEqual(phone);
+        const onDomainTables = server.filter(
+          (entry) =>
+            serverOnly(entry) && !entry.tbl_name.startsWith("mai_server_")
+        );
+        expect(onDomainTables.length).toBeGreaterThan(0);
+        onDomainTables.forEach((entry) => {
+          expect(entry.type).toBe("trigger");
+          expect(entry.name.startsWith("mai_server_capture_")).toBe(true);
+          const body = entry.sql?.split(/\bBEGIN\b/)[1] ?? "";
+          expect(body).toMatch(
+            /^\s*INSERT INTO mai_server_row_changes [^;]* FROM mai_server_capture WHERE id = 1;\s*END$/
+          );
+        });
         expect(
           server.some((entry) => entry.name === "mai_server_credentials")
         ).toBe(true);

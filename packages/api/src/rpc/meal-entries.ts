@@ -123,12 +123,12 @@ export const MealEntriesRpcs = RpcGroup.make(
     payload: payload(MealEntriesInputSchemas.createOneOff),
     success: CreatedOneOffMealEntryWire,
     error: Schema.Union([MealNotFoundWire, NoMealPlansWire, Store, Invalid]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("MealEntries.reviseOneOff", {
     payload: payload(MealEntriesInputSchemas.reviseOneOff),
     success: RevisedOneOffMealEntryWire,
     error: Schema.Union([MealEntryNotFoundWire, Store, Invalid]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("MealEntries.listOneOffHistory", {
     success: Schema.Array(OneOffMealEntry),
     error: Store,
@@ -154,7 +154,7 @@ export const MealEntriesRpcs = RpcGroup.make(
       Store,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("MealEntries.revise", {
     payload: payload(MealEntriesInputSchemas.revise),
     success: RevisedCatalogMealEntryWire,
@@ -166,7 +166,7 @@ export const MealEntriesRpcs = RpcGroup.make(
       Store,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("MealEntries.copyToMeal", {
     payload: payload(MealEntriesInputSchemas.copyToMeal),
     success: CopiedMealEntriesWire,
@@ -177,7 +177,7 @@ export const MealEntriesRpcs = RpcGroup.make(
       Store,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("MealEntries.listRepeatSuggestions", {
     payload: payload(MealEntriesInputSchemas.listRepeatSuggestions),
     success: Schema.mutable(Schema.Array(MealRepeatSuggestion)),
@@ -187,5 +187,5 @@ export const MealEntriesRpcs = RpcGroup.make(
     payload: payload(MealEntriesInputSchemas.delete),
     success: DeletedMealEntryWire,
     error: Schema.Union([MealEntryNotFoundWire, Store, Invalid]),
-  }).annotate(RequiredScope, "log")
+  }).annotate(RequiredScope, "agent")
 );

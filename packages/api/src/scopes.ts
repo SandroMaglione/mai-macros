@@ -1,15 +1,21 @@
 import { Context, Schema } from "effect";
 
-export const ApiScope = Schema.Literals(["read", "log", "admin"]).annotate({
+export const ApiScope = Schema.Literals([
+  "read",
+  "agent",
+  "log",
+  "admin",
+]).annotate({
   description:
-    "What a caller may do. read: every read. log: read plus recording entries, weight, water, events and foods. admin: everything, including plans, import and tokens.",
+    "What a caller may do. read: every read. agent: read plus adding entries, weights, water, events and foods, and editing, deleting or undoing only what the same credential wrote. log: read plus recording and editing entries, weight, water, events and foods. admin: everything, including plans, import and tokens.",
 });
 export type ApiScope = typeof ApiScope.Type;
 
 const scopeRank = {
   read: 0,
-  log: 1,
-  admin: 2,
+  agent: 1,
+  log: 2,
+  admin: 3,
 } satisfies Record<ApiScope, number>;
 
 export const scopeAllows = ({
@@ -23,4 +29,9 @@ export const scopeAllows = ({
 export const RequiredScope = Context.Reference<ApiScope>(
   "@mai/api/RequiredScope",
   { defaultValue: () => "admin" }
+);
+
+export const ServerStateOnly = Context.Reference<boolean>(
+  "@mai/api/ServerStateOnly",
+  { defaultValue: () => false }
 );

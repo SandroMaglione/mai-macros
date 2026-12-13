@@ -206,7 +206,7 @@ export const FoodsRpcs = RpcGroup.make(
       Store,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("Foods.setNutritionCorrections", {
     payload: payload(SetNutritionCorrectionsInput),
     success: Food,
@@ -240,12 +240,12 @@ export const FoodsRpcs = RpcGroup.make(
     payload: payload(FoodsInputSchemas.create),
     success: CreatedFoodWire,
     error: Schema.Union([Store, Invalid]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("Foods.copy", {
     payload: payload(FoodsInputSchemas.copy),
     success: CopiedFoodWire,
     error: Schema.Union([FoodNotFoundWire, Store, Invalid]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("Foods.previewFoodDetailsEdit", {
     payload: payload(FoodsInputSchemas.previewFoodDetailsEdit),
     success: FoodEditPreview,
@@ -298,7 +298,7 @@ export const FoodsRpcs = RpcGroup.make(
       Store,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("Foods.previewFoodPortionEdit", {
     payload: payload(FoodsInputSchemas.previewFoodPortionEdit),
     success: FoodPortionEditPreview,
@@ -336,7 +336,7 @@ export const FoodsRpcs = RpcGroup.make(
       Invalid,
       UsedFoodPortionMutationNotAllowedWire,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("Foods.addFoodPrice", {
     payload: payload(FoodsInputSchemas.addFoodPrice),
     success: AddedFoodPriceWire,

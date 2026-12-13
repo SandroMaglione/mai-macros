@@ -97,7 +97,7 @@ export const RecordableEventsRpcs = RpcGroup.make(
     payload: payload(RecordableEventsInputSchemas.create),
     success: CreatedRecordableEventWire,
     error: Schema.Union([Store, RecordableEventNameAlreadyExistsWire, Invalid]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("RecordableEvents.update", {
     payload: payload(RecordableEventsInputSchemas.update),
     success: UpdatedRecordableEventWire,
@@ -107,7 +107,7 @@ export const RecordableEventsRpcs = RpcGroup.make(
       RecordableEventNotFoundWire,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("RecordableEvents.archive", {
     payload: payload(RecordableEventsInputSchemas.archive),
     success: ArchivedRecordableEventWire,
@@ -118,7 +118,7 @@ export const RecordableEventsRpcs = RpcGroup.make(
       Store,
       RecordableEventNameConflictWire,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("RecordableEvents.unarchive", {
     payload: payload(RecordableEventsInputSchemas.unarchive),
     success: UnarchivedRecordableEventWire,
@@ -129,5 +129,5 @@ export const RecordableEventsRpcs = RpcGroup.make(
       Store,
       RecordableEventNameConflictWire,
     ]),
-  }).annotate(RequiredScope, "log")
+  }).annotate(RequiredScope, "agent")
 );

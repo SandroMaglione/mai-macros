@@ -1,28 +1,40 @@
 import { DurableObject } from "cloudflare:workers";
 import { Effect } from "effect";
-import { HttpRouter } from "effect/http";
+import type { Clock } from "effect";
 
 import { admit } from "./admission.ts";
-import { makeAppLayer } from "./app.ts";
-import { DataObjectRouterConfig } from "./limits.ts";
+import { makeApp } from "./app.ts";
+import type { AlarmClock } from "./services/alarms.ts";
 import { AuthFailures } from "./services/auth-failures.ts";
 
 export class MaiData extends DurableObject {
-  readonly #web: {
-    readonly handler: (request: Request) => Promise<Response>;
-  };
+  readonly #app: ReturnType<typeof makeApp>;
   readonly #failures: AuthFailures["Service"];
 
   constructor(state: DurableObjectState, env: Cloudflare.Env) {
     super(state, env);
     this.#failures = AuthFailures.make();
-    this.#web = HttpRouter.toWebHandler(
-      makeAppLayer({ state, env, failures: this.#failures }),
-      { disableLogger: true, routerConfig: DataObjectRouterConfig }
-    );
+    this.#app = makeApp({
+      state,
+      env,
+      alarms: this.alarmClock(state),
+      failures: this.#failures,
+      clock: this.clock(),
+    });
     state.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair("ping", "pong")
     );
+  }
+
+  protected clock(): Clock.Clock | undefined {
+    return undefined;
+  }
+
+  protected alarmClock(state: DurableObjectState): AlarmClock {
+    return {
+      set: (delayMillis) => state.storage.setAlarm(Date.now() + delayMillis),
+      clear: () => state.storage.deleteAlarm(),
+    };
   }
 
   override fetch(request: Request): Promise<Response> {
@@ -30,9 +42,13 @@ export class MaiData extends DurableObject {
       admit({
         request,
         failures: this.#failures,
-        serve: this.#web.handler,
+        serve: this.#app.handler,
       })
     );
+  }
+
+  override alarm(): Promise<void> {
+    return this.#app.alarm();
   }
 
   override webSocketMessage(socket: WebSocket): void {
