@@ -9,9 +9,9 @@ import { AppScreen } from "@/components/ui/app-screen";
 import { BottomActionBar } from "@/components/ui/bottom-action-bar";
 import { Button } from "@/components/ui/button";
 import { InsightRangeSelect } from "@/components/nutrition/insight-range-select";
-import type {
+import {
   InsightDateRange,
-  InsightRangeDayCount,
+  type InsightRangeDayCount,
 } from "@mai/machines/insight-range";
 import { LoadingView } from "@/components/ui/loading-view";
 import { MaiHeader } from "@/components/ui/mai-header";
@@ -44,18 +44,30 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 type InsightRangeDayCount = typeof InsightRangeDayCount.Type;
 
 const InsightsSearchParams = Schema.Struct({
+  endDateKey: Schema.optionalKey(Schema.String),
+  startDateKey: Schema.optionalKey(Schema.String),
   tab: Schema.optionalKey(InsightTab),
 });
 
 export default function InsightsScreen() {
-  const initialTab = useSchemaLocalSearchParams(InsightsSearchParams).pipe(
+  const params = useSchemaLocalSearchParams(InsightsSearchParams);
+  const initialTab = params.pipe(
     Option.match({
       onNone: () => "nutrition" as const,
       onSome: ({ tab }) => tab ?? "nutrition",
     })
   );
+  const initialDateRange = params.pipe(
+    Option.flatMap(({ endDateKey, startDateKey }) =>
+      Schema.decodeUnknownOption(InsightDateRange)({ endDateKey, startDateKey })
+    ),
+    Option.getOrNull
+  );
   const [snapshot, send] = useMachine(() =>
-    AtomMachine.make(InsightsViewMachine, { initialTab })
+    AtomMachine.make(InsightsViewMachine, {
+      dateRange: initialDateRange,
+      initialTab,
+    })
   );
   const view = snapshot.value;
   const appRouter = useRouter();
@@ -72,7 +84,12 @@ export default function InsightsScreen() {
         topSafeAreaColor={color.header}
       >
         <InsightsHeader
-          onBackToToday={() => {
+          onBack={() => {
+            if (appRouter.canGoBack()) {
+              appRouter.back();
+              return;
+            }
+
             appRouter.replace("/");
           }}
         />
@@ -274,6 +291,7 @@ function NutritionInsightsPanel({
         includeEstimates={includeEstimates}
         rangeDayCount={snapshot.value.rangeDayCount}
         report={state.value.currentReport}
+        todayDateKey={state.value.todayDateKey}
       />
     </View>
   );
@@ -318,18 +336,14 @@ function InsightsBottomTab({
   );
 }
 
-function InsightsHeader({
-  onBackToToday,
-}: {
-  readonly onBackToToday: () => void;
-}) {
+function InsightsHeader({ onBack }: { readonly onBack: () => void }) {
   return (
     <MaiHeader
       action={
         <Pressable
-          accessibilityLabel="Back to today"
+          accessibilityLabel="Back"
           accessibilityRole="button"
-          onPress={onBackToToday}
+          onPress={onBack}
           style={({ pressed }) => [
             styles.headerAction,
             pressed ? styles.pressed : null,
@@ -338,7 +352,7 @@ function InsightsHeader({
           <ChevronLeft color={color.white} size={31} strokeWidth={2.6} />
         </Pressable>
       }
-      title="Insights"
+      title="Details"
     />
   );
 }

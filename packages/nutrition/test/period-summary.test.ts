@@ -148,6 +148,7 @@ describe("summarizeNutritionPeriod", () => {
       futureDayCount: 0,
       includesToday: true,
       lastDayInProgress: true,
+      loggedDayCount: 6,
       notRecordedDayCount: 0,
       pastDayCount: 6,
     });
@@ -247,6 +248,7 @@ describe("summarizeNutritionPeriod", () => {
       futureDayCount: 3,
       includesToday: true,
       lastDayInProgress: false,
+      loggedDayCount: 1,
       notRecordedDayCount: 1,
       pastDayCount: 3,
     });
@@ -375,6 +377,17 @@ describe("summarizeNutritionPeriod", () => {
     assert.equal(summary.weight.spanDays, 29);
     assert.equal(summary.weight.weighInCount, 30);
     assert.equal(summary.weight.excludedOutlierCount, 0);
+    assert.equal(summary.weight.weighIns.length, 30);
+    assert.equal(summary.weight.weighIns[0]?.dateKey, thirtyDayStart);
+    assert.equal(summary.weight.weighIns[0]?.weightKilograms, 80 - 0.05 * 14);
+    assert.deepEqual(
+      summary.weight.trendPoints.map((point) => point.dateKey),
+      _dateKeys({ endDateKey: today, startDateKey: thirtyDayStart })
+    );
+    assert.deepEqual(
+      summary.weight.trendPoints.at(-1),
+      summary.weight.end ?? undefined
+    );
     assert.closeTo(
       summary.weight.changeKilograms ?? 0,
       (summary.weight.end?.weightKilograms ?? 0) -
@@ -625,6 +638,30 @@ describe("summarizeNutritionPeriod", () => {
         ["2026-11-14", 30, 29],
         ["2026-09-15", 90, 89],
         ["2025-12-14", 365, 364],
+      ]
+    );
+  });
+
+  it("finds the Monday to Sunday week that contains a day", async () => {
+    const weeks = await Effect.runPromise(
+      Effect.forEach(
+        ["2026-12-07", "2026-12-10", "2026-12-13", "2027-01-01", "2024-02-29"],
+        (dateKey) =>
+          Effect.flatMap(
+            Schema.decodeEffect(Domain.DateKey)(dateKey),
+            (decoded) => PeriodSummary.weekPeriodRange({ dateKey: decoded })
+          )
+      )
+    );
+
+    assert.deepEqual(
+      weeks.map((week) => [week.startDateKey, week.endDateKey]),
+      [
+        ["2026-12-07", "2026-12-13"],
+        ["2026-12-07", "2026-12-13"],
+        ["2026-12-07", "2026-12-13"],
+        ["2026-12-28", "2027-01-03"],
+        ["2024-02-26", "2024-03-03"],
       ]
     );
   });

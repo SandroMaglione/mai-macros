@@ -1,4 +1,5 @@
 import type * as Domain from "@mai/nutrition/domain";
+import * as PeriodSummary from "@mai/nutrition/period-summary";
 import * as Measurements from "@mai/nutrition/measurements";
 import * as Reporting from "@mai/nutrition/reporting";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
@@ -19,10 +20,15 @@ const insightDateFormatter = new Intl.DateTimeFormat("en-GB", {
 
 export function buildInsightContext({
   report,
+  todayDateKey,
 }: {
   readonly report: NutritionReports.NutritionReportRange;
+  readonly todayDateKey: Domain.DateKey;
 }): InsightContext {
-  const countedDays = NutritionReports.countedNutritionDays({ report });
+  const countedDays = PeriodSummary.completeNutritionDays({
+    report,
+    todayDateKey,
+  });
   const dayCount = countedDays.length;
   const totals: MutableNutrientTotals = {
     carbsGrams: 0,

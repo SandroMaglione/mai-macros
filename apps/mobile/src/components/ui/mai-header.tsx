@@ -10,6 +10,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export function AppHeader({
+  above,
   children,
   center,
   embedded = false,
@@ -22,6 +23,7 @@ export function AppHeader({
   title,
   trailing,
 }: {
+  readonly above?: ReactNode;
   readonly children?: ReactNode;
   readonly center?: ReactNode;
   readonly embedded?: boolean;
@@ -56,6 +58,7 @@ export function AppHeader({
         style,
       ]}
     >
+      {above === undefined ? null : <View style={styles.above}>{above}</View>}
       <View style={styles.row}>
         <View style={[styles.slot, styles.leading]}>{leading}</View>
         <View style={styles.center}>
@@ -180,5 +183,9 @@ const styles = StyleSheet.create({
   },
   children: {
     marginTop: spacing.md,
+  },
+  above: {
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.xxs,
   },
 });

@@ -1,0 +1,344 @@
+import { describe, expect, it } from "@effect/vitest";
+import * as Domain from "@mai/nutrition/domain";
+import * as BodyWeightReports from "@mai/nutrition/services/body-weight-reports";
+import * as DailyLogs from "@mai/nutrition/services/daily-logs";
+import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
+import { MachineTest } from "@typeonce/effect-machine/testing";
+import { Effect, Layer, Option, Schema } from "effect";
+
+import { shiftDateKey, todayDateKey } from "@/lib/date-keys";
+import {
+  MonthPeriodEvents,
+  MonthPeriodMachine,
+  MonthPeriodStates,
+} from "@/machines/month-period-machine";
+import {
+  WeekPeriodEvents,
+  WeekPeriodMachine,
+  WeekPeriodStates,
+} from "@/machines/week-period-machine";
+
+const _plan = Schema.decodeEffect(Domain.Plan)({
+  id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  name: "Default",
+  meals: [{ id: "breakfast", name: "Breakfast", position: 0, createdAt: 100 }],
+  proteinTargetGrams: 100,
+  carbsTargetGrams: 200,
+  fatTargetGrams: 60,
+  createdAt: 100,
+});
+
+type _Range = { readonly endDateKey: string; readonly startDateKey: string };
+
+type _Calls = {
+  readonly nutrition: _Range[];
+  readonly setMode: DailyLogs.SetDayModeInput[];
+  readonly weight: _Range[];
+};
+
+const _calls = (): _Calls => ({ nutrition: [], setMode: [], weight: [] });
+
+const _layer = ({
+  calls,
+  noPlans = false,
+}: {
+  readonly calls: _Calls;
+  readonly noPlans?: boolean;
+}) =>
+  Layer.mergeAll(
+    Layer.mock(NutritionReports.NutritionReports, {
+      getRange: ({ input }) =>
+        Effect.gen(function* () {
+          calls.nutrition.push(input);
+
+          if (noPlans) {
+            return yield* new NutritionReports.NoNutritionReportPlans();
+          }
+
+          return {
+            activePlan: yield* Effect.orDie(_plan),
+            days: [],
+            endDateKey: Domain.DateKey.make(input.endDateKey),
+            startDateKey: Domain.DateKey.make(input.startDateKey),
+          };
+        }),
+    }),
+    Layer.mock(BodyWeightReports.BodyWeightReports, {
+      getRange: ({ input }) =>
+        Effect.sync(() => {
+          calls.weight.push(input);
+
+          return {
+            cleanedEntries: [],
+            endDateKey: Domain.DateKey.make(input.endDateKey),
+            entries: [],
+            insights: [],
+            latestEntry: null,
+            outliers: [],
+            stableTrendPoints: [],
+            startDateKey: Domain.DateKey.make(input.startDateKey),
+            trendPoints: [],
+            weightedWeightKilograms: null,
+          };
+        }),
+    }),
+    Layer.mock(DailyLogs.DailyLogs, {
+      setMode: ({ input }) =>
+        Effect.gen(function* () {
+          calls.setMode.push(input);
+          const plan = yield* Effect.orDie(_plan);
+          const dailyLog = yield* Schema.decodeEffect(Domain.DailyLog)({
+            createdAt: 100,
+            dateKey: input.dateKey,
+            mode: input.mode,
+            planId: plan.id,
+            updatedAt: 100,
+          }).pipe(Effect.orDie);
+
+          return new DailyLogs.ChangedDayMode({ dailyLog });
+        }),
+    })
+  );
+
+const _anchor = Domain.DateKey.make("2026-12-10");
+
+describe("WeekPeriodMachine", () => {
+  it.effect(
+    "starts by loading the week and waits before accepting events",
+    () =>
+      Effect.gen(function* () {
+        const trace = yield* MachineTest.run(WeekPeriodMachine, {
+          input: { anchorDateKey: _anchor },
+          events: [
+            WeekPeriodEvents.Refresh(),
+            WeekPeriodEvents.MarkFasting({ dateKey: _anchor }),
+          ],
+        });
+
+        yield* MachineTest.verify(WeekPeriodMachine, trace);
+        expect(WeekPeriodStates.matches(trace.final, "Week.Loading")).toBe(
+          true
+        );
+        expect(trace.final.value).toMatchObject({ anchorDateKey: _anchor });
+      })
+  );
+
+  it.live("loads the Monday to Sunday week that contains the anchor", () =>
+    Effect.gen(function* () {
+      const calls = _calls();
+      const machine = yield* LocalMachine.start(WeekPeriodMachine, {
+        anchorDateKey: _anchor,
+      }).pipe(Effect.provide(_layer({ calls })));
+      const ready = yield* Machine.waitFor(machine, ({ state }) =>
+        WeekPeriodStates.matches(state, "Week.Ready.Idle")
+      );
+
+      expect(calls.nutrition).toEqual([
+        { endDateKey: "2026-12-13", startDateKey: "2026-12-07" },
+      ]);
+      expect(calls.weight).toEqual([
+        { endDateKey: "2026-12-13", startDateKey: "2026-11-23" },
+      ]);
+      expect(
+        Option.map(
+          WeekPeriodStates.get(ready.state, "Week.Ready"),
+          ({ summary }) => summary.days.map((day) => day.dateKey)
+        )
+      ).toEqual(
+        Option.some([
+          "2026-12-07",
+          "2026-12-08",
+          "2026-12-09",
+          "2026-12-10",
+          "2026-12-11",
+          "2026-12-12",
+          "2026-12-13",
+        ])
+      );
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("moves a week at a time from the anchor", () =>
+    Effect.gen(function* () {
+      const calls = _calls();
+      const machine = yield* LocalMachine.start(WeekPeriodMachine, {
+        anchorDateKey: _anchor,
+      }).pipe(Effect.provide(_layer({ calls })));
+      yield* Machine.waitFor(machine, ({ state }) =>
+        WeekPeriodStates.matches(state, "Week.Ready.Idle")
+      );
+      yield* machine.send(WeekPeriodEvents.PreviousWeek());
+      yield* Machine.waitFor(machine, ({ state }) =>
+        WeekPeriodStates.get(state, "Week").pipe(
+          Option.exists(({ weekOffset }) => weekOffset === -1)
+        )
+      );
+      yield* Machine.waitFor(machine, ({ state }) =>
+        WeekPeriodStates.matches(state, "Week.Ready.Idle")
+      );
+      yield* machine.send(WeekPeriodEvents.NextWeek());
+      yield* machine.send(WeekPeriodEvents.NextWeek());
+      const ready = yield* Machine.waitFor(
+        machine,
+        ({ state }) =>
+          WeekPeriodStates.matches(state, "Week.Ready.Idle") &&
+          WeekPeriodStates.get(state, "Week").pipe(
+            Option.exists(({ weekOffset }) => weekOffset === 1)
+          )
+      );
+
+      expect(calls.nutrition.at(1)).toEqual({
+        endDateKey: "2026-12-06",
+        startDateKey: "2026-11-30",
+      });
+      expect(calls.nutrition.at(-1)).toEqual({
+        endDateKey: "2026-12-20",
+        startDateKey: "2026-12-14",
+      });
+      expect(
+        Option.map(
+          WeekPeriodStates.get(ready.state, "Week.Ready"),
+          ({ summary }) => summary.startDateKey
+        )
+      ).toEqual(Option.some("2026-12-14"));
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("marks a day as fasting and reloads the week", () =>
+    Effect.gen(function* () {
+      const calls = _calls();
+      const machine = yield* LocalMachine.start(WeekPeriodMachine, {
+        anchorDateKey: _anchor,
+      }).pipe(Effect.provide(_layer({ calls })));
+
+      yield* Machine.waitFor(machine, ({ state }) =>
+        WeekPeriodStates.matches(state, "Week.Ready.Idle")
+      );
+      yield* machine.send(
+        WeekPeriodEvents.MarkFasting({
+          dateKey: Domain.DateKey.make("2026-12-08"),
+        })
+      );
+      yield* Machine.waitFor(machine, ({ state }) =>
+        WeekPeriodStates.matches(state, "Week.Ready.MarkingFasting")
+      );
+      yield* Machine.waitFor(machine, ({ state }) =>
+        WeekPeriodStates.matches(state, "Week.Ready.Idle")
+      );
+
+      expect(calls.setMode).toEqual([
+        { dateKey: "2026-12-08", mode: "fasting" },
+      ]);
+      expect(calls.nutrition).toHaveLength(2);
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("asks for a plan when none exists and retries on refresh", () =>
+    Effect.gen(function* () {
+      const calls = _calls();
+      const machine = yield* LocalMachine.start(WeekPeriodMachine, {
+        anchorDateKey: _anchor,
+      }).pipe(Effect.provide(_layer({ calls, noPlans: true })));
+
+      yield* Machine.waitFor(machine, ({ state }) =>
+        WeekPeriodStates.matches(state, "Week.NoPlans")
+      );
+      yield* machine.send(WeekPeriodEvents.Refresh());
+      yield* Machine.waitFor(
+        machine,
+        ({ state }) =>
+          WeekPeriodStates.matches(state, "Week.NoPlans") &&
+          calls.nutrition.length === 2
+      );
+    }).pipe(Effect.scoped)
+  );
+});
+
+describe("MonthPeriodMachine", () => {
+  it.effect("starts by loading the selected range", () =>
+    Effect.gen(function* () {
+      const trace = yield* MachineTest.run(MonthPeriodMachine, {
+        input: { rangeDayCount: 90 },
+        events: [
+          MonthPeriodEvents.Refresh(),
+          MonthPeriodEvents.SelectRange({ rangeDayCount: 90 }),
+        ],
+      });
+
+      yield* MachineTest.verify(MonthPeriodMachine, trace);
+      expect(MonthPeriodStates.matches(trace.final, "Range.Loading")).toBe(
+        true
+      );
+    })
+  );
+
+  it.live(
+    "loads the range ending today with six earlier days for the first averages",
+    () =>
+      Effect.gen(function* () {
+        const calls = _calls();
+        const machine = yield* LocalMachine.start(MonthPeriodMachine, {
+          rangeDayCount: 30,
+        }).pipe(Effect.provide(_layer({ calls })));
+        const ready = yield* Machine.waitFor(machine, ({ state }) =>
+          MonthPeriodStates.matches(state, "Range.Ready.Idle")
+        );
+        const today = todayDateKey();
+        const start = shiftDateKey({ dateKey: today, days: -29 });
+
+        expect(calls.nutrition).toEqual([
+          {
+            endDateKey: today,
+            startDateKey: shiftDateKey({ dateKey: start, days: -6 }),
+          },
+        ]);
+        expect(calls.weight).toEqual([
+          {
+            endDateKey: today,
+            startDateKey: shiftDateKey({ dateKey: start, days: -20 }),
+          },
+        ]);
+        expect(
+          Option.map(
+            MonthPeriodStates.get(ready.state, "Range.Ready"),
+            ({ view }) => [
+              view.summary.startDateKey,
+              view.summary.dayAccounting.calendarDayCount,
+              view.intakeAverages.length,
+              view.intakeAverages[0]?.dateKey,
+            ]
+          )
+        ).toEqual(Option.some([start, 30, 30, start]));
+      }).pipe(Effect.scoped)
+  );
+
+  it.live("reloads when another range is selected", () =>
+    Effect.gen(function* () {
+      const calls = _calls();
+      const machine = yield* LocalMachine.start(MonthPeriodMachine, {
+        rangeDayCount: 30,
+      }).pipe(Effect.provide(_layer({ calls })));
+
+      yield* Machine.waitFor(machine, ({ state }) =>
+        MonthPeriodStates.matches(state, "Range.Ready.Idle")
+      );
+      yield* machine.send(
+        MonthPeriodEvents.SelectRange({ rangeDayCount: 365 })
+      );
+      const ready = yield* Machine.waitFor(
+        machine,
+        ({ state }) =>
+          MonthPeriodStates.matches(state, "Range.Ready.Idle") &&
+          calls.nutrition.length === 2
+      );
+
+      expect(
+        Option.map(
+          MonthPeriodStates.get(ready.state, "Range.Ready"),
+          ({ view }) => view.summary.dayAccounting.calendarDayCount
+        )
+      ).toEqual(Option.some(365));
+    }).pipe(Effect.scoped)
+  );
+});

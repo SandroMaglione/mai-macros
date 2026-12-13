@@ -1,4 +1,6 @@
 import { DayWeightRow } from "@/components/body-weight/day-weight-row";
+import { HomeTabBar } from "@/components/home/home-tab-bar";
+import { PeriodSwitch } from "@/components/home/period-switch";
 import { useMachine, useMachineValue } from "@/hooks/use-machine";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
 import {
@@ -16,7 +18,6 @@ import {
 import { MealSectionBody } from "./meal-section";
 import { NutrientProgressFill } from "./nutrient-progress-fill";
 import { AppScreen } from "@/components/ui/app-screen";
-import { BottomActionBar } from "@/components/ui/bottom-action-bar";
 import { Button } from "@/components/ui/button";
 import { LoadingView } from "@/components/ui/loading-view";
 import { AppHeader } from "@/components/ui/mai-header";
@@ -41,16 +42,12 @@ import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Array, Option, Schema } from "effect";
 import type { LucideIcon } from "lucide-react-native";
 import {
-  Activity,
-  Apple,
-  CalendarCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   Minus,
   Plus,
-  Settings,
 } from "lucide-react-native";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -336,7 +333,7 @@ export function DailyLogView({
         </View>
       </AppScreen>
 
-      <DayBottomActionBar dateKey={data.dateKey} />
+      <HomeTabBar dateKey={data.dateKey} />
     </View>
   );
 }
@@ -923,6 +920,7 @@ function DayNavigationHeader({
 
   return (
     <AppHeader
+      above={<PeriodSwitch anchorDateKey={dateKey} selected="today" />}
       center={
         <Pressable
           accessibilityRole="button"
@@ -984,56 +982,6 @@ function DayNavigationHeader({
   );
 }
 
-function DayBottomActionBar({ dateKey }: { readonly dateKey: Domain.DateKey }) {
-  return (
-    <BottomActionBar variant="tab">
-      <BottomAction
-        icon={Activity}
-        label="Insights"
-        onPress={() => {
-          router.push("/insights");
-        }}
-      />
-      <BottomAction
-        icon={CalendarCheck}
-        label="Events"
-        onPress={() => {
-          router.push({
-            pathname: "/events",
-            params: {
-              dateKey,
-            },
-          });
-        }}
-      />
-      <BottomAction
-        icon={Apple}
-        label="Foods"
-        onPress={() => {
-          router.push({
-            pathname: "/foods",
-            params: {
-              dateKey,
-            },
-          });
-        }}
-      />
-      <BottomAction
-        icon={Settings}
-        label="Settings"
-        onPress={() => {
-          router.push({
-            pathname: "/settings",
-            params: {
-              dateKey,
-            },
-          });
-        }}
-      />
-    </BottomActionBar>
-  );
-}
-
 function HeaderIconButton({
   accessibilityLabel,
   icon: Icon,
@@ -1054,32 +1002,6 @@ function HeaderIconButton({
       ]}
     >
       <Icon color={color.white} size={22} strokeWidth={3} />
-    </Pressable>
-  );
-}
-
-function BottomAction({
-  icon: Icon,
-  label,
-  onPress,
-}: {
-  readonly icon: LucideIcon;
-  readonly label: string;
-  readonly onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.bottomAction,
-        pressed ? styles.pressed : null,
-      ]}
-    >
-      <Icon color={color.actionSheetText} size={20} strokeWidth={2.8} />
-      <Text numberOfLines={1} style={styles.bottomLabel}>
-        {label}
-      </Text>
     </Pressable>
   );
 }
@@ -1371,22 +1293,5 @@ const styles = StyleSheet.create({
   },
   dayHeader: {
     marginBottom: 0,
-  },
-  bottomAction: {
-    minHeight: 52,
-    minWidth: 0,
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 2,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: spacing.xs,
-  },
-  bottomLabel: {
-    color: color.actionSheetText,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
   },
 });
