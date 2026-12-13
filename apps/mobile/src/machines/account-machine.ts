@@ -5,6 +5,7 @@ import {
   Account,
   ApiScope,
   ConnectionStatus,
+  ConnectionSummary,
   CredentialSummary,
   OwnerProfile,
 } from "./services/account.ts";
@@ -23,6 +24,8 @@ export const AccountStates = Machine.state({
             serverUrl: Schema.String,
             profile: OwnerProfile,
             credentials: Schema.Array(CredentialSummary),
+            apps: Schema.Array(ConnectionSummary),
+            appsNotice: Schema.NullOr(Schema.String),
             tokenName: Schema.String,
             tokenScope: ApiScope,
             notice: Schema.NullOr(Schema.String),
@@ -32,6 +35,12 @@ export const AccountStates = Machine.state({
             Creating: {},
             Created: { fields: { name: Schema.String, token: Schema.String } },
             Revoking: { fields: { credentialId: CredentialSummary.fields.id } },
+            ConfirmingDisconnect: {
+              fields: { connectionId: ConnectionSummary.fields.id },
+            },
+            Disconnecting: {
+              fields: { connectionId: ConnectionSummary.fields.id },
+            },
           },
         },
       },
@@ -46,6 +55,9 @@ export const AccountEvents = Machine.events({
   CreateToken: {},
   DismissToken: {},
   RevokeToken: { credentialId: CredentialSummary.fields.id },
+  AskDisconnect: { connectionId: ConnectionSummary.fields.id },
+  ConfirmDisconnect: {},
+  CancelDisconnect: {},
 });
 
 export const AccountMachine = Machine.make({
@@ -60,6 +72,7 @@ export const AccountMachine = Machine.make({
           serverUrl: account.serverUrl,
           profile: account.profile,
           credentials: account.credentials,
+          apps: account.connectedApps,
         },
         { concurrency: "unbounded" }
       );
@@ -76,6 +89,12 @@ export const AccountMachine = Machine.make({
         const account = yield* Account;
         yield* account.revoke(credentialId);
         return yield* account.credentials;
+      }),
+    disconnect: (connectionId: ConnectionSummary["id"]) =>
+      Effect.gen(function* () {
+        const account = yield* Account;
+        yield* account.disconnectApp(connectionId);
+        return yield* account.connectedApps;
       }),
   },
   streams: {
@@ -108,6 +127,8 @@ export const AccountMachine = Machine.make({
                 serverUrl: output.serverUrl,
                 profile: output.profile,
                 credentials: output.credentials,
+                apps: output.apps,
+                appsNotice: null,
                 tokenName: "",
                 tokenScope: "read",
                 notice: null,
@@ -151,6 +172,20 @@ export const AccountMachine = Machine.make({
                     "Open.Ready": ({ ancestors }) => ({
                       ...ancestors["Open.Ready"],
                       notice: null,
+                    }),
+                  },
+                },
+                AskDisconnect: {
+                  target: "Open.Ready.ConfirmingDisconnect",
+                  guard: ({ ancestors, event }) =>
+                    ancestors["Open.Ready"].apps.some(
+                      (app) => app.id === event.connectionId
+                    ),
+                  data: ({ event }) => ({ connectionId: event.connectionId }),
+                  update: {
+                    "Open.Ready": ({ ancestors }) => ({
+                      ...ancestors["Open.Ready"],
+                      appsNotice: null,
                     }),
                   },
                 },
@@ -202,6 +237,39 @@ export const AccountMachine = Machine.make({
               },
             },
             Created: { on: { DismissToken: { target: "Open.Ready.Idle" } } },
+            ConfirmingDisconnect: {
+              on: {
+                ConfirmDisconnect: {
+                  target: "Open.Ready.Disconnecting",
+                  data: ({ state }) => ({ connectionId: state.connectionId }),
+                },
+                CancelDisconnect: { target: "Open.Ready.Idle" },
+              },
+            },
+            Disconnecting: {
+              invoke: {
+                src: "disconnect",
+                input: ({ state }) => state.connectionId,
+                onDone: {
+                  target: "Open.Ready.Idle",
+                  update: {
+                    "Open.Ready": ({ ancestors, output }) => ({
+                      ...ancestors["Open.Ready"],
+                      apps: output,
+                    }),
+                  },
+                },
+                onFailure: {
+                  target: "Open.Ready.Idle",
+                  update: {
+                    "Open.Ready": ({ ancestors, error }) => ({
+                      ...ancestors["Open.Ready"],
+                      appsNotice: error.message,
+                    }),
+                  },
+                },
+              },
+            },
             Revoking: {
               invoke: {
                 src: "revokeToken",

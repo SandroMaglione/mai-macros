@@ -1,9 +1,10 @@
-import { RemoteServicesLayer } from "@mai/api/client/index";
+import { MaiRpcClient, RemoteServicesLayer } from "@mai/api/client/index";
 import {
   CachedProtocolEvents,
   ReadCache,
   cachedProtocolLayer,
 } from "@mai/api/client/read-cache";
+import { RemoteActivityLogLayer } from "@mai/api/client/server-features";
 import * as Gzip from "@mai/services/services/gzip";
 import { Effect, Layer, ManagedRuntime, Option, Redacted } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -20,6 +21,11 @@ import { SessionLayer } from "./session-layer.ts";
 import { SessionStore } from "./session-store.ts";
 
 const RpcBatchWindow = "4 millis";
+
+const RemoteClientLayer = Layer.mergeAll(
+  RemoteServicesLayer,
+  RemoteActivityLogLayer
+).pipe(Layer.provide(MaiRpcClient.layer));
 
 const RemoteDomainLayer = Layer.unwrap(
   Effect.gen(function* () {
@@ -47,7 +53,7 @@ const RemoteDomainLayer = Layer.unwrap(
           )
         ),
     });
-    return RemoteServicesLayer.pipe(
+    return RemoteClientLayer.pipe(
       Layer.provide(cachedProtocolLayer(protocol)),
       Layer.provide(
         Layer.succeed(CachedProtocolEvents, {

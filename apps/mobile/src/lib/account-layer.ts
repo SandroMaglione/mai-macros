@@ -61,6 +61,19 @@ export const AccountLayer = Layer.effect(
             client.session.revokeCredential({ params: { id: credentialId } })
           )
         ),
+      connectedApps: call(
+        Effect.flatMap(signedInApiClient, (client) =>
+          client.connections.listConnections()
+        )
+      ),
+      disconnectApp: (connectionId) =>
+        call(
+          Effect.flatMap(signedInApiClient, (client) =>
+            client.connections.revokeConnection({
+              params: { id: connectionId },
+            })
+          )
+        ),
       connection: live.status.pipe(Stream.changes),
     });
   })

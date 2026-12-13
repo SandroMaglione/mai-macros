@@ -17,7 +17,7 @@ import {
 import type { ApiScope, ConnectionStatus } from "@/machines/services/account";
 import { SessionEvents, SessionStates } from "@/machines/session-machine";
 import { color, spacing, tokens } from "@/theme/tokens";
-import { Option } from "effect";
+import { Array, Option } from "effect";
 import { router } from "expo-router";
 import {
   Check,
@@ -26,6 +26,8 @@ import {
   LogOut,
   RefreshCw,
   Trash2,
+  Unplug,
+  X,
 } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
@@ -44,6 +46,15 @@ const Scopes: readonly { readonly scope: ApiScope; readonly label: string }[] =
     { scope: "log", label: "Log" },
     { scope: "admin", label: "Admin" },
   ];
+
+const _dateTime = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
 
 const ScopeDescription: Record<ApiScope, string> = {
   read: "Can read everything, change nothing.",
@@ -89,6 +100,15 @@ function AccountContent() {
   const failed = AccountStates.get(snapshot, "Open.Failed");
   const created = AccountStates.get(snapshot, "Open.Ready.Created");
   const revoking = AccountStates.get(snapshot, "Open.Ready.Revoking");
+  const confirming = AccountStates.get(
+    snapshot,
+    "Open.Ready.ConfirmingDisconnect"
+  );
+  const disconnecting = AccountStates.get(snapshot, "Open.Ready.Disconnecting");
+  const pendingDisconnect = Option.orElse(
+    Option.map(confirming, (state) => state.connectionId),
+    () => Option.map(disconnecting, (state) => state.connectionId)
+  );
   const creating = AccountStates.matches(snapshot, "Open.Ready.Creating");
   const idle = AccountStates.matches(snapshot, "Open.Ready.Idle");
 
@@ -144,6 +164,83 @@ function AccountContent() {
       </SectionCard>
 
       <SignOutSection />
+
+      <Text style={styles.sectionTitle}>Connected apps</Text>
+      <SectionCard style={styles.card}>
+        <Text style={styles.helperText}>
+          Apps you approved to use your data, such as Claude. Each keeps access
+          until you disconnect it.
+        </Text>
+        {Array.isReadonlyArrayNonEmpty(account.apps) ? null : (
+          <Notice
+            message="No apps are connected. An app asks for your approval when it connects."
+            tone="neutral"
+          />
+        )}
+        {account.apps.map((app) => (
+          <View key={app.id} style={styles.app}>
+            <View style={styles.credential}>
+              <View style={styles.credentialText}>
+                <Text style={styles.credentialName}>{app.clientName}</Text>
+                <Text style={styles.credentialMeta}>
+                  {app.scope === "read" ? "Read only" : "Agent"}
+                  {" · via "}
+                  {app.redirectHost}
+                </Text>
+                <Text style={styles.credentialMeta}>
+                  {`Connected ${_dateTime.format(new Date(app.createdAt))} · `}
+                  {app.lastUsedAt === null
+                    ? "not used yet"
+                    : `last used ${_dateTime.format(new Date(app.lastUsedAt))}`}
+                </Text>
+              </View>
+              {Option.contains(pendingDisconnect, app.id) ? null : (
+                <IconButton
+                  accessibilityLabel={`Disconnect ${app.clientName}`}
+                  disabled={!idle}
+                  icon={Unplug}
+                  onPress={() =>
+                    send(AccountEvents.AskDisconnect({ connectionId: app.id }))
+                  }
+                  variant="ghost"
+                />
+              )}
+            </View>
+            {Option.contains(pendingDisconnect, app.id) ? (
+              <View style={styles.confirm}>
+                <Notice
+                  message={`${app.clientName} loses access at once: its next request is refused, and it must be approved again to come back. What it already wrote stays.`}
+                  title={`Disconnect ${app.clientName}?`}
+                  tone="warning"
+                />
+                <View style={styles.confirmActions}>
+                  <Button
+                    disabled={Option.isSome(disconnecting)}
+                    icon={X}
+                    onPress={() => send(AccountEvents.CancelDisconnect())}
+                    style={styles.confirmAction}
+                    variant="secondary"
+                  >
+                    Keep
+                  </Button>
+                  <Button
+                    icon={Unplug}
+                    loading={Option.isSome(disconnecting)}
+                    onPress={() => send(AccountEvents.ConfirmDisconnect())}
+                    style={styles.confirmAction}
+                    variant="danger"
+                  >
+                    Disconnect
+                  </Button>
+                </View>
+              </View>
+            ) : null}
+          </View>
+        ))}
+        {account.appsNotice === null ? null : (
+          <Notice message={account.appsNotice} tone="danger" />
+        )}
+      </SectionCard>
 
       <Text style={styles.sectionTitle}>API tokens</Text>
       <SectionCard style={styles.card}>
@@ -349,6 +446,19 @@ const styles = StyleSheet.create({
   },
   created: {
     gap: spacing.md,
+  },
+  app: {
+    gap: spacing.md,
+  },
+  confirm: {
+    gap: spacing.sm,
+  },
+  confirmActions: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  confirmAction: {
+    flex: 1,
   },
   token: {
     color: color.text,

@@ -23,6 +23,9 @@ export const httpFailureMessage = (error: unknown) => {
   if (tag === "Unauthenticated" || tag === "NotSignedIn") {
     return "Signed out. Your session is no longer valid; sign in again.";
   }
+  if (tag === "ConnectionNotFound") {
+    return "Already disconnected. That app has no access anymore.";
+  }
   if (tag === "Forbidden") {
     return "Not allowed. Only a signed-in session can do this.";
   }
