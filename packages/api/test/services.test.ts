@@ -16,6 +16,17 @@ import { InProcessRemoteLayer } from "./in-process.ts";
 
 const dateKey = "2026-06-20";
 
+const unknownNutrients = {
+  energyKcal: { _tag: "Unknown" },
+  proteinGrams: { _tag: "Unknown" },
+  carbsGrams: { _tag: "Unknown" },
+  fatGrams: { _tag: "Unknown" },
+  fiberGrams: { _tag: "Unknown" },
+  sugarGrams: { _tag: "Unknown" },
+  saturatedFatGrams: { _tag: "Unknown" },
+  saltGrams: { _tag: "Unknown" },
+} as const;
+
 const createPlanAndFood = Effect.gen(function* () {
   const mealPlans = yield* MealPlans;
   const foods = yield* Foods;
@@ -97,6 +108,135 @@ describe("remote services", () => {
         .delete({ input: { mealEntryId: entry.mealEntry.id } })
         .pipe(Effect.flip);
       expect(missingEntry._tag).toBe("MealEntryNotFound");
+    }).pipe(Effect.provide(InProcessRemoteLayer))
+  );
+
+  it.effect("creates a day on its first write, and needs a plan", () =>
+    Effect.gen(function* () {
+      const dailyLogs = yield* DailyLogs;
+      const mealEntries = yield* MealEntries;
+      const noPlans = yield* dailyLogs
+        .setWaterServings({ input: { dateKey, waterServings: 1 } })
+        .pipe(Effect.flip);
+      expect(noPlans._tag).toBe("NoMealPlans");
+      const noPlansForEntry = yield* mealEntries
+        .createOneOff({
+          input: {
+            dateKey,
+            mealId: "11111111-1111-4111-8111-111111111111",
+            name: "Apple",
+            amountDescription: "1",
+            note: "",
+            nutrients: unknownNutrients,
+          },
+        })
+        .pipe(Effect.flip);
+      expect(noPlansForEntry._tag).toBe("NoMealPlans");
+
+      const { plan } = yield* createPlanAndFood;
+      const mode = yield* dailyLogs.setMode({
+        input: { dateKey, mode: "fasting" },
+      });
+      expect(mode.dailyLog.planId).toBe(plan.id);
+      expect(mode.dailyLog.mode).toBe("fasting");
+      const changed = yield* dailyLogs.changePlan({
+        input: { dateKey: "2026-06-21", planId: plan.id },
+      });
+      expect(changed.dailyLog.dateKey).toBe("2026-06-21");
+    }).pipe(Effect.provide(InProcessRemoteLayer))
+  );
+
+  it.effect("round trips repeated meals and quick add", () =>
+    Effect.gen(function* () {
+      const { food, plan } = yield* createPlanAndFood;
+      const mealEntries = yield* MealEntries;
+      const breakfast = yield* Effect.fromNullishOr(plan.meals[0]);
+      const dinner = yield* Effect.fromNullishOr(plan.meals[1]);
+      const yesterday = "2026-06-19";
+
+      yield* mealEntries.create({
+        input: {
+          dateKey: yesterday,
+          mealId: breakfast.id,
+          foodId: food.id,
+          quantity: { _tag: "MeasuredFoodQuantity", amount: "80", unit: "g" },
+          quantityAccuracy: "measured",
+        },
+      });
+      yield* mealEntries.createOneOff({
+        input: {
+          dateKey: yesterday,
+          mealId: breakfast.id,
+          name: "Coffee",
+          amountDescription: "1 cup",
+          note: "",
+          nutrients: unknownNutrients,
+        },
+      });
+
+      const usage = yield* mealEntries.listFoodUsage();
+      const foodUsage = yield* Effect.fromNullishOr(
+        usage.find((candidate) => candidate.foodId === food.id)
+      );
+      expect(foodUsage.meals.map((meal) => meal.mealId)).toEqual([
+        breakfast.id,
+      ]);
+      expect(foodUsage.meals[0]?.latestQuantityAccuracy).toBe("measured");
+
+      const suggestions = yield* mealEntries.listRepeatSuggestions({
+        input: { dateKey, planId: plan.id },
+      });
+      expect(suggestions.map((suggestion) => suggestion.mealId)).toEqual(
+        plan.meals.map((meal) => meal.id)
+      );
+      const previous = yield* Effect.fromNullishOr(
+        suggestions.find((suggestion) => suggestion.mealId === breakfast.id)
+          ?.previous
+      );
+      expect(previous.dateKey).toBe(yesterday);
+      expect(previous.entries.map((entry) => entry.kind).sort()).toEqual([
+        "catalog",
+        "one-off",
+      ]);
+
+      const copied = yield* mealEntries.copyToMeal({
+        input: {
+          dateKey,
+          mealId: breakfast.id,
+          mealEntryIds: previous.entries.map((entry) => entry.id),
+        },
+      });
+      expect(copied._tag).toBe("CopiedMealEntries");
+      expect(copied.mealEntries).toHaveLength(2);
+      expect(
+        copied.mealEntries.every(
+          (entry) => entry.dateKey === dateKey && entry.mealId === breakfast.id
+        )
+      ).toBe(true);
+
+      const quickAdded = yield* mealEntries.create({
+        input: {
+          dateKey,
+          mealId: dinner.id,
+          foodId: food.id,
+          quantity: { _tag: "MeasuredFoodQuantity", amount: "80", unit: "g" },
+          quantityAccuracy: foodUsage.meals[0]?.latestQuantityAccuracy,
+        },
+      });
+      expect(quickAdded.mealEntry.quantityAccuracy).toBe("measured");
+      const today = yield* mealEntries.listForDay({ input: { dateKey } });
+      expect(today).toHaveLength(3);
+
+      const missing = yield* mealEntries
+        .copyToMeal({
+          input: {
+            dateKey,
+            mealId: breakfast.id,
+            mealEntryIds: ["11111111-1111-4111-8111-111111111111"],
+          },
+        })
+        .pipe(Effect.flip);
+      expect(missing._tag).toBe("MealEntryNotFound");
     }).pipe(Effect.provide(InProcessRemoteLayer))
   );
 

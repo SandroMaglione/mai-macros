@@ -23,6 +23,10 @@ export const RemoteMealEntriesLayer = Layer.effect(
       listFoodUsage: () => remote(client["MealEntries.listFoodUsage"]()),
       create: ({ input }) => remote(client["MealEntries.create"](input)),
       revise: ({ input }) => remote(client["MealEntries.revise"](input)),
+      copyToMeal: ({ input }) =>
+        remote(client["MealEntries.copyToMeal"](input)),
+      listRepeatSuggestions: ({ input }) =>
+        remote(client["MealEntries.listRepeatSuggestions"](input)),
       delete: ({ input }) => remote(client["MealEntries.delete"](input)),
     });
   })

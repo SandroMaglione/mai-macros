@@ -27,7 +27,7 @@ const Store = NutritionStoreErrorWire;
 const Invalid = SchemaErrorWire;
 const payload = Schema.toEncoded;
 
-const NoMealPlansWire = dataClass({
+export const NoMealPlansWire = dataClass({
   schema: Schema.TaggedStruct("NoMealPlans", { dateKey: DateKey }),
   self: NoMealPlans,
 });
@@ -124,19 +124,18 @@ export const DailyLogsRpcs = RpcGroup.make(
   Rpc.make("DailyLogs.setMode", {
     payload: payload(DailyLogsInputSchemas.setMode),
     success: ChangedDayModeWire,
-    error: Schema.Union([DailyLogNotFoundWire, Store, Invalid]),
+    error: Schema.Union([NoMealPlansWire, Store, Invalid]),
   }).annotate(RequiredScope, "log"),
   Rpc.make("DailyLogs.setWaterServings", {
     payload: payload(DailyLogsInputSchemas.setWaterServings),
     success: ChangedWaterServingsWire,
-    error: Schema.Union([DailyLogNotFoundWire, Store, Invalid]),
+    error: Schema.Union([NoMealPlansWire, Store, Invalid]),
   }).annotate(RequiredScope, "log"),
   Rpc.make("DailyLogs.changePlan", {
     payload: payload(DailyLogsInputSchemas.changePlan),
     success: ChangedDayPlanWire,
     error: Schema.Union([
       CannotChangeLoggedDayPlanWire,
-      DailyLogNotFoundWire,
       Store,
       PlanNotFoundWire,
       Invalid,

@@ -134,6 +134,24 @@ describe("Durable Object SQLite", () => {
         });
         const entries = yield* mealEntries.listForDay({ input: { dateKey } });
         expect(entries).toHaveLength(1);
+        const nextDateKey = "2026-06-21";
+        const suggestions = yield* mealEntries.listRepeatSuggestions({
+          input: { dateKey: nextDateKey, planId: plan.plan.id },
+        });
+        const previous = yield* Effect.fromNullishOr(suggestions[0]?.previous);
+        expect(previous.dateKey).toBe(dateKey);
+        const copied = yield* mealEntries.copyToMeal({
+          input: {
+            dateKey: nextDateKey,
+            mealId: meal.id,
+            mealEntryIds: previous.entries.map((entry) => entry.id),
+          },
+        });
+        expect(copied.mealEntries).toHaveLength(1);
+        const nextDay = yield* dailyLogs.open({
+          input: { dateKey: nextDateKey },
+        });
+        expect(nextDay._tag).toBe("OpenedDay");
         const report = yield* nutritionReports.getRange({
           input: { startDateKey: dateKey, endDateKey: dateKey },
         });

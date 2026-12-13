@@ -691,5 +691,7 @@ export const MealEntriesInputSchemas = {
   listForDay: _ListMealEntriesForDayInput,
   create: _CreateMealEntryInputSchema,
   revise: _ReviseMealEntryInput,
+  copyToMeal: _CopyMealEntriesInput,
+  listRepeatSuggestions: _ListRepeatSuggestionsInput,
   delete: _DeleteMealEntryInput,
 };
