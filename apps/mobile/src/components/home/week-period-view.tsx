@@ -370,7 +370,7 @@ function NeedsAttention({
         return (
           <Pressable
             accessibilityHint="Opens nutrient trends for this week"
-            accessibilityLabel={`${periodNutrientLabels[item.nutrientName]}, ${offTargetLabel({ item })} days`}
+            accessibilityLabel={`${periodNutrientLabels[item.nutrientName]}, ${offTargetLabel({ item })}`}
             accessibilityRole="button"
             key={item.nutrientName}
             onPress={onOpenNutrient}
@@ -388,7 +388,7 @@ function NeedsAttention({
                 {periodNutrientLabels[item.nutrientName]}
               </Text>
               <Text style={periodStyles.mutedSmall}>
-                {offTargetLabel({ item })} counted days
+                {offTargetLabel({ item })}
               </Text>
             </View>
             <ChevronRight color={color.textMuted} size={16} />
@@ -413,7 +413,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   okMarker: {
-    color: color.targetReached,
+    color: color.textMuted,
   },
   overMarker: {
     color: color.targetExceeded,

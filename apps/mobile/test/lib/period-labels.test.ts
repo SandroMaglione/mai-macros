@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Domain from "@mai/nutrition/domain";
 
 import {
   formatDateRange,
@@ -7,6 +8,7 @@ import {
   loggedDaysLabel,
   maintenanceDerivationText,
   maintenanceRefusalText,
+  offTargetLabel,
 } from "@/lib/period-labels";
 
 const _accounting = {
@@ -26,7 +28,59 @@ const _accounting = {
   pastDayCount: 6,
 };
 
+const _offTargetDay = ({
+  dateKey,
+  status,
+}: {
+  readonly dateKey: string;
+  readonly status: "above" | "below";
+}) => ({
+  dateKey: Domain.DateKey.make(dateKey),
+  status,
+  target: 2000,
+  value: status === "above" ? 2400 : 1600,
+});
+
 describe("period labels", () => {
+  it("says on how many counted days a nutrient was off target", () => {
+    expect(
+      offTargetLabel({
+        item: {
+          days: [
+            _offTargetDay({ dateKey: "2026-12-07", status: "above" }),
+            _offTargetDay({ dateKey: "2026-12-08", status: "below" }),
+          ],
+          evaluatedDayCount: 4,
+          nutrientName: "energyKcal",
+          semantics: "minimum",
+        },
+      })
+    ).toBe("Over on 1 and under on 1 of 4 counted days");
+    expect(
+      offTargetLabel({
+        item: {
+          days: [
+            _offTargetDay({ dateKey: "2026-12-07", status: "above" }),
+            _offTargetDay({ dateKey: "2026-12-08", status: "above" }),
+          ],
+          evaluatedDayCount: 4,
+          nutrientName: "saturatedFatGrams",
+          semantics: "maximum",
+        },
+      })
+    ).toBe("Over the limit on 2 of 4 counted days");
+    expect(
+      offTargetLabel({
+        item: {
+          days: [_offTargetDay({ dateKey: "2026-12-07", status: "below" })],
+          evaluatedDayCount: 1,
+          nutrientName: "proteinGrams",
+          semantics: "minimum",
+        },
+      })
+    ).toBe("Under target on 1 of 1 counted day");
+  });
+
   it("formats week and range dates from date keys in any time zone", () => {
     expect(
       formatDateRange({ endDateKey: "2026-12-13", startDateKey: "2026-12-07" })
@@ -44,9 +98,7 @@ describe("period labels", () => {
   });
 
   it("counts logged days against the days so far", () => {
-    expect(loggedDaysLabel({ dayAccounting: _accounting })).toBe(
-      "6 of 7 days"
-    );
+    expect(loggedDaysLabel({ dayAccounting: _accounting })).toBe("6 of 7 days");
     expect(
       loggedDaysLabel({
         dayAccounting: {
@@ -62,7 +114,11 @@ describe("period labels", () => {
   it("explains each reason a maintenance estimate is refused", () => {
     expect(
       maintenanceRefusalText({
-        reason: { _tag: "WeightSpanTooShort", minimumSpanDays: 14, spanDays: 6 },
+        reason: {
+          _tag: "WeightSpanTooShort",
+          minimumSpanDays: 14,
+          spanDays: 6,
+        },
       })
     ).toBe("Your weigh-ins cover 6 days. It needs at least 14 to see a trend.");
     expect(
@@ -79,7 +135,11 @@ describe("period labels", () => {
     );
     expect(
       maintenanceRefusalText({
-        reason: { _tag: "TooFewWeighIns", minimumWeighIns: 26, weighInCount: 1 },
+        reason: {
+          _tag: "TooFewWeighIns",
+          minimumWeighIns: 26,
+          weighInCount: 1,
+        },
       })
     ).toBe("You weighed in 1 time. It needs at least 26 over this range.");
     expect(

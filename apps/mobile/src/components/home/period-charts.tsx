@@ -210,26 +210,6 @@ export function WeekCaloriesChart({
             );
           }}
         </CartesianChart>
-        {lastTarget === null ? null : (
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.targetLabel,
-              {
-                top:
-                  _plotTop({
-                    height: weekChartHeight,
-                    maximum,
-                    minimum: 0,
-                    padding: weekChartPadding,
-                    value: lastTarget,
-                  }) - 16,
-              },
-            ]}
-          >
-            target {formatKcal({ value: lastTarget })}
-          </Text>
-        )}
         <View style={styles.weekOverlay}>
           {bars.map((bar) => (
             <Pressable
@@ -286,6 +266,14 @@ export function WeekCaloriesChart({
           </Text>
         ))}
       </View>
+      {lastTarget === null ? null : (
+        <View style={styles.targetKey}>
+          <View style={styles.targetKeySwatch} />
+          <Text style={styles.targetKeyText}>
+            Target {formatKcal({ value: lastTarget })} kcal
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -633,11 +621,21 @@ const styles = StyleSheet.create({
     color: color.text,
     fontWeight: tokens.type.weight.bold,
   },
-  targetLabel: {
-    position: "absolute",
-    right: 0,
+  targetKey: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  targetKeySwatch: {
+    width: 18,
+    borderTopWidth: 1,
+    borderStyle: "dashed",
+    borderColor: color.textMuted,
+  },
+  targetKeyText: {
     color: color.textMuted,
-    fontSize: 11,
+    fontSize: tokens.type.size.xs,
     fontVariant: ["tabular-nums"],
   },
   rangeCanvas: {

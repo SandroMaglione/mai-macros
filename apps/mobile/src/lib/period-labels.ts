@@ -102,16 +102,15 @@ export const offTargetLabel = ({
 }) => {
   const above = item.days.filter((day) => day.status === "above").length;
   const below = item.days.length - above;
-  const parts = [
-    above > 0
-      ? `${item.semantics === "maximum" ? "Over the limit" : "Over target"} on ${dayCountLabel({ count: above })}`
-      : null,
-    below > 0
-      ? `${item.semantics === "minimum" ? "Under target" : "Under"} on ${dayCountLabel({ count: below })}`
-      : null,
-  ].filter((part): part is string => part !== null);
+  const total = `of ${item.evaluatedDayCount} counted ${item.evaluatedDayCount === 1 ? "day" : "days"}`;
 
-  return `${parts.join(", ")} of ${item.evaluatedDayCount}`;
+  if (above > 0 && below > 0) {
+    return `Over on ${above} and under on ${below} ${total}`;
+  }
+
+  return above > 0
+    ? `${item.semantics === "maximum" ? "Over the limit" : "Over target"} on ${above} ${total}`
+    : `Under target on ${below} ${total}`;
 };
 
 export const loggedDaysLabel = ({
