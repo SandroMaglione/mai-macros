@@ -1,0 +1,26 @@
+{
+  "name": "@mai/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mai/event-tracking": "workspace:^",
+    "@mai/nutrition": "workspace:^",
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@effect/sql-sqlite-node": "4.2.1",
+    "@effect/vitest": "4.2.1",
+    "@mai/sqlite": "workspace:^",
+    "@types/node": "latest",
+    "vitest": "^5.1.2"
+  }
+}
