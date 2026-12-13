@@ -1,5 +1,14 @@
 import type { Revision } from "@mai/api/http/api";
-import { Duration, Effect, Exit, Option, Ref, Schema, Stream } from "effect";
+import {
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Random,
+  Ref,
+  Schema,
+  Stream,
+} from "effect";
 
 import type { ConnectionStatus } from "@/machines/services/account";
 
@@ -32,14 +41,26 @@ export interface RevisionFeedOptions {
   readonly maxDelay: Duration.Duration;
 }
 
+export const ReconnectSchedule = {
+  initialDelay: Duration.millis(500),
+  maxDelay: Duration.seconds(5),
+} as const;
+
 export const reconnectDelay = (options: {
   readonly attempt: number;
   readonly initialDelay: Duration.Duration;
   readonly maxDelay: Duration.Duration;
+  readonly jitter: number;
 }) =>
-  Duration.min(
-    Duration.times(options.initialDelay, 2 ** Math.max(0, options.attempt - 1)),
-    options.maxDelay
+  Duration.times(
+    Duration.min(
+      Duration.times(
+        options.initialDelay,
+        2 ** Math.max(0, options.attempt - 1)
+      ),
+      options.maxDelay
+    ),
+    1 - Math.min(Math.max(options.jitter, 0), 1) / 2
   );
 
 export const connectUntilUnauthorized = (input: {
@@ -83,6 +104,7 @@ export const connectUntilUnauthorized = (input: {
           attempt: next,
           initialDelay: options.initialDelay,
           maxDelay: options.maxDelay,
+          jitter: yield* Random.next,
         })
       );
     }

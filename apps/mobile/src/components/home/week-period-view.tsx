@@ -1,3 +1,4 @@
+import { ConnectionHint } from "@/components/home/connection-hint";
 import { HomeScreen } from "@/components/home/home-screen";
 import { WeekCaloriesChart } from "@/components/home/period-charts";
 import {
@@ -142,14 +143,17 @@ function WeekPeriodScreen({
         previousLabel="Previous week"
       />
       {ready !== null ? (
-        <WeekPeriodContent
-          markingDateKey={markingDateKey}
-          notice={ready.notice}
-          onMarkFasting={(dateKey) => {
-            send(WeekPeriodEvents.MarkFasting({ dateKey }));
-          }}
-          summary={ready.summary}
-        />
+        <>
+          <ConnectionHint />
+          <WeekPeriodContent
+            markingDateKey={markingDateKey}
+            notice={ready.notice}
+            onMarkFasting={(dateKey) => {
+              send(WeekPeriodEvents.MarkFasting({ dateKey }));
+            }}
+            summary={ready.summary}
+          />
+        </>
       ) : failed !== null ? (
         <PeriodFailed
           message={failed.message}

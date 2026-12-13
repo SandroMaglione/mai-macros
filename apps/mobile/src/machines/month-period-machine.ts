@@ -216,15 +216,14 @@ export const MonthPeriodMachine = Machine.make({
                 }),
                 onDone: {
                   branches: [
-                    { target: "Range.Failed" },
+                    { target: "Range.Ready.Idle" },
                     { target: "Range.NoPlans" },
                     { target: "Range.Ready.Idle", update: "Range.Ready" },
                   ],
                   resolve: ({ output, select }) =>
                     Match.value(output).pipe(
                       Match.tagsExhaustive({
-                        Failed: ({ message }) =>
-                          select.target("Range.Failed", { data: { message } }),
+                        Failed: () => select.target("Range.Ready.Idle"),
                         Loaded: ({ view }) =>
                           select.target("Range.Ready.Idle", {
                             update: { "Range.Ready": { view } },

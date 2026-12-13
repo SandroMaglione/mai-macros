@@ -1,4 +1,5 @@
 import { Domain, Foods } from "@mai/nutrition";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Effect, Predicate, Schema } from "effect";
 
@@ -72,7 +73,10 @@ function _mutationErrorMessage(error: unknown) {
   if (Predicate.isTagged(error, "AppDefaultFoodEditNotAllowed")) {
     return "Pre-installed foods cannot be changed. Create a food copy first.";
   }
-  return "Could not save this portion. Review the values and try again.";
+  return remoteFailureMessage({
+    error,
+    fallback: "Could not save this portion. Review the values and try again.",
+  });
 }
 
 export const FoodPortionsData = Schema.Struct({

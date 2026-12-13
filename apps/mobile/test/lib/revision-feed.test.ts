@@ -5,6 +5,7 @@ import {
   Effect,
   Fiber,
   Option,
+  Random,
   Redacted,
   Stream,
   SubscriptionRef,
@@ -12,6 +13,7 @@ import {
 import { TestClock } from "effect/testing";
 
 import {
+  ReconnectSchedule,
   RevisionSocketFailure,
   reconnectDelay,
   runRevisionFeed,
@@ -35,6 +37,7 @@ const _start = Effect.fnUntraced(function* (options: {
   readonly log: FeedLog;
   readonly sessions: Stream.Stream<Revision, RevisionSocketFailure>[];
   readonly signedIn: boolean;
+  readonly jitter?: number;
 }) {
   const credentials = yield* SubscriptionRef.make(
     options.signedIn ? Option.some(_credentials) : Option.none()
@@ -63,9 +66,14 @@ const _start = Effect.fnUntraced(function* (options: {
     onUnauthorized: Effect.sync(() => {
       options.log.unauthorized += 1;
     }),
-    initialDelay: Duration.seconds(1),
-    maxDelay: Duration.seconds(8),
-  }).pipe(Effect.forkChild);
+    ...ReconnectSchedule,
+  }).pipe(
+    Effect.provideService(Random.Random, {
+      nextDoubleUnsafe: () => options.jitter ?? 0,
+      nextIntUnsafe: () => 0,
+    }),
+    Effect.forkChild
+  );
   yield* Effect.yieldNow;
   return { credentials, foreground, fiber };
 });
@@ -86,19 +94,32 @@ const _settle = Effect.gen(function* () {
   }
 });
 
-describe("reconnectDelay", () => {
-  it("doubles from the initial delay and stops at the maximum", () => {
-    const delays = [1, 2, 3, 4, 5, 6].map((attempt) =>
-      Duration.toSeconds(
-        reconnectDelay({
-          attempt,
-          initialDelay: Duration.seconds(1),
-          maxDelay: Duration.seconds(8),
-        })
-      )
-    );
+const _delays = (jitter: number) =>
+  [1, 2, 3, 4, 5, 6, 7].map((attempt) =>
+    Duration.toMillis(reconnectDelay({ attempt, jitter, ...ReconnectSchedule }))
+  );
 
-    expect(delays).toEqual([1, 2, 4, 8, 8, 8]);
+const _expectConnectsAfter = Effect.fnUntraced(function* (input: {
+  readonly log: FeedLog;
+  readonly delayMillis: number;
+}) {
+  const before = input.log.connects.length;
+  yield* TestClock.adjust(Duration.millis(input.delayMillis - 1));
+  yield* _settle;
+  expect(input.log.connects).toHaveLength(before);
+  yield* TestClock.adjust(Duration.millis(1));
+  yield* _settle;
+  expect(input.log.connects).toHaveLength(before + 1);
+});
+
+describe("reconnectDelay", () => {
+  it("retries within a second, doubles, and stops at five seconds", () => {
+    expect(_delays(0)).toEqual([500, 1000, 2000, 4000, 5000, 5000, 5000]);
+  });
+
+  it("spreads each delay down to half of it with jitter", () => {
+    expect(_delays(1)).toEqual([250, 500, 1000, 2000, 2500, 2500, 2500]);
+    expect(_delays(0.5)).toEqual([375, 750, 1500, 3000, 3750, 3750, 3750]);
   });
 });
 
@@ -120,13 +141,16 @@ describe("runRevisionFeed", () => {
   );
 
   it.effect(
-    "reconnects with growing delays after drops and resets after a good connection",
+    "retries quickly while the server is down, backs off to the cap, and restarts after a good connection",
     () =>
       Effect.gen(function* () {
         const log = _log();
         const feed = yield* _start({
           log,
           sessions: [
+            Stream.empty,
+            Stream.empty,
+            Stream.empty,
             Stream.empty,
             Stream.empty,
             Stream.empty,
@@ -138,29 +162,74 @@ describe("runRevisionFeed", () => {
         yield* _settle;
         expect(log.connects).toEqual([1]);
 
-        yield* TestClock.adjust("999 millis");
-        yield* _settle;
-        expect(log.connects).toEqual([1]);
-
-        yield* TestClock.adjust("1 millis");
-        yield* _settle;
-        expect(log.connects).toEqual([1, 2]);
-
-        yield* TestClock.adjust("2 seconds");
-        yield* _settle;
-        expect(log.connects).toEqual([1, 2, 3]);
-
-        yield* TestClock.adjust("4 seconds");
-        yield* _settle;
-        expect(log.connects).toEqual([1, 2, 3, 4]);
+        for (const delayMillis of [500, 1000, 2000, 4000, 5000, 5000]) {
+          yield* _expectConnectsAfter({ log, delayMillis });
+        }
         expect(log.revisions).toEqual([9]);
 
-        yield* TestClock.adjust("1 second");
-        yield* _settle;
-        expect(log.connects).toEqual([1, 2, 3, 4, 5]);
+        yield* _expectConnectsAfter({ log, delayMillis: 500 });
         expect(
           log.statuses.filter((status) => status === "Offline")
-        ).toHaveLength(5);
+        ).toHaveLength(8);
+
+        yield* Fiber.interrupt(feed.fiber);
+      })
+  );
+
+  it.effect("waits at most half as long with the largest jitter", () =>
+    Effect.gen(function* () {
+      const log = _log();
+      const feed = yield* _start({
+        log,
+        sessions: [Stream.empty, Stream.empty, Stream.empty],
+        signedIn: true,
+        jitter: 1,
+      });
+      yield* _settle;
+      for (const delayMillis of [250, 500]) {
+        yield* _expectConnectsAfter({ log, delayMillis });
+      }
+
+      yield* Fiber.interrupt(feed.fiber);
+    })
+  );
+
+  it.effect(
+    "connects at once when the app returns to the foreground during an outage",
+    () =>
+      Effect.gen(function* () {
+        const log = _log();
+        const feed = yield* _start({
+          log,
+          sessions: [
+            Stream.empty,
+            Stream.empty,
+            Stream.empty,
+            Stream.empty,
+            Stream.empty,
+            Stream.concat(_revisions(12), Stream.never),
+          ],
+          signedIn: true,
+        });
+        yield* _settle;
+        for (const delayMillis of [500, 1000, 2000, 4000]) {
+          yield* _expectConnectsAfter({ log, delayMillis });
+        }
+        expect(log.connects).toHaveLength(5);
+        expect(log.statuses.at(-1)).toBe("Offline");
+
+        yield* SubscriptionRef.set(feed.foreground, false);
+        yield* _settle;
+        expect(log.statuses.at(-1)).toBe("Paused");
+        yield* TestClock.adjust("1 minute");
+        yield* _settle;
+        expect(log.connects).toHaveLength(5);
+
+        yield* SubscriptionRef.set(feed.foreground, true);
+        yield* _settle;
+        expect(log.connects).toHaveLength(6);
+        expect(log.revisions).toEqual([12]);
+        expect(log.statuses.at(-1)).toBe("Live");
 
         yield* Fiber.interrupt(feed.fiber);
       })

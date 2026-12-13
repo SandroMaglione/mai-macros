@@ -1,4 +1,5 @@
 import { Domain, Foods } from "@mai/nutrition";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Effect, Schema } from "effect";
 
@@ -276,9 +277,12 @@ export const FoodPricesMachine = Machine.make({
             onFailure: {
               target: "Adding.Form",
               update: {
-                root: ({ root }) => ({
+                root: ({ error, root }) => ({
                   ...root,
-                  message: "Could not add this price.",
+                  message: remoteFailureMessage({
+                    error,
+                    fallback: "Could not add this price.",
+                  }),
                 }),
               },
             },
@@ -327,9 +331,12 @@ export const FoodPricesMachine = Machine.make({
             onFailure: {
               target: "Editing.Form",
               update: {
-                root: ({ root }) => ({
+                root: ({ error, root }) => ({
                   ...root,
-                  message: "Could not update this price.",
+                  message: remoteFailureMessage({
+                    error,
+                    fallback: "Could not update this price.",
+                  }),
                 }),
               },
             },
@@ -358,9 +365,12 @@ export const FoodPricesMachine = Machine.make({
         onFailure: {
           target: "Listing",
           update: {
-            root: ({ root }) => ({
+            root: ({ error, root }) => ({
               ...root,
-              message: "Could not delete this price.",
+              message: remoteFailureMessage({
+                error,
+                fallback: "Could not delete this price.",
+              }),
               messageTone: "danger",
             }),
           },
@@ -392,9 +402,12 @@ export const FoodPricesMachine = Machine.make({
         onFailure: {
           target: "Listing",
           update: {
-            root: ({ root }) => ({
+            root: ({ error, root }) => ({
               ...root,
-              message: "Could not change the current price.",
+              message: remoteFailureMessage({
+                error,
+                fallback: "Could not change the current price.",
+              }),
               messageTone: "danger",
             }),
           },

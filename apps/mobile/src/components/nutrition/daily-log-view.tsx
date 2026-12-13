@@ -1,4 +1,5 @@
 import { DayWeightRow } from "@/components/body-weight/day-weight-row";
+import { ConnectionHint } from "@/components/home/connection-hint";
 import { HomeScreen } from "@/components/home/home-screen";
 import { DeviceDataOfferBanner } from "@/components/session/device-data-offer-banner";
 import { Button } from "@/components/ui/button";
@@ -160,6 +161,8 @@ function DailyLogView({
   return (
     <HomeScreen anchorDateKey={data.dateKey} period="today">
       <DayStepper dateKey={data.dateKey} />
+
+      <ConnectionHint />
 
       {notice === null ? null : (
         <Notice message={notice} style={styles.notice} tone="danger" />

@@ -24,6 +24,13 @@ import {
   withWarmTrend,
 } from "@/machines/body-weight-panel-machine";
 
+import {
+  offlineMessage,
+  offlineStoreError,
+  serverErrorMessage,
+  serverStoreError,
+} from "./remote-failures.ts";
+
 const _dateKey = Domain.DateKey.make("2026-11-08");
 
 const _setTodayToNovember8InEveryZone = TestClock.setTime(
@@ -284,6 +291,55 @@ describe("BodyWeightEditorMachine", () => {
       );
 
       expect(failed.state.value.selectedEntry?.weightKilograms).toBe(81.2);
+    }).pipe(Effect.scoped)
+  );
+});
+
+describe("BodyWeightEditorMachine remote failures", () => {
+  it.live("says why a weight was not saved and keeps the typed value", () =>
+    Effect.gen(function* () {
+      const entry = yield* _entry({
+        dateKey: _dateKey,
+        weightKilograms: 81.2,
+      });
+      const editor = yield* LocalMachine.start(BodyWeightEditorMachine, {
+        dateKey: _dateKey,
+        selectedEntry: entry,
+      }).pipe(
+        Effect.provide(
+          Layer.mock(BodyWeights.BodyWeights, {
+            delete: () => Effect.fail(offlineStoreError()),
+            save: () => Effect.fail(serverStoreError()),
+          })
+        )
+      );
+
+      yield* editor.send(
+        BodyWeightEditorEvents.ChangeWeight({ value: "80.4" })
+      );
+      yield* editor.send(BodyWeightEditorEvents.Save());
+      const unsaved = yield* Machine.waitFor(
+        editor,
+        ({ state }) =>
+          BodyWeightEditorStates.matches(state, "Idle") &&
+          state.value.message !== null
+      );
+
+      expect(unsaved.state.value).toMatchObject({
+        message: serverErrorMessage,
+        weightInput: "80.4",
+      });
+
+      yield* editor.send(BodyWeightEditorEvents.DeleteWeight());
+      const undeleted = yield* Machine.waitFor(
+        editor,
+        ({ state }) =>
+          BodyWeightEditorStates.matches(state, "Idle") &&
+          state.value.message === offlineMessage
+      );
+
+      expect(undeleted.state.value.weightInput).toBe("80.4");
+      expect(undeleted.state.value.selectedEntry?.weightKilograms).toBe(81.2);
     }).pipe(Effect.scoped)
   );
 });

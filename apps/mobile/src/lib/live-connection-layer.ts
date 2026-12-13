@@ -11,9 +11,10 @@ import {
 import { AppState } from "react-native";
 
 import type { ConnectionStatus } from "@/machines/services/account";
-import { DataChanges } from "@/machines/services/data-changes";
+import { Connectivity } from "@/machines/services/connectivity";
+import { DataChanges, reconnections } from "@/machines/services/data-changes";
 
-import { runRevisionFeed } from "./revision-feed.ts";
+import { ReconnectSchedule, runRevisionFeed } from "./revision-feed.ts";
 import { ServerConnection } from "./server-connection.ts";
 import { WebSocketRevisionTransport } from "./websocket-transport.ts";
 
@@ -59,8 +60,7 @@ export class LiveConnection extends Context.Service<
             Effect.andThen(next === "Live" ? Effect.void : cache.forgetRevision)
           ),
         onUnauthorized: connection.expire,
-        initialDelay: Duration.seconds(1),
-        maxDelay: Duration.seconds(30),
+        ...ReconnectSchedule,
       }).pipe(Effect.forkScoped);
       return LiveConnection.of({ status: SubscriptionRef.changes(status) });
     })
@@ -71,8 +71,23 @@ export const DataChangesLayer = Layer.effect(
   DataChanges,
   Effect.gen(function* () {
     const cache = yield* ReadCache;
+    const live = yield* LiveConnection;
     return DataChanges.of({
-      changes: cache.changes.pipe(Stream.debounce(DataChangeDebounce)),
+      changes: Stream.merge(cache.changes, reconnections(live.status)).pipe(
+        Stream.debounce(DataChangeDebounce)
+      ),
+    });
+  })
+);
+
+export const ConnectivityLayer = Layer.effect(
+  Connectivity,
+  Effect.gen(function* () {
+    const cache = yield* ReadCache;
+    const live = yield* LiveConnection;
+    return Connectivity.of({
+      connection: live.status.pipe(Stream.changes),
+      reads: cache.reads,
     });
   })
 );

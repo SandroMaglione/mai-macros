@@ -6,6 +6,7 @@ import * as Domain from "@mai/nutrition/domain";
 import * as PeriodSummary from "@mai/nutrition/period-summary";
 import * as BodyWeightReports from "@mai/nutrition/services/body-weight-reports";
 import * as BodyWeights from "@mai/nutrition/services/body-weights";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Array, DateTime, Effect, Match, Option, Schema } from "effect";
 
@@ -301,9 +302,12 @@ export const BodyWeightEditorMachine = Machine.make({
         onFailure: {
           target: "Idle",
           update: {
-            root: ({ root }) => ({
+            root: ({ error, root }) => ({
               ...root,
-              message: "Could not save this weight.",
+              message: remoteFailureMessage({
+                error,
+                fallback: "Could not save this weight.",
+              }),
             }),
           },
         },
@@ -329,9 +333,12 @@ export const BodyWeightEditorMachine = Machine.make({
         onFailure: {
           target: "Idle",
           update: {
-            root: ({ root }) => ({
+            root: ({ error, root }) => ({
               ...root,
-              message: "Could not delete this weight.",
+              message: remoteFailureMessage({
+                error,
+                fallback: "Could not delete this weight.",
+              }),
             }),
           },
         },
@@ -459,9 +466,12 @@ export const BodyWeightImporterMachine = Machine.make({
         onFailure: {
           target: "Idle",
           update: {
-            root: ({ root }) => ({
+            root: ({ error, root }) => ({
               ...root,
-              message: "Could not import these weights.",
+              message: remoteFailureMessage({
+                error,
+                fallback: "Could not import these weights.",
+              }),
             }),
           },
         },
@@ -625,9 +635,12 @@ export const BodyWeightRouteMachine = Machine.make({
         onFailure: {
           target: "Failed",
           update: {
-            root: ({ root }) => ({
+            root: ({ error, root }) => ({
               ...root,
-              message: "Could not load weight data.",
+              message: remoteFailureMessage({
+                error,
+                fallback: "Could not load weight data.",
+              }),
             }),
           },
         },
@@ -677,9 +690,12 @@ export const BodyWeightRouteMachine = Machine.make({
             onFailure: {
               target: "Ready.Closed",
               update: {
-                root: ({ root }) => ({
+                root: ({ error, root }) => ({
                   ...root,
-                  message: "Could not load this month's weights. Try again.",
+                  message: remoteFailureMessage({
+                    error,
+                    fallback: "Could not load this month's weights. Try again.",
+                  }),
                 }),
               },
             },

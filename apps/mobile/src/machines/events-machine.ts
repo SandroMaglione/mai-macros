@@ -1,6 +1,7 @@
 import * as EventDomain from "@mai/event-tracking/domain";
 import * as RecordableEventsService from "@mai/event-tracking/services/recordable-events";
 import * as RecordedEventsService from "@mai/event-tracking/services/recorded-events";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import {
   Array,
@@ -317,10 +318,14 @@ export const EventTrackerMachine = Machine.make({
               message: "The recorded event could not be validated.",
             }),
         }),
-        Effect.catch(() =>
+        Effect.catch((error) =>
           Effect.succeed({
             _tag: "Failed" as const,
-            message: "Could not delete the recorded event. Please try again.",
+            message: remoteFailureMessage({
+              error,
+              fallback:
+                "Could not delete the recorded event. Please try again.",
+            }),
           })
         )
       ),
@@ -355,10 +360,13 @@ export const EventTrackerMachine = Machine.make({
         Effect.tapCause((cause) =>
           Effect.logError("Could not record event", cause)
         ),
-        Effect.catch(() =>
+        Effect.catch((error) =>
           Effect.succeed({
             _tag: "Failed" as const,
-            message: "Could not record the event. Please try again.",
+            message: remoteFailureMessage({
+              error,
+              fallback: "Could not record the event. Please try again.",
+            }),
           })
         )
       ),
@@ -396,10 +404,13 @@ export const EventTrackerMachine = Machine.make({
               message: "The event or date could not be validated.",
             }),
         }),
-        Effect.catch(() =>
+        Effect.catch((error) =>
           Effect.succeed({
             _tag: "Failed" as const,
-            message: "Could not record the past event. Please try again.",
+            message: remoteFailureMessage({
+              error,
+              fallback: "Could not record the past event. Please try again.",
+            }),
           })
         )
       ),
@@ -455,10 +466,13 @@ export const EventTrackerMachine = Machine.make({
               message: "Enter a name and exactly one emoji.",
             }),
         }),
-        Effect.catch(() =>
+        Effect.catch((error) =>
           Effect.succeed({
             _tag: "Failed" as const,
-            message: "Could not save the event. Please try again.",
+            message: remoteFailureMessage({
+              error,
+              fallback: "Could not save the event. Please try again.",
+            }),
           })
         )
       ),
@@ -505,10 +519,13 @@ export const EventTrackerMachine = Machine.make({
               message: "The event could not be validated.",
             }),
         }),
-        Effect.catch(() =>
+        Effect.catch((error) =>
           Effect.succeed({
             _tag: "Failed" as const,
-            message: "Could not update the event. Please try again.",
+            message: remoteFailureMessage({
+              error,
+              fallback: "Could not update the event. Please try again.",
+            }),
           })
         )
       ),

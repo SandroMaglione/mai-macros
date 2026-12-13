@@ -1,4 +1,5 @@
 import { Domain, Foods } from "@mai/nutrition";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Effect, Option, Schema } from "effect";
 
@@ -215,10 +216,13 @@ export const FoodNutritionMachine = Machine.make({
         onFailure: {
           target: "Editing",
           update: {
-            root: ({ root }) => ({
+            root: ({ error, root }) => ({
               ...root,
-              message:
-                "Could not save. Your catalog values are unchanged. Try again.",
+              message: remoteFailureMessage({
+                error,
+                fallback:
+                  "Could not save. Your catalog values are unchanged. Try again.",
+              }),
             }),
           },
         },

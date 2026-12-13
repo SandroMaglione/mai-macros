@@ -1,3 +1,4 @@
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Data, Effect, Match } from "effect";
 
 import { Dialogs } from "./services/dialogs.ts";
@@ -25,8 +26,12 @@ export const rejectPlanSubmission = (error: { readonly _tag: string }) =>
         () =>
           "Check that the plan name and meal names are filled, and every target is a non-negative number."
       ),
-      Match.orElse(
-        () => "Something went wrong while saving the plan. Please try again."
+      Match.orElse(() =>
+        remoteFailureMessage({
+          error,
+          fallback:
+            "Something went wrong while saving the plan. Please try again.",
+        })
       )
     );
 

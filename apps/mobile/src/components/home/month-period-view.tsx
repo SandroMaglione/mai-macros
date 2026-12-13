@@ -1,3 +1,4 @@
+import { ConnectionHint } from "@/components/home/connection-hint";
 import { HomeScreen } from "@/components/home/home-screen";
 import { DateAxis, TrendAreaChart } from "@/components/home/period-charts";
 import {
@@ -118,7 +119,10 @@ function MonthPeriodScreen({
         tone="quiet"
       />
       {ready !== null ? (
-        <MonthPeriodContent rangeDayCount={rangeDayCount} view={ready.view} />
+        <>
+          <ConnectionHint />
+          <MonthPeriodContent rangeDayCount={rangeDayCount} view={ready.view} />
+        </>
       ) : failed !== null ? (
         <PeriodFailed
           message={failed.message}

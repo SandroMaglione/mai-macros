@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Ref, Stream } from "effect";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import type { RpcMessage } from "effect/rpc";
+import { RpcClientDefect, RpcClientError } from "effect/rpc/RpcClientError";
 
 import {
   CachedProtocolEvents,
@@ -24,7 +25,9 @@ const setup = Effect.gen(function* () {
   const server: {
     readonly sent: Ref.Ref<readonly string[]>;
     readonly answer: Ref.Ref<RpcMessage.ExitEncoded<unknown, unknown>>;
+    readonly reachable: Ref.Ref<boolean>;
   } = {
+    reachable: yield* Ref.make(true),
     sent: yield* Ref.make<readonly string[]>([]),
     answer: yield* Ref.make<RpcMessage.ExitEncoded<unknown, unknown>>({
       _tag: "Success",
@@ -39,7 +42,22 @@ const setup = Effect.gen(function* () {
       return {
         send: (clientId, request) =>
           request._tag === "Request"
-            ? Ref.update(server.sent, (all) => [...all, request.tag]).pipe(
+            ? Ref.get(server.reachable).pipe(
+                Effect.flatMap((reachable) =>
+                  reachable
+                    ? Effect.void
+                    : Effect.fail(
+                        new RpcClientError({
+                          reason: new RpcClientDefect({
+                            message: "The server is unreachable",
+                            cause: null,
+                          }),
+                        })
+                      )
+                ),
+                Effect.andThen(
+                  Ref.update(server.sent, (all) => [...all, request.tag])
+                ),
                 Effect.andThen(Ref.get(server.answer)),
                 Effect.flatMap((exit) =>
                   write(clientId, {
@@ -195,5 +213,56 @@ describe("read cache protocol", () => {
       );
       expect(yield* cache.size).toBe(4);
     }).pipe(Effect.scoped, Effect.provide(TestLayer))
+  );
+
+  it.effect(
+    "reports whether each read reached the server or the live revision",
+    () =>
+      Effect.gen(function* () {
+        const { cache, protocol, server } = yield* setup;
+        const outcomes = yield* cache.reads.pipe(
+          Stream.take(6),
+          Stream.runCollect,
+          Effect.forkScoped
+        );
+        yield* Effect.yieldNow;
+        yield* cache.observeRevision(Revision.make(1));
+        yield* protocol.send(0, _request({ id: "1", tag: "Foods.list" }));
+        yield* protocol.send(0, _request({ id: "2", tag: "Foods.list" }));
+        yield* cache.forgetRevision;
+        yield* Ref.set(server.reachable, false);
+        yield* protocol.send(0, _request({ id: "3", tag: "Foods.list" }));
+        yield* Effect.yieldNow;
+        const missed = yield* protocol
+          .send(0, _request({ id: "4", tag: "NutritionViews.day" }))
+          .pipe(Effect.flip);
+        yield* Ref.set(server.reachable, true);
+        yield* Ref.set(server.answer, {
+          _tag: "Failure",
+          cause: [
+            {
+              _tag: "Fail",
+              error: { _tag: "RemoteFailure", message: "The store failed" },
+            },
+          ],
+        });
+        yield* protocol.send(0, _request({ id: "5", tag: "Foods.get" }));
+        yield* Ref.set(server.answer, {
+          _tag: "Failure",
+          cause: [{ _tag: "Fail", error: { _tag: "NoNutritionReportPlans" } }],
+        });
+        yield* protocol.send(0, _request({ id: "6", tag: "Foods.get" }));
+        yield* Effect.yieldNow;
+
+        expect(missed).toBeInstanceOf(RpcClientError);
+        expect(yield* Fiber.join(outcomes)).toEqual([
+          "Answered",
+          "Answered",
+          "Unanswered",
+          "Unanswered",
+          "Unanswered",
+          "Answered",
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(TestLayer))
   );
 });

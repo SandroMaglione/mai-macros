@@ -9,6 +9,7 @@ import {
   setAllOneOffNutrientSources,
 } from "@mai/machines/one-off-entry-form";
 import { DailyLogs, Domain, MealEntries, Reporting } from "@mai/nutrition";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Array, Effect, Schema } from "effect";
 
@@ -216,7 +217,10 @@ export const OneOffEntryMachine = Machine.make({
           update: {
             root: ({ root, error }) => ({
               ...root,
-              notice: oneOffEntryErrorMessage({ error, action: "open" }),
+              notice: remoteFailureMessage({
+                error,
+                fallback: oneOffEntryErrorMessage({ error, action: "open" }),
+              }),
             }),
           },
         },
@@ -418,7 +422,10 @@ export const OneOffEntryMachine = Machine.make({
           update: {
             root: ({ root, error }) => ({
               ...root,
-              notice: oneOffEntryErrorMessage({ error, action: "save" }),
+              notice: remoteFailureMessage({
+                error,
+                fallback: oneOffEntryErrorMessage({ error, action: "save" }),
+              }),
             }),
           },
         },
@@ -434,7 +441,10 @@ export const OneOffEntryMachine = Machine.make({
           update: {
             root: ({ root, error }) => ({
               ...root,
-              notice: oneOffEntryErrorMessage({ error, action: "delete" }),
+              notice: remoteFailureMessage({
+                error,
+                fallback: oneOffEntryErrorMessage({ error, action: "delete" }),
+              }),
             }),
           },
         },

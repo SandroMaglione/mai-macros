@@ -1,5 +1,6 @@
 import { FoodFormMachine } from "@mai/machines";
 import { Domain, Foods } from "@mai/nutrition";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Effect, Schema } from "effect";
 
@@ -31,7 +32,11 @@ const _foodMutationErrorMessage = ({
   if (error._tag === "AppDefaultFoodEditNotAllowed") {
     return "Pre-installed foods cannot be edited. Create a copy instead.";
   }
-  return "Could not save this food. Please review the values and try again.";
+  return remoteFailureMessage({
+    error,
+    fallback:
+      "Could not save this food. Please review the values and try again.",
+  });
 };
 
 export const foodEditorLoadFailedMessage = "Could not load this food.";
@@ -272,10 +277,13 @@ export const FoodEditorMachine = Machine.make({
                 onFailure: {
                   target: "Editor.Loading",
                   update: {
-                    root: ({ root }) => ({
+                    root: ({ error, root }) => ({
                       ...root,
-                      message:
-                        "Could not delete this food. Only unused foods you created can be removed.",
+                      message: remoteFailureMessage({
+                        error,
+                        fallback:
+                          "Could not delete this food. Only unused foods you created can be removed.",
+                      }),
                     }),
                   },
                 },

@@ -13,6 +13,13 @@ import {
 } from "@/machines/daily-body-weight-machine";
 import { DataChanges } from "@/machines/services/data-changes";
 
+import {
+  offlineMessage,
+  offlineStoreError,
+  serverErrorMessage,
+  serverStoreError,
+} from "./remote-failures.ts";
+
 const _dateKey = Domain.DateKey.make("2026-11-08");
 
 const _quietChanges = Layer.succeed(DataChanges, { changes: Stream.never });
@@ -348,6 +355,61 @@ describe("DailyBodyWeightMachine", () => {
 
         expect(DailyBodyWeightStates.matches(kept.state, "Editing")).toBe(true);
         expect(kept.state.value.weightInput).toBe("71");
+      }).pipe(Effect.scoped)
+  );
+
+  it.live(
+    "says why a weight could not be saved or deleted and keeps the typed value",
+    () =>
+      Effect.gen(function* () {
+        const existing = yield* _entry({ weightKilograms: 80.5 });
+        const machine = yield* LocalMachine.start(DailyBodyWeightMachine, {
+          dateKey: _dateKey,
+        }).pipe(
+          Effect.provide(_quietChanges),
+          Effect.provide(
+            Layer.mock(BodyWeights.BodyWeights, {
+              findByDate: () => Effect.succeed(existing),
+              listRange: () => Effect.succeed([]),
+              save: () => Effect.fail(offlineStoreError()),
+              delete: () => Effect.fail(serverStoreError()),
+            })
+          )
+        );
+        yield* Machine.waitFor(machine, ({ state }) =>
+          DailyBodyWeightStates.matches(state, "Logged")
+        );
+
+        yield* machine.send(DailyBodyWeightEvents.Edit());
+        yield* machine.send(
+          DailyBodyWeightEvents.ChangeWeight({ value: "79,4" })
+        );
+        yield* machine.send(DailyBodyWeightEvents.Save());
+        const unsaved = yield* Machine.waitFor(
+          machine,
+          ({ state }) =>
+            DailyBodyWeightStates.matches(state, "Editing") &&
+            state.value.message !== null
+        );
+
+        expect(unsaved.state.value).toMatchObject({
+          message: offlineMessage,
+          weightInput: "79,4",
+        });
+
+        yield* machine.send(DailyBodyWeightEvents.DeleteWeight());
+        const undeleted = yield* Machine.waitFor(
+          machine,
+          ({ state }) =>
+            DailyBodyWeightStates.matches(state, "Logged") &&
+            state.value.message !== null
+        );
+
+        expect(undeleted.state.value).toMatchObject({
+          message: serverErrorMessage,
+          weightInput: "79,4",
+        });
+        expect(undeleted.state.value.entry?.weightKilograms).toBe(80.5);
       }).pipe(Effect.scoped)
   );
 
