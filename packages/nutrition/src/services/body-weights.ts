@@ -291,3 +291,11 @@ export class BodyWeights extends Context.Service<BodyWeights>()("BodyWeights", {
 }) {
   static readonly layer = Layer.effect(this)(this.make);
 }
+
+export const BodyWeightsInputSchemas = {
+  findByDate: _DateKeyInput,
+  listRange: _BodyWeightRangeInput,
+  save: _SaveBodyWeightInput,
+  importBatch: _ImportBodyWeightsInput,
+  delete: _DateKeyInput,
+};

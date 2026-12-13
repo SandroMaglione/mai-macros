@@ -328,3 +328,7 @@ export class NutritionReports extends Context.Service<NutritionReports>()(
 ) {
   static readonly layer = Layer.effect(this)(this.make);
 }
+
+export const NutritionReportsInputSchemas = {
+  getRange: _GetNutritionReportRangeInput,
+};

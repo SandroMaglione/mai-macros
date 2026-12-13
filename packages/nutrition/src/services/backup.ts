@@ -1517,3 +1517,7 @@ export class Backups extends Context.Service<Backups>()("Backups", {
 }) {
   static readonly layer = Layer.effect(this)(this.make);
 }
+
+export const BackupsInputSchemas = {
+  importFromJson: ImportBackupJsonInputSchema,
+};

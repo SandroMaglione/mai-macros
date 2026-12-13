@@ -657,3 +657,8 @@ function _foodCatalogImportCandidateSelection({
     selectable,
   };
 }
+
+export const FoodCatalogTransfersInputSchemas = {
+  importSelectedFromJson: ImportSelectedFoodCatalogJsonInputSchema,
+  previewImportFromJson: FoodCatalogJsonInputSchema,
+};

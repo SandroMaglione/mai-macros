@@ -482,3 +482,13 @@ export class DailyLogs extends Context.Service<DailyLogs>()("DailyLogs", {
 }) {
   static readonly layer = Layer.effect(this)(this.make);
 }
+
+export const DailyLogsInputSchemas = {
+  open: _OpenDayInput,
+  create: _ChangeDayPlanInput,
+  remove: _RemoveDayInput,
+  openOrCreate: _OpenDayInput,
+  setMode: _SetDayModeInput,
+  setWaterServings: _SetWaterServingsInput,
+  changePlan: _ChangeDayPlanInput,
+};
