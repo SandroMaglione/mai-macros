@@ -9,6 +9,8 @@ import {
   RangeSummaryListMachine,
   RangeSummaryListStates,
 } from "@/machines/range-summary-machine";
+import type * as Domain from "@mai/nutrition/domain";
+import * as PeriodSummary from "@mai/nutrition/period-summary";
 import * as Reporting from "@mai/nutrition/reporting";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
@@ -140,15 +142,20 @@ export function RangeSummary({
   includeEstimates = true,
   rangeDayCount,
   report,
+  todayDateKey,
 }: {
   readonly includeEstimates?: boolean;
   readonly rangeDayCount: number;
   readonly report: NutritionReports.NutritionReportRange;
+  readonly todayDateKey: Domain.DateKey;
 }) {
   const [costCoverageSnapshot, sendCostCoverage] = useMachine(() =>
     AtomMachine.make(CostCoverageDialogMachine)
   );
-  const countedDays = NutritionReports.countedNutritionDays({ report });
+  const countedDays = PeriodSummary.completeNutritionDays({
+    report,
+    todayDateKey,
+  });
   const dayCount = countedDays.length;
   const allEntries = countedDays.flatMap((day) => day.entries);
   const entries = allEntries.filter(NutritionReports.isCatalogReportEntry);
@@ -314,6 +321,7 @@ export function RangeSummary({
   const allInsights = getNutritionReportInsights({
     limit: Number.MAX_SAFE_INTEGER,
     report,
+    todayDateKey,
   });
   const defaultInsights = allInsights.slice(0, summaryInsightLimit);
 

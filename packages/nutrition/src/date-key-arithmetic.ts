@@ -49,3 +49,13 @@ export const dateKeyDayDifference = Effect.fn("dateKeyDayDifference")(
     );
   }
 );
+
+export const dateKeyIsoWeekday = Effect.fn("dateKeyIsoWeekday")(function* ({
+  dateKey,
+}: {
+  readonly dateKey: DateKey;
+}) {
+  const noon = yield* _dateKeyNoon({ dateKey });
+
+  return ((DateTime.getPartUtc(noon, "weekDay") + 6) % 7) + 1;
+});

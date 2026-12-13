@@ -1,6 +1,10 @@
 import { Array, Data, Effect, HashMap, HashSet, Option, Schema } from "effect";
 
-import { dateKeyDayDifference, shiftDateKey } from "./date-key-arithmetic.ts";
+import {
+  dateKeyDayDifference,
+  dateKeyIsoWeekday,
+  shiftDateKey,
+} from "./date-key-arithmetic.ts";
 import { DateKey, NutrientTargetSemantics } from "./domain.ts";
 import {
   evaluateNutrientTarget,
@@ -124,6 +128,10 @@ export const PeriodDayAccounting = Schema.Struct({
   fastingDayCount: Count,
   notRecordedDayCount: Count,
   absentDayCount: Count,
+  loggedDayCount: Count.annotate({
+    description:
+      "Days up to today that the user logged: eating days with at least one entry plus fasting days.",
+  }),
   countedDayCount: Count.annotate({
     description:
       "Past eating days with at least one entry. Every average is over counted days.",
@@ -190,6 +198,13 @@ export const WeightTrendPoint = Schema.Struct({
 export type WeightTrendPoint = typeof WeightTrendPoint.Type;
 
 export const PeriodWeight = Schema.Struct({
+  weighIns: Schema.Array(WeightTrendPoint).annotate({
+    description:
+      "Weigh-ins inside the period, without the outliers left out of the trend.",
+  }),
+  trendPoints: Schema.Array(WeightTrendPoint).annotate({
+    description: "Smoothed trend points inside the period, oldest first.",
+  }),
   start: Schema.NullOr(WeightTrendPoint),
   end: Schema.NullOr(WeightTrendPoint),
   changeKilograms: Schema.NullOr(Schema.Finite),
@@ -345,6 +360,20 @@ export const trailingPeriodRange = Effect.fn("trailingPeriodRange")(function* ({
   });
 
   return { endDateKey, startDateKey };
+});
+
+export const weekPeriodRange = Effect.fn("weekPeriodRange")(function* ({
+  dateKey,
+}: {
+  readonly dateKey: DateKey;
+}) {
+  const weekday = yield* dateKeyIsoWeekday({ dateKey });
+  const startDateKey = yield* shiftDateKey({ dateKey, days: 1 - weekday });
+
+  return {
+    endDateKey: yield* shiftDateKey({ dateKey: startDateKey, days: 6 }),
+    startDateKey,
+  };
 });
 
 export const weightReportRangeForPeriod = Effect.fn(
@@ -510,6 +539,7 @@ export const summarizeNutritionPeriod = Effect.fn("summarizeNutritionPeriod")(
       futureDayCount: days.length - nonFutureDays.length,
       includesToday,
       lastDayInProgress: lastDay.isInProgress,
+      loggedDayCount: countStates("eating") + countStates("fasting"),
       notRecordedDayCount: countStates("not-recorded"),
       pastDayCount,
     };
@@ -646,7 +676,12 @@ export const summarizeNutritionPeriod = Effect.fn("summarizeNutritionPeriod")(
       ).length,
       spanDays,
       start: startPoint,
+      trendPoints: trendPoints.filter(isInPeriod),
       weighInCount: weight.cleanedEntries.filter(isInPeriod).length,
+      weighIns: weight.cleanedEntries.filter(isInPeriod).map((entry) => ({
+        dateKey: entry.dateKey,
+        weightKilograms: entry.weightKilograms,
+      })),
     };
 
     return {

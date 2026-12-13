@@ -1,6 +1,7 @@
 import {
   InsightDateRange,
   InsightRangeDayCount,
+  insightRangeDayCount,
 } from "@mai/machines/insight-range";
 import * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
@@ -43,14 +44,18 @@ export const InsightsViewMachine = Machine.make({
   id: "InsightsView",
   root: InsightsViewStates,
   events: InsightsViewEvents,
-  input: Schema.Struct({ initialTab: InsightTab }),
+  input: Schema.Struct({
+    dateRange: Schema.NullOr(InsightDateRange),
+    initialTab: InsightTab,
+  }),
 }).handle({
   root: ({ input }) => ({
     activeTab: input.initialTab,
     chartKind: "daily",
-    dateRange: null,
+    dateRange: input.dateRange,
     includeEstimates: true,
-    rangeDayCount: 30,
+    rangeDayCount:
+      input.dateRange === null ? 30 : insightRangeDayCount(input.dateRange),
     weightChartKind: "trend",
   }),
   on: {
@@ -196,7 +201,12 @@ export const NutritionInsightsStates = Machine.state({
   fields: NutritionInsightsInput.fields,
   states: {
     Failure: { fields: { message: Schema.String } },
-    Loaded: { fields: { currentReport: NutritionReportRange } },
+    Loaded: {
+      fields: {
+        currentReport: NutritionReportRange,
+        todayDateKey: Domain.DateKey,
+      },
+    },
     Loading: {},
     NoPlans: { fields: { dateKey: Domain.DateKey, message: Schema.String } },
   },
@@ -229,7 +239,11 @@ export const NutritionInsightsMachine = Machine.make({
           },
         });
 
-        return { _tag: "Loaded" as const, currentReport };
+        return {
+          _tag: "Loaded" as const,
+          currentReport,
+          todayDateKey: today,
+        };
       }).pipe(
         Effect.catchTag("NoNutritionReportPlans", () =>
           Effect.map(_todayDateKey, (dateKey) => ({
@@ -279,8 +293,10 @@ export const NutritionInsightsMachine = Machine.make({
               Match.tagsExhaustive({
                 Failure: ({ message }) =>
                   select.target("Failure", { data: { message } }),
-                Loaded: ({ currentReport }) =>
-                  select.target("Loaded", { data: { currentReport } }),
+                Loaded: ({ currentReport, todayDateKey }) =>
+                  select.target("Loaded", {
+                    data: { currentReport, todayDateKey },
+                  }),
                 NoPlans: ({ dateKey }) =>
                   select.target("NoPlans", {
                     data: {

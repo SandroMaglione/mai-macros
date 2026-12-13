@@ -47,7 +47,7 @@ describe("InsightsViewMachine", () => {
     Effect.gen(function* () {
       const dateRange = yield* _dateRange;
       const trace = yield* MachineTest.run(InsightsViewMachine, {
-        input: { initialTab: "weight" },
+        input: { dateRange: null, initialTab: "weight" },
         events: [
           InsightsViewEvents.SelectTab({ tab: "nutrition" }),
           InsightsViewEvents.SelectChartKind({ chartKind: "trend" }),
@@ -81,6 +81,25 @@ describe("InsightsViewMachine", () => {
 
       const coverage = MachineTest.coverage(InsightsViewMachine, trace);
       expect(coverage.transitions.definitions.missing).toBe(0);
+    })
+  );
+});
+
+describe("InsightsViewMachine opened on a period", () => {
+  it.effect("starts on the given range and tab", () =>
+    Effect.gen(function* () {
+      const dateRange = yield* _dateRange;
+      const trace = yield* MachineTest.run(InsightsViewMachine, {
+        input: { dateRange, initialTab: "nutrition" },
+        events: [],
+      });
+
+      yield* MachineTest.verify(InsightsViewMachine, trace);
+      expect(trace.initial.startingState.value).toMatchObject({
+        activeTab: "nutrition",
+        dateRange,
+        rangeDayCount: 7,
+      });
     })
   );
 });

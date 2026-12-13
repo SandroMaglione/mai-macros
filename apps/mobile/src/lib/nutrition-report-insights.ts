@@ -1,4 +1,6 @@
-import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
+import type * as Domain from "@mai/nutrition/domain";
+import * as PeriodSummary from "@mai/nutrition/period-summary";
+import type * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
 
 import { buildInsightContext } from "./nutrition-report-insights/context.ts";
 import { dietConcentrationInsightModule } from "./nutrition-report-insights/rules/diet-concentration.ts";
@@ -33,11 +35,16 @@ const nutritionReportInsightModules = [
 export function getNutritionReportInsights({
   limit,
   report,
+  todayDateKey,
 }: {
   readonly limit: number;
   readonly report: NutritionReports.NutritionReportRange;
+  readonly todayDateKey: Domain.DateKey;
 }): readonly NutritionReportInsight[] {
-  const countedDays = NutritionReports.countedNutritionDays({ report });
+  const countedDays = PeriodSummary.completeNutritionDays({
+    report,
+    todayDateKey,
+  });
   if (
     countedDays.some(
       (day) =>
@@ -48,7 +55,7 @@ export function getNutritionReportInsights({
     )
   )
     return [];
-  const context = buildInsightContext({ report });
+  const context = buildInsightContext({ report, todayDateKey });
   const moduleResults = nutritionReportInsightModules.map((insightModule) => ({
     insights: insightModule.collect(context),
     insightModule,
