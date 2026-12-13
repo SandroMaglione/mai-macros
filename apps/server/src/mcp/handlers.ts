@@ -1228,15 +1228,13 @@ export const WriteToolsLayer = WriteTools.toLayer(
               success: RecordedEvent,
               write: _refusals(
                 Effect.gen(function* () {
-                  if (dateKey === owner.todayDateKey) {
-                    yield* recordedEvents.recordNow({
-                      input: { recordableEventId: event.id },
-                    });
-                    return;
-                  }
-                  yield* recordedEvents.recordOnPastDay({
-                    input: { recordableEventId: event.id, dateKey },
-                  });
+                  return dateKey === owner.todayDateKey
+                    ? yield* recordedEvents.recordNow({
+                        input: { recordableEventId: event.id },
+                      })
+                    : yield* recordedEvents.recordOnPastDay({
+                        input: { recordableEventId: event.id, dateKey },
+                      });
                 })
               ),
               respond: ({ activityId }) =>

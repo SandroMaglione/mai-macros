@@ -635,6 +635,12 @@ describe("mcp endpoint", () => {
             arguments: { event: "walk", idempotencyKey: "event-key-0001" },
           }).pipe(Effect.flatMap(decodeStructured(RecordedEvent)));
           expect(walked.event).toBe("Walk");
+          const walkActivity = yield* callTool({
+            name: "recent_activity",
+            arguments: { limit: 1 },
+          });
+          expect(walkActivity.text).toMatch(/Event recorded by Claude/);
+          expect(walkActivity.text).toMatch(/🚶 Walk/);
           yield* _refusal({
             name: "record_event",
             arguments: { event: "Swim", idempotencyKey: "event-key-0002" },
