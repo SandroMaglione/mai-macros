@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ClipboardList,
   Database,
+  History,
   UserRound,
 } from "lucide-react-native";
 import { StyleSheet, View } from "react-native";
@@ -88,8 +89,17 @@ export default function SettingsScreen() {
           />
 
           <NavigationRow
+            title="Activity"
+            description="What this phone, tokens and apps wrote, with undo"
+            icon={History}
+            onPress={() => {
+              router.push("/settings/activity");
+            }}
+          />
+
+          <NavigationRow
             title="Account"
-            description="Server, sign-in, connection and API tokens"
+            description="Server, sign-in, API tokens and connected apps"
             icon={UserRound}
             onPress={() => {
               router.push("/settings/account");

@@ -3,6 +3,7 @@ import {
   IssuedCredential,
   OwnerProfile,
 } from "@mai/api/http/api";
+import { ConnectionSummary } from "@mai/api/http/oauth";
 import { ApiScope } from "@mai/api/scopes";
 import { Context, Schema } from "effect";
 import type { Effect, Stream } from "effect";
@@ -21,7 +22,13 @@ export class AccountFailure extends Schema.TaggedError<AccountFailure>()(
   { message: Schema.String }
 ) {}
 
-export { ApiScope, CredentialSummary, IssuedCredential, OwnerProfile };
+export {
+  ApiScope,
+  ConnectionSummary,
+  CredentialSummary,
+  IssuedCredential,
+  OwnerProfile,
+};
 
 export class Account extends Context.Service<
   Account,
@@ -38,6 +45,13 @@ export class Account extends Context.Service<
     }) => Effect.Effect<IssuedCredential, AccountFailure>;
     readonly revoke: (
       credentialId: CredentialSummary["id"]
+    ) => Effect.Effect<void, AccountFailure>;
+    readonly connectedApps: Effect.Effect<
+      readonly ConnectionSummary[],
+      AccountFailure
+    >;
+    readonly disconnectApp: (
+      connectionId: ConnectionSummary["id"]
     ) => Effect.Effect<void, AccountFailure>;
     readonly connection: Stream.Stream<ConnectionStatus>;
   }

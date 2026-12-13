@@ -120,6 +120,13 @@ export const authorizationCodeFrom = (url: string) =>
     );
   });
 
+const DevelopmentScreenHref = {
+  activity: "/settings/activity",
+  account: "/settings/account",
+} as const;
+
+const DevelopmentScreen = Schema.Literals(["activity", "account"]);
+
 const _currentTimeZone = Effect.sync(
   () => Intl.DateTimeFormat().resolvedOptions().timeZone
 ).pipe(Effect.flatMap((zone) => Schema.decodeEffect(IanaTimeZone)(zone)));
@@ -135,6 +142,21 @@ export const SessionLayer = Layer.effect(
     const platform = yield* Effect.context<
       HttpClient.HttpClient | SecureRandom.SecureRandom | Digest.Digest
     >();
+
+    const openDevelopmentScreen = Option.match(
+      __DEV__
+        ? Schema.decodeUnknownOption(DevelopmentScreen)(
+            process.env.EXPO_PUBLIC_DEV_OPEN_SCREEN
+          )
+        : Option.none(),
+      {
+        onNone: () => Effect.void,
+        onSome: (screen) =>
+          navigation
+            .push(DevelopmentScreenHref[screen])
+            .pipe(Effect.delay("1500 millis"), Effect.forkDetach),
+      }
+    );
 
     const establish = (credentials: ServerCredentials) =>
       Effect.gen(function* () {
@@ -163,13 +185,12 @@ export const SessionLayer = Layer.effect(
           Option.match(stored, {
             onNone: () => Effect.succeed(null),
             onSome: (credentials) =>
-              connection
-                .set(credentials)
-                .pipe(
-                  Effect.as(
-                    new RestoredSession({ serverUrl: credentials.serverUrl })
-                  )
-                ),
+              connection.set(credentials).pipe(
+                Effect.tap(() => openDevelopmentScreen),
+                Effect.as(
+                  new RestoredSession({ serverUrl: credentials.serverUrl })
+                )
+              ),
           })
         )
       ),
@@ -234,6 +255,7 @@ export const SessionLayer = Layer.effect(
             payload: { deviceName: _deviceName() },
           });
           yield* issued({ serverUrl, token: credential.token });
+          yield* openDevelopmentScreen;
           if (process.env.EXPO_PUBLIC_DEV_UPLOAD_DEVICE_DATA === "1") {
             yield* navigation
               .push({ pathname: "/device-data", params: { confirm: "1" } })
