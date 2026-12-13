@@ -64,6 +64,15 @@ export const SessionMachine = Machine.make({
             message: "Enter the server address, starting with https://.",
           }))
         );
+        if (
+          !session.developmentSignInAvailable &&
+          !serverUrl.startsWith("https://")
+        ) {
+          return yield* Effect.fail({
+            message:
+              "Mai only signs in over https://, so the session cannot be read on the way.",
+          });
+        }
         yield* (
           input.method === "GitHub"
             ? session.signInWithGitHub(serverUrl)

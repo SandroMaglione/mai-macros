@@ -48,11 +48,13 @@ const _sessionLayer = ({
   log,
   restored,
   autoSignIn,
+  development,
   signInFailure,
   expirations,
   deviceCounts,
 }: {
   readonly log: SessionLog;
+  readonly development: boolean;
   readonly restored: RestoredSession | null;
   readonly autoSignIn: boolean;
   readonly signInFailure: SignInFailure | null;
@@ -70,7 +72,7 @@ const _sessionLayer = ({
   return Layer.mergeAll(
     Layer.succeed(Session, {
       defaultServerUrl: "https://mai.example.com",
-      developmentSignInAvailable: true,
+      developmentSignInAvailable: development,
       developmentAutoSignIn: autoSignIn,
       restore: Effect.succeed(restored),
       signInWithGitHub: signIn("GitHub"),
@@ -100,6 +102,7 @@ const _log = (): SessionLog => ({
 const _defaults = {
   restored: null,
   autoSignIn: false,
+  development: true,
   signInFailure: null,
   expirations: Stream.never,
   deviceCounts: Effect.succeed(null),
@@ -274,6 +277,41 @@ describe("SessionMachine", () => {
           ),
         })
       ),
+      Effect.scoped
+    );
+  });
+
+  it.live("refuses a plain http address outside development builds", () => {
+    const log = _log();
+    return Effect.gen(function* () {
+      const session = yield* LocalMachine.start(SessionMachine);
+      yield* Machine.waitFor(session, ({ state }) =>
+        SessionStates.matches(state, "SignedOut.Editing")
+      );
+      yield* session.send(
+        SessionEvents.ChangeServerUrl({ serverUrl: "http://mai.example.com" })
+      );
+      yield* session.send(SessionEvents.SignInWithGitHub());
+      const failed = yield* Machine.waitFor(session, ({ state }) =>
+        Option.exists(
+          SessionStates.get(state, "SignedOut"),
+          (signedOut) => signedOut.message !== null
+        )
+      );
+
+      expect(
+        Option.map(
+          SessionStates.get(failed.state, "SignedOut"),
+          (state) => state.message
+        )
+      ).toEqual(
+        Option.some(
+          "Mai only signs in over https://, so the session cannot be read on the way."
+        )
+      );
+      expect(log.signIns).toEqual([]);
+    }).pipe(
+      Effect.provide(_sessionLayer({ ..._defaults, development: false, log })),
       Effect.scoped
     );
   });
