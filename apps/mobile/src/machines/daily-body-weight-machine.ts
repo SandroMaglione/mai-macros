@@ -111,7 +111,7 @@ export const DailyBodyWeightMachine = Machine.make({
         const saved = yield* bodyWeights.save({
           input: {
             dateKey: input.dateKey,
-            weightKilograms: input.weightInput,
+            weightKilograms: input.weightInput.trim().replace(",", "."),
           },
         });
 
@@ -197,13 +197,29 @@ export const DailyBodyWeightMachine = Machine.make({
         src: "reloadWeight",
         input: ({ root }) => root.dateKey,
         onElement: {
-          update: {
-            root: ({ element, root }) => ({
-              ...root,
-              entry: element.entry,
-              previousEntry: element.previousEntry,
-            }),
-          },
+          branches: [{ target: "Logged", update: "root" }, { update: "root" }],
+          resolve: ({ element, root, select }) =>
+            root.entry === null &&
+            root.weightInput.trim() === "" &&
+            element.entry !== null
+              ? select.target("Logged", {
+                  update: {
+                    root: {
+                      ...root,
+                      entry: element.entry,
+                      message: null,
+                      previousEntry: element.previousEntry,
+                      weightInput: _entryInput({ entry: element.entry }),
+                    },
+                  },
+                })
+              : select.update({
+                  root: {
+                    ...root,
+                    entry: element.entry,
+                    previousEntry: element.previousEntry,
+                  },
+                }),
         },
         onDone: { stay: true },
       },

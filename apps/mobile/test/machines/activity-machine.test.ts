@@ -127,48 +127,31 @@ const _undoInLog = ({
   return Option.some(new UndidActivity({ undone, undoActivityId: undoId }));
 };
 
-const _accountLayer = Layer.mock(Account, {
-  profile: Effect.succeed(
-    new OwnerProfile({
-      caller: new Caller({
-        id: _phoneId,
-        kind: "session",
-        name: "Test Phone",
-        scope: "admin",
-      }),
-      timeZone: null,
-    })
-  ),
-  credentials: Effect.succeed([
-    new CredentialSummary({
-      id: _scriptId,
-      kind: "token",
-      name: "Kitchen script",
-      scope: "log",
-      createdAt: 1_000,
-      lastUsedAt: null,
-      expiresAt: null,
-    }),
-  ]),
-  connectedApps: Effect.succeed([
-    new ConnectionSummary({
-      id: ConnectionId.make(_assistantId),
-      clientId: "client-assistant",
-      clientName: "Pocket Assistant",
-      redirectHost: "assistant.example.com",
-      scope: "agent",
-      createdAt: 1_000,
-      lastUsedAt: null,
-    }),
-  ]),
-});
+const _connection = ({
+  id,
+  name,
+}: {
+  readonly id: CredentialId;
+  readonly name: string;
+}) =>
+  new ConnectionSummary({
+    id: ConnectionId.make(id),
+    clientId: `client-${id}`,
+    clientName: name,
+    redirectHost: "assistant.example.com",
+    scope: "agent",
+    createdAt: 1_000,
+    lastUsedAt: null,
+  });
 
 const _layer = ({
   log,
   changes,
+  connections = [_connection({ id: _assistantId, name: "Pocket Assistant" })],
 }: {
   readonly log: FakeLog;
   readonly changes: Stream.Stream<void>;
+  readonly connections?: ConnectionSummary[];
 }) =>
   Layer.mergeAll(
     Layer.mock(ActivityLog, {
@@ -230,7 +213,31 @@ const _layer = ({
           }
         ),
     }),
-    _accountLayer,
+    Layer.mock(Account, {
+      profile: Effect.succeed(
+        new OwnerProfile({
+          caller: new Caller({
+            id: _phoneId,
+            kind: "session",
+            name: "Test Phone",
+            scope: "admin",
+          }),
+          timeZone: null,
+        })
+      ),
+      credentials: Effect.succeed([
+        new CredentialSummary({
+          id: _scriptId,
+          kind: "token",
+          name: "Kitchen script",
+          scope: "log",
+          createdAt: 1_000,
+          lastUsedAt: null,
+          expiresAt: null,
+        }),
+      ]),
+      connectedApps: Effect.sync(() => [...connections]),
+    }),
     Layer.succeed(DataChanges, { changes })
   );
 
@@ -388,6 +395,57 @@ describe("ActivityMachine", () => {
         expect(_ids(remoteUndo.state)).toHaveLength(47);
       }).pipe(
         Effect.provide(_layer({ log, changes: Stream.fromQueue(changes) }))
+      );
+    }).pipe(Effect.scoped);
+  });
+
+  it.live("names an app connected after the screen opened", () => {
+    const log = _fakeLog(3);
+    const connections = [
+      _connection({ id: _assistantId, name: "Pocket Assistant" }),
+    ];
+    const deskId = CredentialId.make("f0e1d2c3b4a5f6e7d8c9");
+    return Effect.gen(function* () {
+      const changes = yield* Queue.unbounded<void>();
+      yield* Effect.gen(function* () {
+        const activity = yield* LocalMachine.start(ActivityMachine);
+        yield* Machine.waitFor(activity, ({ state }) =>
+          ActivityStates.matches(state, "Ready.Idle")
+        );
+
+        connections.push(_connection({ id: deskId, name: "Desk Assistant" }));
+        log.entries = [
+          new ActivityEntry({
+            ..._entry(4),
+            actor: {
+              _tag: "Token",
+              credentialId: deskId,
+              name: "Desk Assistant",
+              scope: "agent",
+            },
+          }),
+          ...log.entries,
+        ];
+        yield* Queue.offer(changes, undefined);
+        const reloaded = yield* Machine.waitFor(
+          activity,
+          ({ state }) =>
+            ActivityStates.matches(state, "Ready") &&
+            _ids(state)[0] === 4 &&
+            _ready(state).identity.connectionIds.includes(deskId)
+        );
+        const value = _ready(reloaded.state);
+        const newest = value.entries[0];
+
+        expect(
+          newest === undefined
+            ? null
+            : actorLabel({ actor: newest.actor, identity: value.identity })
+        ).toEqual({ name: "Desk Assistant", kind: "connected app" });
+      }).pipe(
+        Effect.provide(
+          _layer({ log, changes: Stream.fromQueue(changes), connections })
+        )
       );
     }).pipe(Effect.scoped);
   });

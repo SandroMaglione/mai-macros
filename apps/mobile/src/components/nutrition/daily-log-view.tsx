@@ -16,6 +16,7 @@ import { dayTitleLabel } from "@/lib/date-labels";
 import { formatNumber } from "@/lib/format";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
 import { mealEntriesEnergyAmount } from "@/lib/meal-labels";
+import { TodayMachine } from "@/machines/today-machine";
 import {
   formatNutrientAmount,
   nutrientTotalDisplay,
@@ -115,9 +116,22 @@ export function DailyLogTodayRoute() {
           />
         </View>
       ),
-      onSome: (dateKey) => <DailyLogRoute dateKey={dateKey} />,
+      onSome: (dateKey) => <DailyLogTrackedTodayRoute dateKey={dateKey} />,
     })
   );
+}
+
+function DailyLogTrackedTodayRoute({
+  dateKey,
+}: {
+  readonly dateKey: Domain.DateKey;
+}) {
+  const [today] = useMachine(() =>
+    InsightsMachineAtoms.make(TodayMachine, { dateKey })
+  );
+  const currentDateKey = today.value.dateKey;
+
+  return <DailyLogRoute dateKey={currentDateKey} key={currentDateKey} />;
 }
 
 function DailyLogView({

@@ -9,7 +9,7 @@ import { remoteFailureMessage } from "@mai/api/client/failure";
 import { ServerFailure } from "@mai/api/errors";
 import { ActivityLog } from "@mai/api/services/activity-log";
 import { Machine } from "@typeonce/effect-machine";
-import { Array, Effect, Schema } from "effect";
+import { Array, Effect, Option, Schema } from "effect";
 
 import { UndoRefusalMessage } from "../lib/activity-labels.ts";
 import { Account } from "./services/account.ts";
@@ -74,6 +74,38 @@ const _newestPage = Effect.gen(function* () {
   return yield* log.list({ input: { limit: ActivityPageSize } });
 });
 
+const _identity = Effect.gen(function* () {
+  const account = yield* Account;
+  return yield* Effect.all(
+    {
+      ownCredentialId: account.profile.pipe(
+        Effect.map((profile): string | null => profile.caller.id)
+      ),
+      tokenIds: account.credentials.pipe(
+        Effect.map((credentials) =>
+          credentials
+            .filter((credential) => credential.kind === "token")
+            .map((credential): string => credential.id)
+        )
+      ),
+      connectionIds: account.connectedApps.pipe(
+        Effect.map((apps) => apps.map((app): string => app.id))
+      ),
+    },
+    { concurrency: "unbounded" }
+  );
+}).pipe(
+  Effect.map((identity): Option.Option<ActivityIdentity> =>
+    Option.some(identity)
+  ),
+  Effect.catch((error) =>
+    Effect.logWarning(
+      "Who wrote each change could not be read; activity names stay generic",
+      error
+    ).pipe(Effect.as(Option.none<ActivityIdentity>()))
+  )
+);
+
 export const mergeNewest = (input: {
   readonly entries: readonly ActivityEntry[];
   readonly nextBefore: ActivityId | null;
@@ -121,44 +153,21 @@ export const ActivityMachine = Machine.make({
   root: ActivityStates,
   events: ActivityEvents,
   effects: {
-    load: Effect.gen(function* () {
-      const account = yield* Account;
-      const identity = Effect.all(
-        {
-          ownCredentialId: account.profile.pipe(
-            Effect.map((profile): string | null => profile.caller.id)
-          ),
-          tokenIds: account.credentials.pipe(
-            Effect.map((credentials) =>
-              credentials
-                .filter((credential) => credential.kind === "token")
-                .map((credential): string => credential.id)
-            )
-          ),
-          connectionIds: account.connectedApps.pipe(
-            Effect.map((apps) => apps.map((app): string => app.id))
-          ),
-        },
-        { concurrency: "unbounded" }
-      ).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning(
-            "Who wrote each change could not be read; activity names stay generic",
-            error
-          ).pipe(
-            Effect.as<ActivityIdentity>({
+    load: Effect.all(
+      {
+        page: _newestPage,
+        identity: _identity.pipe(
+          Effect.map(
+            Option.getOrElse((): ActivityIdentity => ({
               ownCredentialId: null,
               tokenIds: [],
               connectionIds: [],
-            })
+            }))
           )
-        )
-      );
-      return yield* Effect.all(
-        { page: _newestPage, identity },
-        { concurrency: "unbounded" }
-      );
-    }).pipe(
+        ),
+      },
+      { concurrency: "unbounded" }
+    ).pipe(
       Effect.mapError((error) =>
         _failureMessage({
           error,
@@ -205,7 +214,12 @@ export const ActivityMachine = Machine.make({
       ),
   },
   streams: {
-    live: reloadOnDataChange(_newestPage),
+    live: reloadOnDataChange(
+      Effect.all(
+        { page: _newestPage, identity: _identity },
+        { concurrency: "unbounded" }
+      )
+    ),
   },
 }).handle({
   initial: { target: "Loading" },
@@ -243,8 +257,12 @@ export const ActivityMachine = Machine.make({
               ...mergeNewest({
                 entries: state.entries,
                 nextBefore: state.nextBefore,
-                page: element,
+                page: element.page,
               }),
+              identity: Option.getOrElse(
+                element.identity,
+                () => state.identity
+              ),
             }),
           },
         },

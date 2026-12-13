@@ -4,7 +4,7 @@ import * as BodyWeights from "@mai/nutrition/services/body-weights";
 import * as Store from "@mai/nutrition/services/store";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Queue, Schema, Stream } from "effect";
 
 import {
   DailyBodyWeightEvents,
@@ -176,6 +176,49 @@ describe("DailyBodyWeightMachine", () => {
       }).pipe(Effect.scoped)
   );
 
+  it.live("saves a weight typed with a decimal comma", () =>
+    Effect.gen(function* () {
+      const saved: string[] = [];
+      const machine = yield* LocalMachine.start(DailyBodyWeightMachine, {
+        dateKey: _dateKey,
+      }).pipe(
+        Effect.provide(_quietChanges),
+        Effect.provide(
+          Layer.mock(BodyWeights.BodyWeights, {
+            findByDate: () => Effect.succeed(null),
+            listRange: () => Effect.succeed([]),
+            save: ({ input }) =>
+              Effect.gen(function* () {
+                saved.push(input.weightKilograms);
+                const weight = Number(input.weightKilograms);
+                if (Number.isNaN(weight)) {
+                  return yield* _schemaError;
+                }
+                return new BodyWeights.SavedBodyWeightEntry({
+                  bodyWeightEntry: yield* _entry({ weightKilograms: weight }),
+                  previousBodyWeightEntry: null,
+                });
+              }).pipe(Effect.orDie),
+          })
+        )
+      );
+      yield* Machine.waitFor(machine, ({ state }) =>
+        DailyBodyWeightStates.matches(state, "Editing")
+      );
+
+      yield* machine.send(
+        DailyBodyWeightEvents.ChangeWeight({ value: " 71,5 " })
+      );
+      yield* machine.send(DailyBodyWeightEvents.Save());
+      const logged = yield* Machine.waitFor(machine, ({ state }) =>
+        DailyBodyWeightStates.matches(state, "Logged")
+      );
+
+      expect(saved).toEqual(["71.5"]);
+      expect(logged.state.value.entry?.weightKilograms).toBe(71.5);
+    }).pipe(Effect.scoped)
+  );
+
   it.live("reports validation and storage failures inline", () =>
     Effect.gen(function* () {
       const machine = yield* LocalMachine.start(DailyBodyWeightMachine, {
@@ -248,6 +291,64 @@ describe("DailyBodyWeightMachine", () => {
         weightInput: "80",
       });
     }).pipe(Effect.scoped)
+  );
+
+  it.live(
+    "shows a weight logged elsewhere, but keeps a weight being typed",
+    () =>
+      Effect.gen(function* () {
+        const logged = yield* _entry({ weightKilograms: 72.4 });
+        const stored: { entry: Domain.BodyWeightEntry | null } = {
+          entry: null,
+        };
+        const start = (changes: Queue.Queue<void>) =>
+          LocalMachine.start(DailyBodyWeightMachine, {
+            dateKey: _dateKey,
+          }).pipe(
+            Effect.provide(
+              Layer.succeed(DataChanges, { changes: Stream.fromQueue(changes) })
+            ),
+            Effect.provide(
+              Layer.mock(BodyWeights.BodyWeights, {
+                findByDate: () => Effect.sync(() => stored.entry),
+                listRange: () => Effect.succeed([]),
+              })
+            )
+          );
+
+        const untouchedChanges = yield* Queue.unbounded<void>();
+        const untouched = yield* start(untouchedChanges);
+        yield* Machine.waitFor(untouched, ({ state }) =>
+          DailyBodyWeightStates.matches(state, "Editing")
+        );
+        stored.entry = logged;
+        yield* Queue.offer(untouchedChanges, undefined);
+        const shown = yield* Machine.waitFor(untouched, ({ state }) =>
+          DailyBodyWeightStates.matches(state, "Logged")
+        );
+
+        expect(shown.state.value).toMatchObject({
+          entry: logged,
+          weightInput: "72.40",
+        });
+
+        stored.entry = null;
+        const typingChanges = yield* Queue.unbounded<void>();
+        const typing = yield* start(typingChanges);
+        yield* Machine.waitFor(typing, ({ state }) =>
+          DailyBodyWeightStates.matches(state, "Editing")
+        );
+        yield* typing.send(DailyBodyWeightEvents.ChangeWeight({ value: "71" }));
+        stored.entry = logged;
+        yield* Queue.offer(typingChanges, undefined);
+        const kept = yield* Machine.waitFor(
+          typing,
+          ({ state }) => state.value.entry !== null
+        );
+
+        expect(DailyBodyWeightStates.matches(kept.state, "Editing")).toBe(true);
+        expect(kept.state.value.weightInput).toBe("71");
+      }).pipe(Effect.scoped)
   );
 
   it.live("shows a retryable load failure", () =>
