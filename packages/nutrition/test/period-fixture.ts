@@ -263,6 +263,7 @@ export const memoryStore = (
   deleteBodyWeightEntry: () => Effect.void,
   deleteDailyLog: () => Effect.void,
   deleteMealEntry: () => Effect.void,
+  findMealEntriesForRecentDays: () => Effect.succeed([]),
   deleteUnusedUserFood: () => Effect.succeed(false),
   findActiveMealPlanSelectionById: (activeMealPlanSelectionId) =>
     Effect.succeed(
@@ -351,6 +352,7 @@ export const memoryStore = (
   upsertFood: () => Effect.void,
   upsertFoods: () => Effect.void,
   upsertMealEntries: () => Effect.void,
+  insertMealEntries: () => Effect.void,
   upsertMealEntry: () => Effect.void,
   upsertPlans: () => Effect.void,
 });
