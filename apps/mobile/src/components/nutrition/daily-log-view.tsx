@@ -16,6 +16,7 @@ import {
   DisclosureCardMachine,
   DisclosureCardStates,
 } from "@/machines/disclosure-card-machine";
+import { TodayMachine } from "@/machines/today-machine";
 import { MealSectionBody } from "./meal-section";
 import { NutrientProgressFill } from "./nutrient-progress-fill";
 import { AppScreen } from "@/components/ui/app-screen";
@@ -185,9 +186,22 @@ export function DailyLogTodayRoute() {
           />
         </AppScreen>
       ),
-      onSome: (dateKey) => <DailyLogRoute dateKey={dateKey} />,
+      onSome: (dateKey) => <DailyLogTrackedTodayRoute dateKey={dateKey} />,
     })
   );
+}
+
+function DailyLogTrackedTodayRoute({
+  dateKey,
+}: {
+  readonly dateKey: Domain.DateKey;
+}) {
+  const [today] = useMachine(() =>
+    InsightsMachineAtoms.make(TodayMachine, { dateKey })
+  );
+  const currentDateKey = today.value.dateKey;
+
+  return <DailyLogRoute dateKey={currentDateKey} key={currentDateKey} />;
 }
 
 export function DailyLogView({
