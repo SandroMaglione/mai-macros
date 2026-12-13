@@ -17,6 +17,7 @@ const arcStroke = 17;
 const arcStartAngle = 150;
 const arcSweep = 240;
 const tickCount = 40;
+const valueWidth = 124;
 
 const arcOval = Skia.XYWHRect(
   arcCenter.x - arcRadius,
@@ -33,8 +34,8 @@ const ticks = Array.from({ length: tickCount + 1 }, (_, index) => {
   const major = index % 5 === 0;
   const angle =
     ((arcStartAngle + (arcSweep / tickCount) * index) * Math.PI) / 180;
-  const outer = 92;
-  const inner = major ? 85 : 89;
+  const outer = 96;
+  const inner = major ? 90 : 93;
 
   return {
     major,
@@ -181,6 +182,7 @@ const styles = StyleSheet.create({
   },
   value: {
     ...textStyle.display,
+    width: valueWidth,
     textAlign: "center",
   },
   valueOver: {
