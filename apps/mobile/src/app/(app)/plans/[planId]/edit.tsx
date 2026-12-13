@@ -1,20 +1,19 @@
 import { MealPlanForm } from "@/components/nutrition/meal-plan-form";
-import { AppScreen } from "@/components/ui/app-screen";
 import { LoadingView } from "@/components/ui/loading-view";
-import { MaiHeader } from "@/components/ui/mai-header";
 import { Notice } from "@/components/ui/notice";
+import { Page } from "@/components/ui/page";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
+import { dayBackLabel } from "@/lib/date-labels";
 import { MachineAtoms } from "@/lib/machine-runtime";
 import {
   EditPlanEvents,
   EditPlanMachine,
   EditPlanStates,
 } from "@/machines/edit-plan-machine";
-import { spacing } from "@/theme/tokens";
 import { Domain } from "@mai/nutrition";
 import { Option, Schema } from "effect";
-import { StyleSheet } from "react-native";
+import { router } from "expo-router";
 
 const EditRouteParams = Schema.Struct({
   dateKey: Schema.optionalKey(Domain.DateKey),
@@ -38,29 +37,41 @@ export default function EditPlanScreen() {
     MachineAtoms.make(EditPlanMachine, { routeParams })
   );
   const failed = EditPlanStates.get(snapshot, "Screen.Failed");
+  const backLabel =
+    routeParams._tag === "Valid" && routeParams.dateKey !== undefined
+      ? dayBackLabel({ dateKey: routeParams.dateKey })
+      : "Today";
 
   if (Option.isSome(failed)) {
     return (
-      <AppScreen contentStyle={styles.stateScreen}>
-        <MaiHeader title="Edit plan" />
+      <Page
+        back={{
+          label: "Today",
+          onPress: () => {
+            router.replace("/");
+          },
+        }}
+        title="Edit plan"
+      >
         <Notice
           message={failed.value.message}
           title="Plan unavailable"
           tone="danger"
         />
-      </AppScreen>
+      </Page>
     );
   }
 
   return Option.match(EditPlanStates.get(snapshot, "Screen.Form"), {
     onNone: () => (
-      <AppScreen contentStyle={styles.loadingScreen}>
+      <Page title="Edit plan">
         <LoadingView message="Loading plan" />
-      </AppScreen>
+      </Page>
     ),
     onSome: ({ plan }) => (
       <MealPlanForm
         action="edit"
+        backLabel={backLabel}
         errorMessage={Option.match(
           EditPlanStates.get(snapshot, "Screen.Form.Ready"),
           {
@@ -83,12 +94,3 @@ export default function EditPlanScreen() {
     ),
   });
 }
-
-const styles = StyleSheet.create({
-  loadingScreen: {
-    justifyContent: "center",
-  },
-  stateScreen: {
-    gap: spacing.lg,
-  },
-});

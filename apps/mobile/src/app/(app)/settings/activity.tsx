@@ -1,17 +1,15 @@
-import { Card, periodStyles } from "@/components/home/period-ui";
-import { AppScreen } from "@/components/ui/app-screen";
-import { Button } from "@/components/ui/button";
-import { IconButton } from "@/components/ui/icon-button";
+import { Group } from "@/components/ui/group";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
+import { ListRow } from "@/components/ui/list-row";
 import { LoadingView } from "@/components/ui/loading-view";
-import { AppHeader } from "@/components/ui/mai-header";
-import { Notice } from "@/components/ui/notice";
-import { PillButton } from "@/components/ui/pill-button";
+import { Notice, RetryNotice } from "@/components/ui/notice";
+import { Page } from "@/components/ui/page";
+import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
 import {
+  activityHeadline,
   actorLabel,
   groupByDay,
-  summaryDetail,
-  summaryLine,
   timeOfDay,
   undoButtonLabel,
   undoStateLabel,
@@ -24,41 +22,38 @@ import {
   ActivityStates,
 } from "@/machines/activity-machine";
 import type { ActivityIdentity } from "@/machines/activity-machine";
-import { color, spacing, tokens } from "@/theme/tokens";
-import type { ActivityEntry, ActivityId } from "@mai/api/activity";
-import { Array, Option } from "effect";
+import { color, layout, spacing, textStyle } from "@/theme/tokens";
+import type { ActivityEntry } from "@mai/api/activity";
+import { Array, Match, Option } from "effect";
 import { router } from "expo-router";
-import { ChevronLeft, History, RefreshCw } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
+import {
+  BellRing,
+  ChevronDown,
+  History,
+  KeyRound,
+  Smartphone,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
 export default function ActivityScreen() {
   return (
-    <View style={styles.screen}>
-      <AppScreen
-        contentStyle={styles.content}
-        safeAreaEdges={["top", "bottom"]}
-        scroll
-        topSafeAreaColor={color.header}
-      >
-        <AppHeader
-          embedded
-          eyebrow="Settings"
-          leading={
-            <IconButton
-              accessibilityLabel="Back"
-              icon={ChevronLeft}
-              onPress={() => {
-                router.back();
-              }}
-              variant="ghost"
-            />
+    <Page
+      back={{
+        label: "Settings",
+        onPress: () => {
+          if (router.canGoBack()) {
+            router.back();
+            return;
           }
-          shadow
-          title="Activity"
-        />
-        <ActivityContent />
-      </AppScreen>
-    </View>
+          router.replace("/settings");
+        },
+      }}
+      title="Activity"
+    >
+      <ActivityContent />
+    </Page>
   );
 }
 
@@ -72,20 +67,11 @@ function ActivityContent() {
 
   if (Option.isSome(failed)) {
     return (
-      <View style={styles.body}>
-        <Notice
-          message={failed.value.message}
-          title="Activity unavailable"
-          tone="danger"
-        />
-        <Button
-          icon={RefreshCw}
-          onPress={() => send(ActivityEvents.Retry())}
-          variant="secondary"
-        >
-          Try again
-        </Button>
-      </View>
+      <RetryNotice
+        message={failed.value.message}
+        onRetry={() => send(ActivityEvents.Retry())}
+        title="Activity unavailable"
+      />
     );
   }
 
@@ -99,69 +85,74 @@ function ActivityContent() {
     onSome: (state) => state.activityId,
   });
 
+  if (!Array.isReadonlyArrayNonEmpty(activity.entries)) {
+    return (
+      <View style={styles.empty}>
+        <IconTile icon={History} tone="violet" />
+        <Text style={styles.emptyTitle}>Nothing changed yet</Text>
+        <Text style={styles.emptyText}>
+          What this phone, your tokens and connected apps write shows up here,
+          with undo.
+        </Text>
+      </View>
+    );
+  }
+
   return (
-    <View style={styles.body}>
-      <Text style={styles.intro}>
-        Every change to your data, newest first: what this phone, your API
-        tokens and connected apps wrote.
-      </Text>
-      {Array.isReadonlyArrayNonEmpty(activity.entries) ? null : (
-        <Notice
-          message="Nothing has been written to the server yet."
-          title="No activity"
-          tone="neutral"
-        />
-      )}
+    <>
       {groupByDay({ entries: activity.entries, today: todayDateKey() }).map(
         (group) => (
-          <View key={`${group.heading}-${group.entries[0]?.id ?? 0}`}>
-            <Text style={styles.dayHeading}>{group.heading}</Text>
-            <Card>
+          <Group
+            key={`${group.heading}-${group.entries[0]?.id ?? 0}`}
+            title={group.heading}
+          >
+            <View>
               {group.entries.map((entry, index) => (
-                <View
+                <ActivityRow
+                  canUndo={idle}
+                  divider={index > 0}
+                  entry={entry}
+                  identity={activity.identity}
                   key={entry.id}
-                  style={index === 0 ? null : periodStyles.divider}
-                >
-                  <ActivityRow
-                    canUndo={idle}
-                    entry={entry}
-                    identity={activity.identity}
-                    notice={
-                      activity.undoNotice?.activityId === entry.id
-                        ? activity.undoNotice.message
-                        : null
-                    }
-                    undoing={undoingId === entry.id}
-                    onUndo={(activityId) =>
-                      send(ActivityEvents.Undo({ activityId }))
-                    }
-                  />
-                </View>
+                  notice={
+                    activity.undoNotice?.activityId === entry.id
+                      ? activity.undoNotice.message
+                      : null
+                  }
+                  onUndo={() =>
+                    send(ActivityEvents.Undo({ activityId: entry.id }))
+                  }
+                  undoing={undoingId === entry.id}
+                />
               ))}
-            </Card>
-          </View>
+            </View>
+          </Group>
         )
       )}
       {activity.moreFailed === null ? null : (
         <Notice message={activity.moreFailed} tone="danger" />
       )}
       {activity.nextBefore === null ? null : (
-        <Button
-          disabled={!idle && !loadingMore}
-          icon={History}
-          loading={loadingMore}
-          onPress={() => send(ActivityEvents.LoadMore())}
-          variant="secondary"
-        >
-          Show older
-        </Button>
+        <View style={styles.more}>
+          {loadingMore ? (
+            <ActivityIndicator color={color.accent} size="small" />
+          ) : (
+            <TextAction
+              disabled={!idle}
+              label="Earlier activity"
+              onPress={() => send(ActivityEvents.LoadMore())}
+              trailingIcon={ChevronDown}
+            />
+          )}
+        </View>
       )}
-    </View>
+    </>
   );
 }
 
 function ActivityRow({
   canUndo,
+  divider,
   entry,
   identity,
   notice,
@@ -169,123 +160,86 @@ function ActivityRow({
   undoing,
 }: {
   readonly canUndo: boolean;
+  readonly divider: boolean;
   readonly entry: ActivityEntry;
   readonly identity: ActivityIdentity;
   readonly notice: string | null;
-  readonly onUndo: (activityId: ActivityId) => void;
+  readonly onUndo: () => void;
   readonly undoing: boolean;
 }) {
   const actor = actorLabel({ actor: entry.actor, identity });
-  const detail = summaryDetail(entry.summary);
+  const headline = activityHeadline(entry.summary);
+  const source: { readonly icon: LucideIcon; readonly tone: IconTileTone } =
+    Match.valueTags(entry.actor, {
+      Session: () => ({ icon: Smartphone, tone: "cool" as const }),
+      Token: (token) =>
+        identity.connectionIds.includes(token.credentialId)
+          ? { icon: Sparkles, tone: "violet" as const }
+          : identity.tokenIds.includes(token.credentialId)
+            ? { icon: KeyRound, tone: "warm" as const }
+            : { icon: KeyRound, tone: "neutral" as const },
+      ReminderAction: () => ({ icon: BellRing, tone: "neutral" as const }),
+    });
   const state = undoStateLabel(entry.undo);
-  const undone = entry.undo._tag === "Undone";
+  const who = [actor.name, actor.kind, timeOfDay(entry.at)]
+    .filter((part): part is string => part !== null)
+    .join(" · ");
+
   return (
-    <View style={styles.row}>
-      <View style={styles.rowMain}>
-        <View style={[styles.rowText, undone ? styles.undone : null]}>
-          <Text numberOfLines={1} style={styles.meta}>
-            {timeOfDay(entry.at)}
-            {" · "}
-            <Text style={styles.actor}>{actor.name}</Text>
-            {actor.kind === null ? null : ` · ${actor.kind}`}
-          </Text>
-          <Text style={[styles.summary, undone ? styles.struck : null]}>
-            {summaryLine(entry.summary)}
-          </Text>
-          {detail === null ? null : (
-            <Text style={periodStyles.mutedSmall}>{detail}</Text>
-          )}
-        </View>
-        {entry.undo._tag === "UndoAvailable" ? (
-          <PillButton
-            accessibilityLabel={`${undoButtonLabel(entry.summary)}: ${summaryLine(entry.summary)}`}
-            disabled={!canUndo}
+    <ListRow
+      accessibilityLabel={`${headline.title}. ${headline.detail ?? ""}. ${who}.${state === null ? "" : ` ${state}.`}`}
+      below={
+        notice === null ? null : (
+          <Notice message={notice} title="Not undone" tone="danger" />
+        )
+      }
+      detail={headline.detail}
+      dimmed={entry.undo._tag === "Undone"}
+      divider={divider}
+      leading={<IconTile icon={source.icon} tone={source.tone} />}
+      meta={who}
+      title={headline.title}
+      topAligned
+      trailing={
+        entry.undo._tag === "UndoAvailable" ? (
+          <TextAction
+            accessibilityLabel={`${undoButtonLabel(entry.summary)}: ${headline.title}`}
+            disabled={!canUndo && !undoing}
             label={undoButtonLabel(entry.summary)}
             loading={undoing}
-            onPress={() => onUndo(entry.id)}
+            onPress={onUndo}
           />
         ) : (
-          <Text style={undone ? styles.undoneTag : styles.stateTag}>
-            {state}
-          </Text>
-        )}
-      </View>
-      {notice === null ? null : (
-        <Notice message={notice} title="Not undone" tone="danger" />
-      )}
-    </View>
+          <Text style={styles.state}>{state}</Text>
+        )
+      }
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: color.bg,
-  },
-  content: {
-    gap: spacing.md,
-    paddingBottom: spacing.xxl,
-  },
-  body: {
-    gap: spacing.md,
-    paddingTop: spacing.sm,
-  },
-  intro: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    lineHeight: tokens.type.lineHeight.md,
-  },
-  dayHeading: {
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    marginBottom: spacing.sm,
-  },
-  row: {
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-  },
-  rowMain: {
-    flexDirection: "row",
+  empty: {
     alignItems: "flex-start",
     gap: spacing.md,
+    paddingTop: spacing.xl,
   },
-  rowText: {
-    flex: 1,
-    gap: 2,
+  emptyTitle: {
+    ...textStyle.heading,
   },
-  undone: {
-    opacity: 0.55,
+  emptyText: {
+    ...textStyle.small,
   },
-  meta: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    lineHeight: tokens.type.lineHeight.xs,
-    fontVariant: ["tabular-nums"],
+  more: {
+    minHeight: layout.rowHeight,
+    alignItems: "flex-start",
+    justifyContent: "center",
+    borderTopWidth: StyleSheet.hairlineWidth * 2,
+    borderTopColor: color.rule,
   },
-  actor: {
-    color: color.text,
-    fontWeight: tokens.type.weight.semibold,
-  },
-  summary: {
-    color: color.text,
-    fontSize: tokens.type.size.sm,
-    lineHeight: tokens.type.lineHeight.sm,
-  },
-  struck: {
-    textDecorationLine: "line-through",
-  },
-  undoneTag: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    paddingTop: spacing.xs,
-  },
-  stateTag: {
-    maxWidth: 110,
-    color: color.textSubtle,
-    fontSize: tokens.type.size.xs,
+  state: {
+    ...textStyle.caption,
+    maxWidth: layout.minTapTarget * 2,
+    paddingTop: spacing.md,
     textAlign: "right",
-    paddingTop: spacing.xs,
   },
 });

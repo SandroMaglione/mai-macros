@@ -327,6 +327,7 @@ describe("PlansMachine", () => {
         const machine = yield* _start({ source: undefined });
 
         yield* _loadedValue({ machine });
+        yield* machine.send(PlansEvents.SelectTab({ index: 1 }));
         yield* machine.send(PlansEvents.CreatePlan({ input: _submission }));
 
         const saved = yield* Machine.waitFor(machine, ({ state }) =>
@@ -339,8 +340,11 @@ describe("PlansMachine", () => {
 
         expect(created).toEqual([_submission]);
         expect(
-          Option.map(loaded, ({ editingPlan }) => editingPlan?.id)
-        ).toEqual(Option.some(rest.id));
+          Option.map(loaded, ({ activeTab, editingPlan }) => ({
+            activeTab,
+            editingPlan,
+          }))
+        ).toEqual(Option.some({ activeTab: 0, editingPlan: null }));
         expect(
           Option.map(loaded, ({ data }) => data.day.plans.map(({ id }) => id))
         ).toEqual(Option.some([training.id, rest.id]));

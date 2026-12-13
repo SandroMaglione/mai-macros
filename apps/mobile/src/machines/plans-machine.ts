@@ -159,7 +159,6 @@ export const PlansMachine = Machine.make({
                 plans,
                 selectedPlan: created.plan,
               }),
-              editingPlan: created.plan,
               notice: "Plan created.",
             };
           }
@@ -169,7 +168,6 @@ export const PlansMachine = Machine.make({
             day: yield* dailyLogs.changePlan({
               input: { dateKey, planId: created.plan.id },
             }),
-            editingPlan: created.plan,
             notice: "Plan created.",
           };
         }
@@ -188,20 +186,13 @@ export const PlansMachine = Machine.make({
               plans,
               selectedPlan: revised.plan,
             }),
-            editingPlan: revised.plan,
             notice: "Plan saved.",
           };
         }
 
-        const openedDay = yield* dailyLogs.open({ input: { dateKey } });
-
         return {
           _tag: "Saved" as const,
-          day: openedDay,
-          editingPlan:
-            openedDay._tag === "UnrecordedDay"
-              ? revised.plan
-              : openedDay.selectedPlan,
+          day: yield* dailyLogs.open({ input: { dateKey } }),
           notice: "Plan saved.",
         };
       }).pipe(
@@ -429,8 +420,9 @@ export const PlansMachine = Machine.make({
                     ? { ...containingState, notice: output.notice }
                     : {
                         ...containingState,
+                        activeTab: 0,
                         data: { ...containingState.data, day: output.day },
-                        editingPlan: output.editingPlan,
+                        editingPlan: null,
                         notice: output.notice,
                       },
               },

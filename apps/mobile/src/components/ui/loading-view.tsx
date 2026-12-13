@@ -1,4 +1,4 @@
-import { color, spacing, tokens } from "@/theme/tokens";
+import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import { ActivityIndicator, Modal, StyleSheet, Text, View } from "react-native";
 
 type LoadingViewProps = {
@@ -33,16 +33,14 @@ export function LoadingOverlay({
 
 const styles = StyleSheet.create({
   view: {
-    minHeight: 160,
+    minHeight: layout.rowHeight * 2.5,
     alignItems: "center",
     justifyContent: "center",
     gap: spacing.lg,
   },
   message: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.bold,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.small,
+    fontWeight: textStyle.bodyStrong.fontWeight,
   },
   overlay: {
     flex: 1,
@@ -52,9 +50,9 @@ const styles = StyleSheet.create({
     backgroundColor: color.overlay,
   },
   overlayPanel: {
-    minWidth: 180,
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
+    minWidth: spacing.huge * 4.5,
+    borderRadius: radius.card,
+    paddingHorizontal: spacing.xl,
     backgroundColor: color.sheet,
   },
 });

@@ -1,11 +1,12 @@
 import { FoodPriceFields } from "@/components/nutrition/food-price-fields";
-import { AppScreen } from "@/components/ui/app-screen";
 import { Button } from "@/components/ui/button";
-import { IconButton } from "@/components/ui/icon-button";
+import { Group } from "@/components/ui/group";
+import { IconTile } from "@/components/ui/icon-tile";
+import { ListRow } from "@/components/ui/list-row";
 import { LoadingView } from "@/components/ui/loading-view";
-import { AppHeader } from "@/components/ui/mai-header";
-import { Notice } from "@/components/ui/notice";
-import { SectionCard } from "@/components/ui/section-card";
+import { Notice, RetryNotice } from "@/components/ui/notice";
+import { Page } from "@/components/ui/page";
+import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { formatCurrencyMinor, formatNumber } from "@/lib/format";
@@ -18,21 +19,12 @@ import {
   FoodPricesStates,
   type FoodPricesData,
 } from "@/machines/food-prices-machine";
-import { color, spacing, tokens } from "@/theme/tokens";
+import { color, layout, spacing, textStyle } from "@/theme/tokens";
 import { Domain, Measurements } from "@mai/nutrition";
 import { Array, DateTime, Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import {
-  Check,
-  ChevronLeft,
-  CircleOff,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Save,
-  Trash2,
-} from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
+import { Plus, ReceiptEuro, Save, Trash2 } from "lucide-react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 
 const RouteParams = Schema.Struct({ id: Domain.FoodId });
 
@@ -53,27 +45,22 @@ function FoodPricesLoader({ foodId }: { readonly foodId: Domain.FoodId }) {
 
   if (state.path === "Loading") {
     return (
-      <AppScreen contentStyle={styles.centered}>
+      <Page back={_back} title="Prices">
         <LoadingView message="Loading prices" />
-      </AppScreen>
+      </Page>
     );
   }
   if (state.path === "Failed") {
     return (
-      <AppScreen contentStyle={styles.centered}>
-        <Notice message={state.value.message} tone="danger" />
-        <Button
-          icon={RotateCcw}
-          onPress={() => {
+      <Page back={_back} title="Prices">
+        <RetryNotice
+          message={state.value.message}
+          onRetry={() => {
             send(FoodPricesLoaderEvents.Retry());
           }}
-        >
-          Try again
-        </Button>
-        <Button onPress={() => router.back()} variant="secondary">
-          Back
-        </Button>
-      </AppScreen>
+          title="Food unavailable"
+        />
+      </Page>
     );
   }
 
@@ -105,17 +92,42 @@ function FoodPricesScreen({ data }: { readonly data: FoodPricesData }) {
       Measurements.isMassUnit(food.nutritionReference.unit) !==
         Measurements.isMassUnit(form.quantityUnit) &&
       food.massVolumeConversion === undefined;
+    const editedPrice = Option.flatMap(
+      FoodPricesStates.get(snapshot, "Editing"),
+      ({ priceId }) =>
+        Option.fromNullishOr(food.prices.find((price) => price.id === priceId))
+    );
     return (
-      <PricePage food={food} title={editing ? "Edit price" : "Add price"}>
-        <Notice
-          message="Prices are stored in euros for now. Currency selection will be added later."
-          tone="neutral"
-        />
+      <Page
+        back={{
+          label: "Prices",
+          onPress: () => {
+            send(FoodPricesEvents.Cancel());
+          },
+        }}
+        footer={
+          <Button
+            disabled={!formIsValid}
+            icon={Save}
+            loading={saving}
+            onPress={() => {
+              send(FoodPricesEvents.Submit());
+            }}
+            style={styles.action}
+          >
+            {editing ? "Save price" : "Add price"}
+          </Button>
+        }
+        subtitle={_foodLabel(food)}
+        title={editing ? "Edit price" : "New price"}
+      >
         <FoodPriceFields
           disabled={saving}
           price={form.price}
           quantity={form.quantityAmount}
           quantityUnit={form.quantityUnit}
+          subtitle="In euros, for the amount you bought."
+          title="Price"
           onPriceChange={(value) => {
             send(FoodPricesEvents.ChangePrice({ value }));
           }}
@@ -128,36 +140,42 @@ function FoodPricesScreen({ data }: { readonly data: FoodPricesData }) {
         />
         {needsMassVolumeConversion ? (
           <Notice
-            message="This price uses volume while the food uses weight, or vice versa. Add a weight and volume conversion in the food details so spending can be calculated."
+            message="This price uses volume while the food uses weight, or the other way round. Set weight and volume for this food so spending can be worked out."
             title="Conversion needed"
             tone="warning"
           />
         ) : null}
         {message === null ? null : <Notice message={message} tone="danger" />}
-        <View style={styles.actions}>
-          <Button
-            disabled={saving}
-            onPress={() => {
-              send(FoodPricesEvents.Cancel());
-            }}
-            style={styles.action}
-            variant="secondary"
-          >
-            Cancel
-          </Button>
-          <Button
-            disabled={!formIsValid}
-            icon={Save}
-            loading={saving}
-            onPress={() => {
-              send(FoodPricesEvents.Submit());
-            }}
-            style={styles.action}
-          >
-            {editing ? "Save price" : "Add price"}
-          </Button>
-        </View>
-      </PricePage>
+        {Option.match(editedPrice, {
+          onNone: () => null,
+          onSome: (price) => (
+            <View style={styles.start}>
+              <TextAction
+                disabled={saving}
+                icon={Trash2}
+                label="Delete price"
+                onPress={() => {
+                  Alert.alert(
+                    `Delete ${_priceLabel(price)}?`,
+                    "Spending already worked out from it is recalculated.",
+                    [
+                      { style: "cancel", text: "Keep" },
+                      {
+                        onPress: () => {
+                          send(FoodPricesEvents.Remove({ priceId: price.id }));
+                        },
+                        style: "destructive",
+                        text: "Delete",
+                      },
+                    ]
+                  );
+                }}
+                tone="danger"
+              />
+            </View>
+          ),
+        })}
+      </Page>
     );
   }
 
@@ -166,55 +184,65 @@ function FoodPricesScreen({ data }: { readonly data: FoodPricesData }) {
     FoodPricesStates.matches(snapshot, "Selecting");
   const currentPrice = food.prices.find((price) => price.isCurrent);
   return (
-    <PricePage food={food} title="Manage prices">
-      <Notice
-        message="The current price is used to estimate meal and day spending. You may leave every price unselected."
-        tone="neutral"
-      />
+    <Page
+      back={_back}
+      subtitle={_foodLabel(food)}
+      title="Prices"
+      titleAction={
+        <TextAction
+          disabled={busy}
+          icon={Plus}
+          label="New price"
+          onPress={() => {
+            send(FoodPricesEvents.Add());
+          }}
+        />
+      }
+    >
+      <View style={styles.lead}>
+        <Text maxFontSizeMultiplier={1.4} style={styles.hero}>
+          {currentPrice === undefined ? "No price" : _priceLabel(currentPrice)}
+        </Text>
+        <Text style={styles.help}>
+          {currentPrice === undefined
+            ? "Pick a price to see what meals and days cost."
+            : "Used to work out what meals and days cost."}
+        </Text>
+      </View>
       {message === null ? null : (
         <Notice message={message} tone={messageTone} />
       )}
-      {!Array.isReadonlyArrayNonEmpty(food.prices) ? (
-        <Notice message="No prices have been added yet." tone="neutral" />
-      ) : (
-        <View style={styles.stack}>
-          {food.prices.map((price) => {
-            const addedAt = new Intl.DateTimeFormat(undefined, {
-              day: "numeric",
-              month: "short",
-              year: "numeric",
-            }).format(new Date(DateTime.toEpochMillis(price.createdAt)));
-            return (
-              <SectionCard
+      {!Array.isReadonlyArrayNonEmpty(food.prices) ? null : (
+        <Group title="All prices">
+          <View>
+            {food.prices.map((price, index) => (
+              <ListRow
+                accessibilityHint="Opens the price to change or delete it"
+                accessibilityLabel={`${_priceLabel(price)}, added ${_addedAt(price)}${price.isCurrent ? ", current" : ""}`}
+                detail={`Added ${_addedAt(price)}`}
+                disabled={busy}
+                divider={index > 0}
                 key={price.id}
-                style={price.isCurrent ? styles.currentPriceCard : undefined}
-                subtitle={`${formatNumber({ maximumFractionDigits: 2, value: price.referenceQuantity.amount })} ${price.referenceQuantity.unit} · added ${addedAt}`}
-                title={formatCurrencyMinor({
-                  currency: price.currency,
-                  minorValue: price.priceMinor,
-                })}
-              >
-                <View style={styles.stack}>
-                  <Text
-                    style={price.isCurrent ? styles.current : styles.metaText}
-                  >
-                    {price.isCurrent ? "Current price" : "Not selected"}
-                  </Text>
-                  <View style={styles.actions}>
-                    <Button
+                leading={
+                  <IconTile
+                    icon={ReceiptEuro}
+                    tone={price.isCurrent ? "warm" : "neutral"}
+                  />
+                }
+                onPress={() => {
+                  send(FoodPricesEvents.Edit({ priceId: price.id }));
+                }}
+                title={_priceLabel(price)}
+                trailing={
+                  <View style={styles.trailing}>
+                    <TextAction
+                      accessibilityLabel={
+                        price.isCurrent
+                          ? `Stop using ${_priceLabel(price)}`
+                          : `Use ${_priceLabel(price)}`
+                      }
                       disabled={busy}
-                      icon={Pencil}
-                      onPress={() => {
-                        send(FoodPricesEvents.Edit({ priceId: price.id }));
-                      }}
-                      style={styles.action}
-                      variant="secondary"
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      disabled={busy}
-                      icon={price.isCurrent ? CircleOff : Check}
+                      label={price.isCurrent ? "In use" : "Use"}
                       onPress={() => {
                         send(
                           price.isCurrent
@@ -222,129 +250,54 @@ function FoodPricesScreen({ data }: { readonly data: FoodPricesData }) {
                             : FoodPricesEvents.Select({ priceId: price.id })
                         );
                       }}
-                      style={styles.action}
-                      variant={price.isCurrent ? "secondary" : "safe"}
-                    >
-                      {price.isCurrent ? "Clear current" : "Use current"}
-                    </Button>
+                      tone={price.isCurrent ? "muted" : "accent"}
+                    />
                   </View>
-                  <Button
-                    disabled={busy}
-                    icon={Trash2}
-                    onPress={() => {
-                      send(FoodPricesEvents.Remove({ priceId: price.id }));
-                    }}
-                    variant="danger"
-                  >
-                    Delete price
-                  </Button>
-                </View>
-              </SectionCard>
-            );
-          })}
-        </View>
+                }
+              />
+            ))}
+          </View>
+        </Group>
       )}
-      {currentPrice === undefined || busy ? null : (
-        <Text style={styles.helpText}>
-          Meal history is calculated from the current price and updates when
-          this selection changes.
-        </Text>
-      )}
-      <Button
-        disabled={busy}
-        icon={Plus}
-        onPress={() => {
-          send(FoodPricesEvents.Add());
-        }}
-      >
-        {"Add\u00a0price"}
-      </Button>
-    </PricePage>
+    </Page>
   );
 }
 
-function PricePage({
-  children,
-  food,
-  title,
-}: {
-  readonly children: React.ReactNode;
-  readonly food: Domain.Food;
-  readonly title: string;
-}) {
-  return (
-    <AppScreen
-      contentStyle={styles.pageContent}
-      safeAreaEdges={["top"]}
-      scroll
-      topSafeAreaColor={color.header}
-    >
-      <AppHeader
-        embedded
-        leading={
-          <IconButton
-            accessibilityLabel="Back"
-            icon={ChevronLeft}
-            onPress={() => router.back()}
-            variant="ghost"
-          />
-        }
-        shadow
-        title={title}
-      />
-      <View style={styles.foodHeading}>
-        <Text style={styles.foodName}>{food.name}</Text>
-        {food.brand === undefined ? null : (
-          <Text style={styles.foodBrand}>{food.brand}</Text>
-        )}
-      </View>
-      <View style={styles.body}>{children}</View>
-    </AppScreen>
-  );
+const _back = {
+  label: "Food",
+  onPress: () => {
+    router.back();
+  },
+};
+
+function _foodLabel(food: Domain.Food) {
+  return [food.name, food.brand]
+    .filter((part) => part !== undefined)
+    .join(" · ");
+}
+
+function _priceLabel(price: Domain.FoodPrice) {
+  return `${formatCurrencyMinor({ currency: price.currency, minorValue: price.priceMinor })} per ${formatNumber({ maximumFractionDigits: 2, value: price.referenceQuantity.amount })} ${price.referenceQuantity.unit === "l" ? "L" : price.referenceQuantity.unit}`;
+}
+
+function _addedAt(price: Domain.FoodPrice) {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(DateTime.toEpochMillis(price.createdAt)));
 }
 
 const styles = StyleSheet.create({
   action: { flex: 1 },
-  actions: { flexDirection: "row", gap: spacing.sm },
-  body: { gap: spacing.lg, paddingHorizontal: spacing.lg },
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.lg,
-    padding: spacing.xl,
+  help: {
+    ...textStyle.small,
   },
-  current: {
-    color: color.safeText,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
+  hero: {
+    ...textStyle.hero,
+    color: color.warm,
   },
-  currentPriceCard: {
-    borderWidth: 2,
-    borderColor: color.safeBorder,
-    backgroundColor: color.safeBg,
-  },
-  foodBrand: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-  },
-  foodHeading: { gap: spacing.xs, paddingHorizontal: spacing.lg },
-  foodName: {
-    color: color.text,
-    fontSize: tokens.type.size.xl,
-    fontWeight: tokens.type.weight.semibold,
-  },
-  helpText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-  },
-  metaText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-  },
-  pageContent: { gap: spacing.lg, paddingHorizontal: 0 },
-  stack: { gap: spacing.md },
+  lead: { gap: spacing.sm },
+  start: { alignItems: "flex-start" },
+  trailing: { minWidth: layout.minTapTarget * 1.5, alignItems: "flex-end" },
 });

@@ -1,4 +1,4 @@
-import { color, radius, shadow, spacing } from "@/theme/tokens";
+import { color, layout, radius, shadow, spacing } from "@/theme/tokens";
 import type { ReactNode } from "react";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -49,15 +49,18 @@ export function BottomActionBar({
 
 const styles = StyleSheet.create({
   footerRoot: {
-    borderTopWidth: 1,
-    borderTopColor: color.sheetBorder,
-    paddingHorizontal: spacing.lg,
+    borderTopWidth: StyleSheet.hairlineWidth * 2,
+    borderTopColor: color.rule,
+    paddingHorizontal: spacing.gutter,
     paddingTop: spacing.md,
-    backgroundColor: color.sheet,
+    backgroundColor: color.bg,
   },
   footerInner: {
+    width: "100%",
+    maxWidth: layout.maxContentWidth,
+    alignSelf: "center",
     flexDirection: "row",
-    gap: spacing.sm,
+    gap: spacing.md,
   },
   floatingRoot: {
     position: "absolute",

@@ -4,7 +4,9 @@ import type { ActivitySummary } from "@mai/api/activity";
 import { CredentialId } from "@mai/api/caller";
 import * as Domain from "@mai/nutrition/domain";
 
+import { formatNumber } from "@/lib/format";
 import {
+  activityHeadline,
   actorLabel,
   groupByDay,
   summaryDetail,
@@ -48,6 +50,51 @@ describe("activity labels", () => {
     expect(summaryDetail(_lunch)).toBe(
       "Sat 12 Dec · repeated from Fri 11 Dec · 1 without energy"
     );
+  });
+
+  it("leads with what happened and keeps the numbers for the detail", () => {
+    expect(activityHeadline(_lunch)).toEqual({
+      title: "Lunch added",
+      detail:
+        "5 items · 758 kcal · 2 estimated · Sat 12 Dec · repeated from Fri 11 Dec · 1 without energy",
+    });
+    expect(
+      activityHeadline({
+        _tag: "Undone",
+        undoneActivityId: ActivityId.make(4),
+        undoneOperation: "MealEntries.create",
+        undoneSummary: _lunch,
+      }).title
+    ).toBe("Undid: Lunch added");
+  });
+
+  it("formats weight and water like the rest of the app", () => {
+    const weight: ActivitySummary = {
+      _tag: "WeightSaved",
+      dateKey: Domain.DateKey.make("2026-12-12"),
+      weightKilograms: 74.7,
+      previousWeightKilograms: null,
+    };
+    const water: ActivitySummary = {
+      _tag: "WaterSet",
+      dateKey: Domain.DateKey.make("2026-12-12"),
+      servings: 7,
+      previousServings: null,
+    };
+    const kilograms = formatNumber({
+      maximumFractionDigits: 1,
+      minimumFractionDigits: 1,
+      value: 74.7,
+    });
+    const litres = formatNumber({ maximumFractionDigits: 2, value: 1.75 });
+
+    expect(summaryLine(weight)).toBe(`Weight ${kilograms} kg`);
+    expect(activityHeadline(weight)).toEqual({
+      title: "Weight logged",
+      detail: `${kilograms} kg · Sat 12 Dec`,
+    });
+    expect(summaryLine(water)).toBe(`Water ${litres} L`);
+    expect(summaryLine(water)).not.toContain("glass");
   });
 
   it("describes undo and redo entries", () => {

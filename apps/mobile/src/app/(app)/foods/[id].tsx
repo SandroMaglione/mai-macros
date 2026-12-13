@@ -1,39 +1,44 @@
 import { FoodForm } from "@/components/nutrition/food-form";
-import { AppScreen } from "@/components/ui/app-screen";
 import { Button } from "@/components/ui/button";
-import { IconButton } from "@/components/ui/icon-button";
+import { Dialog } from "@/components/ui/dialog";
+import { IconTile } from "@/components/ui/icon-tile";
+import { ListRow } from "@/components/ui/list-row";
 import { LoadingView } from "@/components/ui/loading-view";
-import { AppHeader } from "@/components/ui/mai-header";
-import { Notice } from "@/components/ui/notice";
-import { SectionCard } from "@/components/ui/section-card";
+import { Notice, RetryNotice } from "@/components/ui/notice";
+import { Page } from "@/components/ui/page";
+import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { describeFoodChanges } from "@/lib/food-change-summary";
-import { formatNumber, formatShortDate } from "@/lib/format";
+import {
+  formatCurrencyMinor,
+  formatNumber,
+  formatShortDate,
+} from "@/lib/format";
 import { MachineAtoms } from "@/lib/machine-runtime";
 import {
   FoodEditorEvents,
   FoodEditorMachine,
   foodEditorLoadFailedMessage,
 } from "@/machines/food-editor-machine";
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { color, radius, spacing, textStyle } from "@/theme/tokens";
 import { FoodFormMachine } from "@mai/machines";
-import { Domain, type Foods } from "@mai/nutrition";
+import { Domain, Utils, type Foods } from "@mai/nutrition";
 import { Array, Option, Schema } from "effect";
 import { Redirect, router, useFocusEffect } from "expo-router";
 import {
   CircleCheck,
-  ChevronLeft,
   Copy,
   Pencil,
   ReceiptEuro,
   Ruler,
-  RotateCcw,
   Save,
+  Scale,
   ShieldAlert,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react-native";
-import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useCallback, type ReactNode } from "react";
 
 const FoodEditorRouteParams = Schema.Struct({
@@ -85,7 +90,7 @@ function FoodEditorScreen({
       editorState.state.path === "Editor.Loaded.Deleting")
   ) {
     return (
-      <AppScreen contentStyle={styles.centered}>
+      <Page back={_foodsBack} title="Food">
         <LoadingView
           message={
             editorState.path === "Editor.Loaded"
@@ -93,29 +98,21 @@ function FoodEditorScreen({
               : "Loading food"
           }
         />
-      </AppScreen>
+      </Page>
     );
   }
 
   if (editorState.path === "Editor.LoadFailed") {
     return (
-      <AppScreen contentStyle={styles.centered}>
-        <Notice
+      <Page back={_foodsBack} title="Food">
+        <RetryNotice
           message={message ?? foodEditorLoadFailedMessage}
-          tone="danger"
-        />
-        <Button
-          icon={RotateCcw}
-          onPress={() => {
+          onRetry={() => {
             send(FoodEditorEvents.Retry());
           }}
-        >
-          Try again
-        </Button>
-        <Button onPress={() => router.back()} variant="secondary">
-          Back
-        </Button>
-      </AppScreen>
+          title="Food unavailable"
+        />
+      </Page>
     );
   }
 
@@ -145,6 +142,7 @@ function FoodEditorScreen({
     return (
       <FoodForm
         action="edit"
+        backLabel={food.name}
         disabled={false}
         feedback={message === null ? undefined : { message, tone: "danger" }}
         foodForm={foodForm}
@@ -184,6 +182,7 @@ function FoodEditorScreen({
       <>
         <FoodForm
           action="edit"
+          backLabel={food.name}
           disabled={previewing || editing}
           feedback={message === null ? undefined : { message, tone: "danger" }}
           foodForm={foodForm}
@@ -230,123 +229,159 @@ function FoodEditorScreen({
   }
 
   if (step.path === "Editor.Loaded.ChoosingAction") {
+    const catalogFood = food.origin === "app-default";
+    const nutrition = Utils.foodNutrition(food);
+    const currentPrice = food.prices.find((price) => price.isCurrent);
+    const conversion = food.massVolumeConversion;
+    const reference = `${formatNumber({ maximumFractionDigits: 2, value: food.nutritionReference.amount })} ${food.nutritionReference.unit === "l" ? "L" : food.nutritionReference.unit}`;
+    const rows = [
+      catalogFood
+        ? {
+            detail: "Correct values for every entry",
+            icon: SlidersHorizontal,
+            onPress: () => router.push(`/foods/${food.id}/nutrition`),
+            title: "Nutrition",
+            tone: "accent" as const,
+          }
+        : {
+            detail: "Name, brand and nutrients",
+            icon: Pencil,
+            onPress: () => {
+              send(FoodEditorEvents.ChooseEdit());
+            },
+            title: "Details",
+            tone: "accent" as const,
+          },
+      {
+        detail: catalogFood
+          ? "Copy this food to change its portions"
+          : Array.isReadonlyArrayNonEmpty(food.portions)
+            ? food.portions.map((portion) => portion.name).join(", ")
+            : "None yet",
+        icon: Ruler,
+        onPress: catalogFood
+          ? undefined
+          : () => router.push(`/foods/${food.id}/portions`),
+        title: "Portions",
+        tone: "cool" as const,
+      },
+      {
+        detail:
+          currentPrice === undefined
+            ? "No price"
+            : `${formatCurrencyMinor({ currency: currentPrice.currency, minorValue: currentPrice.priceMinor })} per ${formatNumber({ maximumFractionDigits: 2, value: currentPrice.referenceQuantity.amount })} ${currentPrice.referenceQuantity.unit === "l" ? "L" : currentPrice.referenceQuantity.unit}`,
+        icon: ReceiptEuro,
+        onPress: () => router.push(`/foods/${food.id}/prices`),
+        title: "Prices",
+        tone: "warm" as const,
+      },
+      {
+        detail:
+          conversion === undefined
+            ? "Not set"
+            : `${formatNumber({ maximumFractionDigits: 2, value: conversion.mass.amount })} ${conversion.mass.unit} = ${formatNumber({ maximumFractionDigits: 2, value: conversion.volume.amount })} ${conversion.volume.unit === "l" ? "L" : conversion.volume.unit}`,
+        icon: Scale,
+        onPress: () => router.push(`/foods/${food.id}/conversion`),
+        title: "Weight and volume",
+        tone: "ok" as const,
+      },
+      {
+        detail: "A separate food; past entries stay",
+        icon: Copy,
+        onPress: () => {
+          send(FoodEditorEvents.ChooseCopy());
+        },
+        title: "Copy food",
+        tone: "violet" as const,
+      },
+    ];
+
     return (
-      <WorkflowPage food={food} title="Manage food">
-        {food.origin === "app-default" ? (
-          <SectionCard
-            title="Nutrition"
-            subtitle="Correct values for all past and future entries. Reset to catalog anytime."
+      <WorkflowPage food={food} title={food.name}>
+        <View style={styles.summary}>
+          <Text
+            accessibilityLabel={`${formatNumber({ maximumFractionDigits: 0, value: nutrition.energyKcal })} kilocalories per ${reference}`}
+            maxFontSizeMultiplier={1.4}
+            style={styles.hero}
           >
-            <Button
-              icon={Pencil}
-              onPress={() => router.push(`/foods/${food.id}/nutrition`)}
-            >
-              Customize nutrition
-            </Button>
-          </SectionCard>
-        ) : null}
-        <Notice
-          message={
-            usage.mealEntryCount === 0
-              ? "This food has never been used. Copying creates another food; editing changes this food directly."
-              : `This food appears in ${usage.mealEntryCount} meal ${usage.mealEntryCount === 1 ? "entry" : "entries"}. Choose whether you want another food or want to change this one everywhere.`
-          }
-          tone="neutral"
-        />
-        <SectionCard
-          subtitle="Add, update, delete, or select the price used for spending estimates."
-          title="Manage prices"
-        >
-          <Button
-            icon={ReceiptEuro}
-            onPress={() => {
-              router.push(`/foods/${food.id}/prices`);
-            }}
-          >
-            Manage prices
-          </Button>
-        </SectionCard>
-        <SectionCard
-          subtitle={
-            food.massVolumeConversion === undefined
-              ? "Define how a weight such as kilograms equals a volume such as liters, so prices and logged quantities can be converted."
-              : `${formatNumber({ maximumFractionDigits: 2, value: food.massVolumeConversion.mass.amount })} ${food.massVolumeConversion.mass.unit} = ${formatNumber({ maximumFractionDigits: 2, value: food.massVolumeConversion.volume.amount })} ${food.massVolumeConversion.volume.unit}. This conversion is used for spending and weight estimates.`
-          }
-          title="Weight and volume conversion"
-        >
-          <Button
-            icon={Ruler}
-            onPress={() => {
-              router.push(`/foods/${food.id}/conversion`);
-            }}
-          >
-            Manage conversion
-          </Button>
-        </SectionCard>
-        <SectionCard
-          subtitle="Add a portion, change one everywhere, or create a new portion while keeping earlier entries unchanged."
-          title="Manage portions"
-        >
-          {food.origin === "app-default" ? (
-            <Notice
-              message="To change catalog portions, create your own food copy."
-              tone="warning"
+            {formatNumber({
+              maximumFractionDigits: 0,
+              value: nutrition.energyKcal,
+            })}
+            <Text style={styles.heroUnit}>{` kcal per ${reference}`}</Text>
+          </Text>
+          <View style={styles.macros}>
+            {(
+              [
+                {
+                  label: "Protein",
+                  value: nutrition.proteinGrams,
+                  tint: color.protein,
+                },
+                {
+                  label: "Carbs",
+                  value: nutrition.carbsGrams,
+                  tint: color.carbs,
+                },
+                { label: "Fat", value: nutrition.fatGrams, tint: color.fat },
+              ] as const
+            ).map((macro) => (
+              <View key={macro.label} style={styles.macro}>
+                <View
+                  style={[styles.macroMark, { backgroundColor: macro.tint }]}
+                />
+                <Text style={styles.macroLabel}>{macro.label}</Text>
+                <Text style={styles.macroValue}>
+                  {`${formatNumber({ maximumFractionDigits: 1, value: macro.value })} g`}
+                </Text>
+              </View>
+            ))}
+          </View>
+          <Text style={styles.usage}>
+            {usage.mealEntryCount === 0
+              ? "Not used in any entry yet"
+              : `Used in ${usage.mealEntryCount} ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}`}
+          </Text>
+        </View>
+        <View>
+          {rows.map((row, index) => (
+            <ListRow
+              accessibilityLabel={`${row.title}, ${row.detail}`}
+              detail={row.detail}
+              divider={index > 0}
+              key={row.title}
+              leading={<IconTile icon={row.icon} tone={row.tone} />}
+              onPress={row.onPress}
+              title={row.title}
             />
-          ) : (
-            <Button
-              icon={Ruler}
-              onPress={() => {
-                router.push(`/foods/${food.id}/portions`);
-              }}
-            >
-              Manage portions
-            </Button>
-          )}
-        </SectionCard>
-        <SectionCard
-          subtitle="Keep the same food identity and update every entry that uses it."
-          title="Edit food details"
-        >
-          {food.origin === "app-default" ? (
-            <Notice
-              message="Use Customize nutrition above to correct nutrient values. Copy the food to change its name or reference amount."
-              tone="warning"
-            />
-          ) : (
-            <Button
-              icon={Pencil}
-              onPress={() => {
-                send(FoodEditorEvents.ChooseEdit());
-              }}
-            >
-              Edit food details
-            </Button>
-          )}
-        </SectionCard>
-        <SectionCard
-          subtitle="Create a separate food from these values. Previous entries stay unchanged."
-          title="Copy food"
-        >
-          <Button
-            icon={Copy}
-            onPress={() => {
-              send(FoodEditorEvents.ChooseCopy());
-            }}
-          >
-            Copy this food
-          </Button>
-        </SectionCard>
+          ))}
+        </View>
         {message === null ? null : <Notice message={message} tone="danger" />}
         {food.origin === "user" && usage.mealEntryCount === 0 ? (
-          <Button
-            icon={Trash2}
-            variant="danger"
-            onPress={() => {
-              send(FoodEditorEvents.DeleteFood());
-            }}
-          >
-            Delete food
-          </Button>
+          <View style={styles.deleteRow}>
+            <TextAction
+              accessibilityLabel={`Delete ${food.name}`}
+              icon={Trash2}
+              label="Delete food"
+              onPress={() => {
+                Alert.alert(
+                  `Delete ${food.name}?`,
+                  "It is not used in any entry. This removes it from your foods.",
+                  [
+                    { style: "cancel", text: "Keep" },
+                    {
+                      onPress: () => {
+                        send(FoodEditorEvents.DeleteFood());
+                      },
+                      style: "destructive",
+                      text: "Delete",
+                    },
+                  ]
+                );
+              }}
+              tone="danger"
+            />
+          </View>
         ) : null}
       </WorkflowPage>
     );
@@ -404,33 +439,19 @@ function WorkflowPage({
   readonly title: string;
 }) {
   return (
-    <AppScreen
-      contentStyle={styles.pageContent}
-      safeAreaEdges={["top"]}
-      scroll
-      topSafeAreaColor={color.header}
+    <Page
+      back={_foodsBack}
+      subtitle={
+        title === food.name
+          ? food.brand
+          : [food.name, food.brand]
+              .filter((part) => part !== undefined)
+              .join(" · ")
+      }
+      title={title}
     >
-      <AppHeader
-        embedded
-        leading={
-          <IconButton
-            accessibilityLabel="Back to foods"
-            icon={ChevronLeft}
-            onPress={() => router.back()}
-            variant="ghost"
-          />
-        }
-        shadow
-        title={title}
-      />
-      <View style={styles.foodHeading}>
-        <Text style={styles.foodName}>{food.name}</Text>
-        {food.brand === undefined ? null : (
-          <Text style={styles.foodBrand}>{food.brand}</Text>
-        )}
-      </View>
-      <View style={styles.stepBody}>{children}</View>
-    </AppScreen>
+      {children}
+    </Page>
   );
 }
 
@@ -476,59 +497,38 @@ function EditImpactDialog({
   const changesHistory = usage.mealEntryCount > 0;
 
   return (
-    <Modal
-      animationType="fade"
-      onRequestClose={onCancel}
-      transparent
+    <Dialog
+      actions={
+        <>
+          <Button onPress={onCancel} style={styles.action} variant="secondary">
+            Cancel
+          </Button>
+          <Button onPress={onContinue} style={styles.action}>
+            Continue
+          </Button>
+        </>
+      }
+      icon={
+        changesHistory
+          ? { icon: ShieldAlert, tone: "warm" }
+          : { icon: CircleCheck, tone: "ok" }
+      }
+      onDismiss={onCancel}
+      title={
+        usage.mealEntryCount === 0
+          ? "Edit this unused food?"
+          : "Edit this food everywhere?"
+      }
       visible={visible}
     >
-      <View style={styles.dialogBackdrop}>
-        <View
-          style={[styles.dialog, changesHistory ? null : styles.safeDialog]}
-        >
-          {changesHistory ? (
-            <ShieldAlert
-              color={color.warningText}
-              size={28}
-              strokeWidth={2.5}
-            />
-          ) : (
-            <CircleCheck color={color.safeText} size={28} strokeWidth={2.5} />
-          )}
-          <Text style={styles.dialogTitle}>
-            {usage.mealEntryCount === 0
-              ? "Edit this unused food?"
-              : "Edit this food everywhere?"}
-          </Text>
-          <ScrollView
-            contentContainerStyle={styles.dialogScrollContent}
-            style={styles.dialogScroll}
-          >
-            <Text style={styles.dialogMessage}>
-              {usage.mealEntryCount === 0
-                ? "This food has never been used, so no previous day will change."
-                : `This food appears in ${usage.mealEntryCount} meal ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}. Saving changes will update the food details used to calculate those days. Portions are managed separately.`}
-            </Text>
-          </ScrollView>
-          <View style={styles.inlineActions}>
-            <Button
-              onPress={onCancel}
-              style={styles.action}
-              variant="secondary"
-            >
-              Cancel
-            </Button>
-            <Button
-              onPress={onContinue}
-              style={styles.action}
-              variant={changesHistory ? "primary" : "safe"}
-            >
-              Continue
-            </Button>
-          </View>
-        </View>
-      </View>
-    </Modal>
+      <ScrollView style={styles.dialogScroll}>
+        <Text style={styles.dialogMessage}>
+          {usage.mealEntryCount === 0
+            ? "It has never been used, so no previous day changes."
+            : `It appears in ${usage.mealEntryCount} meal ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}. Saving recalculates those days. Portions are managed separately.`}
+        </Text>
+      </ScrollView>
+    </Dialog>
   );
 }
 
@@ -550,77 +550,57 @@ function EditReviewDialog({
   const changesHistory = usage.mealEntryCount > 0;
 
   return (
-    <Modal
-      animationType="fade"
-      onRequestClose={onCancel}
-      transparent
+    <Dialog
+      actions={
+        <>
+          <Button
+            disabled={loading}
+            onPress={onCancel}
+            style={styles.action}
+            variant="secondary"
+          >
+            Back
+          </Button>
+          <Button
+            disabled={!Array.isReadonlyArrayNonEmpty(changes)}
+            loading={loading}
+            onPress={onConfirm}
+            style={styles.action}
+            variant={changesHistory ? "danger" : "primary"}
+          >
+            Save changes
+          </Button>
+        </>
+      }
+      icon={
+        changesHistory
+          ? { icon: ShieldAlert, tone: "warm" }
+          : { icon: CircleCheck, tone: "ok" }
+      }
+      onDismiss={loading ? null : onCancel}
+      subtitle={
+        usage.mealEntryCount === 0
+          ? "No previous entry changes."
+          : `Recalculates ${usage.mealEntryCount} previous ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}. This cannot be undone.`
+      }
+      title="Review changes"
       visible={visible}
     >
-      <View style={styles.dialogBackdrop}>
-        <View
-          style={[styles.dialog, changesHistory ? null : styles.safeDialog]}
-        >
-          {changesHistory ? (
-            <ShieldAlert
-              color={color.warningText}
-              size={28}
-              strokeWidth={2.5}
-            />
-          ) : (
-            <CircleCheck color={color.safeText} size={28} strokeWidth={2.5} />
-          )}
-          <Text style={styles.dialogTitle}>Review changes</Text>
-          <ScrollView
-            contentContainerStyle={styles.dialogScrollContent}
-            style={styles.dialogScroll}
-          >
-            <Text style={styles.dialogMessage}>
-              {usage.mealEntryCount === 0
-                ? "No previous meal entries will change."
-                : `These changes will recalculate ${usage.mealEntryCount} previous meal ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}.`}
+      <ScrollView
+        contentContainerStyle={styles.changeList}
+        style={styles.dialogScroll}
+      >
+        {Array.isReadonlyArrayNonEmpty(changes) ? (
+          changes.map((change) => (
+            <Text key={change} style={styles.changeItem}>
+              {change}
             </Text>
-            <View style={styles.changeSection}>
-              <Text style={styles.changeSectionTitle}>What changed</Text>
-              {Array.isReadonlyArrayNonEmpty(changes) ? (
-                <View style={styles.changeList}>
-                  {changes.map((change) => (
-                    <Text key={change} style={styles.changeItem}>
-                      {`• ${change}`}
-                    </Text>
-                  ))}
-                </View>
-              ) : (
-                <Text style={styles.dialogMessage}>
-                  No field values changed.
-                </Text>
-              )}
-            </View>
-            <Text style={styles.dialogMessage}>
-              Portions remain unchanged. This operation cannot be undone.
-            </Text>
-          </ScrollView>
-          <View style={styles.inlineActions}>
-            <Button
-              disabled={loading}
-              onPress={onCancel}
-              style={styles.action}
-              variant="secondary"
-            >
-              Back to editing
-            </Button>
-            <Button
-              disabled={!Array.isReadonlyArrayNonEmpty(changes)}
-              loading={loading}
-              onPress={onConfirm}
-              style={styles.action}
-              variant={changesHistory ? "danger" : "safe"}
-            >
-              Confirm changes
-            </Button>
-          </View>
-        </View>
-      </View>
-    </Modal>
+          ))
+        ) : (
+          <Text style={styles.dialogMessage}>No field values changed.</Text>
+        )}
+      </ScrollView>
+    </Dialog>
   );
 }
 
@@ -639,38 +619,52 @@ function _normalizeNameGroupValue(value: string) {
   return value.trim().normalize("NFKC").toLocaleLowerCase();
 }
 
+const _foodsBack = {
+  label: "Foods",
+  onPress: () => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace("/foods");
+  },
+};
+
 const styles = StyleSheet.create({
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
+  summary: {
     gap: spacing.lg,
-    padding: spacing.xl,
   },
-  pageContent: {
-    gap: spacing.lg,
-    paddingHorizontal: 0,
+  hero: {
+    ...textStyle.hero,
   },
-  foodHeading: {
-    gap: spacing.xs,
-    paddingHorizontal: spacing.lg,
-  },
-  foodName: {
-    color: color.text,
-    fontSize: tokens.type.size.xl,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xl,
-  },
-  foodBrand: {
+  heroUnit: {
+    ...textStyle.heading,
     color: color.textMuted,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
   },
-  stepBody: {
+  macros: {
+    flexDirection: "row",
     gap: spacing.lg,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xxl,
+  },
+  macro: {
+    minWidth: 0,
+    flex: 1,
+    gap: spacing.xs,
+  },
+  macroMark: {
+    height: spacing.xs + spacing.xxs,
+    borderRadius: radius.xs,
+  },
+  macroLabel: {
+    ...textStyle.caption,
+  },
+  macroValue: {
+    ...textStyle.number,
+  },
+  usage: {
+    ...textStyle.small,
+  },
+  deleteRow: {
+    alignItems: "flex-start",
   },
   inlineActions: {
     flexDirection: "row",
@@ -680,62 +674,17 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flex: 1,
   },
-  dialogBackdrop: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: spacing.xl,
-    backgroundColor: color.overlay,
-  },
-  dialog: {
-    width: "100%",
-    maxHeight: "88%",
-    maxWidth: 480,
-    gap: spacing.lg,
-    borderWidth: 1,
-    borderColor: color.warningBorder,
-    borderRadius: radius.md,
-    padding: spacing.xl,
-    backgroundColor: color.sheet,
-  },
-  safeDialog: {
-    borderColor: color.safeBorder,
-    backgroundColor: color.safeBg,
-  },
-  dialogTitle: {
-    color: color.text,
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
-  },
-  dialogMessage: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
-  },
   dialogScroll: {
     flexShrink: 1,
   },
-  dialogScrollContent: {
-    gap: spacing.lg,
-  },
-  changeSection: {
-    gap: spacing.sm,
-  },
-  changeSectionTitle: {
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
+  dialogMessage: {
+    ...textStyle.body,
+    color: color.textMuted,
   },
   changeList: {
     gap: spacing.sm,
   },
   changeItem: {
-    color: color.text,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.body,
   },
 });

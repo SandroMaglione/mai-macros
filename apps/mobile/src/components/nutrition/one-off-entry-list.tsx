@@ -1,4 +1,5 @@
-import { color, spacing } from "@/theme/tokens";
+import { formatShortDate } from "@/lib/format";
+import { color, layout, spacing, textStyle } from "@/theme/tokens";
 import { formatNutrientValue } from "@/lib/nutrient-quality";
 import { OneOffEntryEvents } from "@/machines/one-off-entry-machine";
 import type { Domain } from "@mai/nutrition";
@@ -6,11 +7,6 @@ import { memo, type ReactElement } from "react";
 import { FlatList, Pressable, StyleSheet, Text } from "react-native";
 
 type SendReuse = (event: ReturnType<typeof OneOffEntryEvents.Reuse>) => void;
-
-const monthFormatter = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  timeZone: "UTC",
-});
 
 export function OneOffEntryList({
   send,
@@ -45,14 +41,12 @@ const OneOffEntryRow = memo(function OneOffEntryRow({
   readonly send: SendReuse;
   readonly entry: Domain.OneOffMealEntry;
 }) {
-  const date = `${entry.dateKey.slice(0, 4)}, ${monthFormatter.format(
-    new Date(`${entry.dateKey}T00:00:00Z`)
-  )} ${entry.dateKey.slice(8, 10)}`;
+  const date = formatShortDate({ dateKey: entry.dateKey });
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Reuse ${entry.name}, ${entry.amountDescription}, ${date}`}
-      style={styles.entry}
+      style={({ pressed }) => [styles.entry, pressed ? styles.pressed : null]}
       onPress={() => send(OneOffEntryEvents.Reuse({ mealEntryId: entry.id }))}
     >
       <Text style={styles.name} numberOfLines={2} ellipsizeMode="tail">
@@ -105,14 +99,17 @@ const OneOffEntryRow = memo(function OneOffEntryRow({
 
 const styles = StyleSheet.create({
   list: { flex: 1 },
-  listContent: { paddingBottom: spacing.lg },
+  listContent: { paddingHorizontal: spacing.gutter, paddingBottom: spacing.lg },
   entry: {
-    paddingVertical: spacing.md,
-    gap: 5,
-    borderBottomWidth: 1,
-    borderBottomColor: color.hairline,
+    minHeight: layout.itemRowHeight,
+    justifyContent: "center",
+    gap: spacing.xs,
+    paddingVertical: spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth * 2,
+    borderBottomColor: color.rule,
   },
-  name: { color: color.text, fontSize: 15, fontWeight: "600" },
-  caption: { color: color.textMuted, fontSize: 12 },
-  values: { color: color.text, fontSize: 13 },
+  pressed: { opacity: 0.7 },
+  name: { ...textStyle.bodyStrong },
+  caption: { ...textStyle.caption },
+  values: { ...textStyle.small, color: color.text },
 });

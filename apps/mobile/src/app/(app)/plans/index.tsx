@@ -1,15 +1,16 @@
 import { MealPlanForm } from "@/components/nutrition/meal-plan-form";
-import { MealPlanSummaryCard } from "@/components/nutrition/meal-plan-summary-card";
-import { AppScreen } from "@/components/ui/app-screen";
-import { Button } from "@/components/ui/button";
-import { IconButton } from "@/components/ui/icon-button";
+import { IconTile } from "@/components/ui/icon-tile";
+import { ListRow } from "@/components/ui/list-row";
 import { LoadingOverlay, LoadingView } from "@/components/ui/loading-view";
-import { AppHeader } from "@/components/ui/mai-header";
 import { Notice } from "@/components/ui/notice";
-import { PagerTabs } from "@/components/ui/pager-tabs";
+import { Page } from "@/components/ui/page";
+import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
+import { dayBackLabel } from "@/lib/date-labels";
+import { formatNumber } from "@/lib/format";
 import { MachineAtoms } from "@/lib/machine-runtime";
+import { nutrientTargetLabels } from "@/lib/nutrient-target-label";
 import {
   PlansEvents,
   PlansMachine,
@@ -18,12 +19,12 @@ import {
   type PlansRouteData,
   type PlansTabIndex,
 } from "@/machines/plans-machine";
-import { color, spacing } from "@/theme/tokens";
-import { Domain, MealPlans } from "@mai/nutrition";
+import { color } from "@/theme/tokens";
+import { Domain, Reporting, type MealPlans } from "@mai/nutrition";
 import { Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import { ChevronLeft, Pencil } from "lucide-react-native";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { ClipboardList, Plus } from "lucide-react-native";
+import { StyleSheet, View } from "react-native";
 
 const PlansSearchParams = Schema.Struct({
   dateKey: Schema.optionalKey(Domain.DateKey),
@@ -46,9 +47,9 @@ export default function PlansScreen() {
 
   return Option.match(PlansStates.get(snapshot, "Loaded"), {
     onNone: () => (
-      <AppScreen contentStyle={styles.centered}>
+      <Page title="Meal plans">
         <LoadingView message="Loading plans" />
-      </AppScreen>
+      </Page>
     ),
     onSome: (loaded) => (
       <ReadyPlansScreen
@@ -122,239 +123,180 @@ function ReadyPlansScreen({
   readonly onSelectTab: (index: number) => void;
 }) {
   const selectedPlan = data.day.selectedPlan;
-  const tabs = [
-    {
-      accessibilityLabel: "Select active plan",
-      key: "select",
-      label: "Select",
-    },
-    {
-      accessibilityLabel: "Create plan",
-      key: "create",
-      label: "Create",
-    },
-    {
-      accessibilityLabel: "Edit plans",
-      key: "edit",
-      label: "Edit",
-    },
-  ] as const;
+  const formError =
+    notice === null || notice.startsWith("Plan ") ? undefined : notice;
+  const toList = () => {
+    onClearEditPlan();
+    onSelectTab(0);
+  };
+
+  if (activeTab === 1) {
+    return (
+      <>
+        <MealPlanForm
+          action="create"
+          backLabel="Plans"
+          errorMessage={formError}
+          initialPlan={null}
+          isSubmitting={disabled}
+          onBack={toList}
+          onSubmit={onCreatePlan}
+        />
+        <LoadingOverlay message="Saving plan" visible={disabled} />
+      </>
+    );
+  }
+
+  if (activeTab === 2 && editingPlan !== null) {
+    return (
+      <>
+        <MealPlanForm
+          action="edit"
+          backLabel="Plans"
+          errorMessage={formError}
+          initialPlan={editingPlan}
+          isSubmitting={disabled}
+          key={editingPlan.id}
+          onBack={toList}
+          onSubmit={(input) => {
+            onRevisePlan(editingPlan, input);
+          }}
+        />
+        <LoadingOverlay message="Saving plan" visible={disabled} />
+      </>
+    );
+  }
 
   return (
     <View style={styles.screen}>
-      <AppScreen
-        contentStyle={styles.content}
-        safeAreaEdges={["top", "bottom"]}
+      <Page
+        back={{
+          label:
+            source === "settings"
+              ? "Settings"
+              : dayBackLabel({ dateKey: data.dateKey }),
+          onPress: () => {
+            if (router.canGoBack()) {
+              router.back();
+              return;
+            }
+
+            if (source === "settings") {
+              router.replace(
+                returnDateKey === undefined
+                  ? "/settings"
+                  : {
+                      pathname: "/settings",
+                      params: { dateKey: returnDateKey },
+                    }
+              );
+              return;
+            }
+
+            router.replace({
+              pathname: "/days/[dateKey]",
+              params: { dateKey: data.dateKey },
+            });
+          },
+        }}
+        subtitle={
+          source === "settings"
+            ? `Tap a plan to use it for ${dayBackLabel({ dateKey: data.dateKey })}.`
+            : "Tap a plan to use it for this day."
+        }
+        title="Meal plans"
+        titleAction={
+          <TextAction
+            disabled={disabled}
+            icon={Plus}
+            label="New plan"
+            onPress={() => {
+              onClearEditPlan();
+              onSelectTab(1);
+            }}
+          />
+        }
       >
-        <AppHeader
-          embedded
-          leading={
-            <IconButton
-              accessibilityLabel={
-                source === "settings" ? "Back to settings" : "Back to day"
-              }
-              icon={ChevronLeft}
-              onPress={() => {
-                if (router.canGoBack()) {
-                  router.back();
-                  return;
-                }
-
-                if (source === "settings") {
-                  if (returnDateKey === undefined) {
-                    router.replace("/settings");
-                    return;
-                  }
-
-                  router.replace({
-                    pathname: "/settings",
-                    params: {
-                      dateKey: returnDateKey,
-                    },
-                  });
-                  return;
-                }
-
-                router.replace({
-                  pathname: "/days/[dateKey]",
-                  params: {
-                    dateKey: data.dateKey,
-                  },
-                });
-              }}
-              variant="ghost"
-            />
-          }
-          shadow
-          subtitle={data.dateKey}
-          title="Plans"
-        />
-
         {notice === null ? null : (
           <Notice
             message={notice}
-            style={styles.notice}
             tone={notice.startsWith("Plan ") ? "success" : "danger"}
           />
         )}
+        <View>
+          {data.day.plans.map((plan, index) => {
+            const isSelected = plan.id === selectedPlan.id;
+            const summary = {
+              energy: `${_planTarget({ nutrientName: "energyKcal", plan })} kcal`,
+              macros: `Protein ${_planTarget({ nutrientName: "proteinGrams", plan })} g · Carbs ${_planTarget({ nutrientName: "carbsGrams", plan })} g · Fat ${_planTarget({ nutrientName: "fatGrams", plan })} g`,
+            };
 
-        <PagerTabs
-          activeIndex={activeTab}
-          onActiveIndexChange={onSelectTab}
-          tabBarPosition="bottom"
-          tabs={[
-            {
-              ...tabs[0],
-              content: (
-                <PlanSelectTab
-                  disabled={disabled}
-                  onChangePlan={onChangePlan}
-                  plans={data.day.plans}
-                  selectedPlanId={selectedPlan.id}
-                />
-              ),
-            },
-            {
-              ...tabs[1],
-              content: (
-                <MealPlanForm
-                  action="create"
-                  canNavigateBack={false}
-                  initialPlan={null}
-                  isSubmitting={disabled}
-                  layout="embedded"
-                  onBack={() => {
-                    onSelectTab(0);
-                  }}
-                  onSubmit={onCreatePlan}
-                />
-              ),
-            },
-            {
-              ...tabs[2],
-              content: (
-                <PlanEditTab
-                  disabled={disabled}
-                  editingPlan={editingPlan}
-                  onClearEditPlan={onClearEditPlan}
-                  onRevisePlan={onRevisePlan}
-                  onSelectEditPlan={onSelectEditPlan}
-                  plans={data.day.plans}
-                  selectedPlanId={selectedPlan.id}
-                />
-              ),
-            },
-          ]}
-        />
-      </AppScreen>
+            return (
+              <ListRow
+                accessibilityHint={
+                  isSelected ? undefined : "Uses this plan for the day"
+                }
+                accessibilityLabel={`${plan.name}, ${summary.energy}${isSelected ? ", in use" : ""}`}
+                detail={summary.energy}
+                disabled={disabled || isSelected}
+                divider={index > 0}
+                key={plan.id}
+                leading={
+                  <IconTile
+                    icon={ClipboardList}
+                    tone={isSelected ? "ok" : "neutral"}
+                  />
+                }
+                meta={
+                  isSelected ? `In use · ${summary.macros}` : summary.macros
+                }
+                onPress={
+                  isSelected
+                    ? undefined
+                    : () => {
+                        onChangePlan(plan);
+                      }
+                }
+                title={plan.name}
+                trailing={
+                  <TextAction
+                    accessibilityLabel={`Edit ${plan.name}`}
+                    disabled={disabled}
+                    label="Edit"
+                    onPress={() => {
+                      onSelectEditPlan(plan);
+                      onSelectTab(2);
+                    }}
+                    tone="accent"
+                  />
+                }
+              />
+            );
+          })}
+        </View>
+      </Page>
 
       <LoadingOverlay message="Saving plan" visible={disabled} />
     </View>
   );
 }
 
-function PlanSelectTab({
-  disabled,
-  onChangePlan,
-  plans,
-  selectedPlanId,
+function _planTarget({
+  nutrientName,
+  plan,
 }: {
-  readonly disabled: boolean;
-  readonly onChangePlan: (plan: Domain.Plan) => void;
-  readonly plans: readonly Domain.Plan[];
-  readonly selectedPlanId: Domain.Plan["id"];
+  readonly nutrientName: Reporting.NutrientName;
+  readonly plan: Domain.Plan;
 }) {
-  return (
-    <ScrollView
-      alwaysBounceVertical={false}
-      contentContainerStyle={styles.tabScrollContent}
-      keyboardShouldPersistTaps="handled"
-      style={styles.tabScroll}
-    >
-      {plans.map((plan) => {
-        const isSelected = plan.id === selectedPlanId;
-
-        return (
-          <MealPlanSummaryCard
-            disabled={disabled || isSelected}
-            isActive={isSelected}
-            key={plan.id}
-            onPress={() => {
-              onChangePlan(plan);
-            }}
-            plan={plan}
-          />
-        );
-      })}
-    </ScrollView>
-  );
-}
-
-function PlanEditTab({
-  disabled,
-  editingPlan,
-  onClearEditPlan,
-  onRevisePlan,
-  onSelectEditPlan,
-  plans,
-  selectedPlanId,
-}: {
-  readonly disabled: boolean;
-  readonly editingPlan: Domain.Plan | null;
-  readonly onClearEditPlan: () => void;
-  readonly onRevisePlan: (
-    plan: Domain.Plan,
-    input: MealPlans.CreateMealPlanInput
-  ) => void;
-  readonly onSelectEditPlan: (plan: Domain.Plan) => void;
-  readonly plans: readonly Domain.Plan[];
-  readonly selectedPlanId: Domain.Plan["id"];
-}) {
-  if (editingPlan === null) {
-    return (
-      <ScrollView
-        alwaysBounceVertical={false}
-        contentContainerStyle={styles.tabScrollContent}
-        keyboardShouldPersistTaps="handled"
-        style={styles.tabScroll}
-      >
-        {plans.map((plan) => (
-          <MealPlanSummaryCard
-            disabled={disabled}
-            isActive={plan.id === selectedPlanId}
-            key={plan.id}
-            onPress={() => {
-              onSelectEditPlan(plan);
-            }}
-            plan={plan}
-          />
-        ))}
-      </ScrollView>
-    );
-  }
-
-  return (
-    <View style={styles.editTab}>
-      <Button
-        disabled={disabled}
-        icon={Pencil}
-        onPress={onClearEditPlan}
-        variant="secondary"
-      >
-        Change plan
-      </Button>
-      <MealPlanForm
-        action="edit"
-        initialPlan={editingPlan}
-        isSubmitting={disabled}
-        key={editingPlan.id}
-        layout="embedded"
-        onBack={onClearEditPlan}
-        onSubmit={(input) => {
-          onRevisePlan(editingPlan, input);
-        }}
-      />
-    </View>
+  return Option.match(
+    Option.fromNullishOr(
+      Reporting.getPlanNutrientTarget({ nutrientName, plan })
+    ),
+    {
+      onNone: () => "–",
+      onSome: ({ amount, semantics }) =>
+        `${nutrientTargetLabels[semantics].symbol} ${formatNumber({ maximumFractionDigits: 0, value: amount })}`,
+    }
   );
 }
 
@@ -362,31 +304,5 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: color.bg,
-  },
-  content: {
-    flex: 1,
-    gap: spacing.lg,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    paddingBottom: 0,
-  },
-  centered: {
-    flex: 1,
-    justifyContent: "center",
-    gap: spacing.lg,
-  },
-  notice: {
-    marginBottom: -spacing.sm,
-  },
-  tabScroll: {
-    flex: 1,
-  },
-  tabScrollContent: {
-    gap: spacing.md,
-    paddingBottom: spacing.xxl,
-  },
-  editTab: {
-    flex: 1,
-    gap: spacing.md,
   },
 });

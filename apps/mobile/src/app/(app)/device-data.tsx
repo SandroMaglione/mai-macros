@@ -1,11 +1,9 @@
 import { DataReplacementSummary } from "@/components/data-replacement";
-import { AppScreen } from "@/components/ui/app-screen";
 import { Button } from "@/components/ui/button";
-import { IconButton } from "@/components/ui/icon-button";
+import { IconTile } from "@/components/ui/icon-tile";
 import { LoadingOverlay, LoadingView } from "@/components/ui/loading-view";
-import { AppHeader } from "@/components/ui/mai-header";
-import { Notice } from "@/components/ui/notice";
-import { SectionCard } from "@/components/ui/section-card";
+import { Notice, RetryNotice } from "@/components/ui/notice";
+import { Page } from "@/components/ui/page";
 import { useMachine, useSharedMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { MachineAtoms } from "@/lib/machine-runtime";
@@ -16,16 +14,11 @@ import {
   DeviceDataUploadStates,
 } from "@/machines/device-data-upload-machine";
 import { SessionEvents } from "@/machines/session-machine";
-import { color, spacing, tokens } from "@/theme/tokens";
+import { spacing, textStyle } from "@/theme/tokens";
 import { Option, Schema } from "effect";
 import { router } from "expo-router";
-import {
-  Check,
-  ChevronLeft,
-  CloudUpload,
-  RefreshCw,
-} from "lucide-react-native";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Check, CloudUpload, Smartphone } from "lucide-react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 const DeviceDataParams = Schema.Struct({
   confirm: Schema.optionalKey(Schema.Literal("1")),
@@ -36,30 +29,21 @@ export default function DeviceDataScreen() {
   const autoConfirm =
     __DEV__ && Option.exists(params, (value) => value.confirm === "1");
   return (
-    <View style={styles.screen}>
-      <AppScreen
-        contentStyle={styles.content}
-        safeAreaEdges={["top", "bottom"]}
-      >
-        <AppHeader
-          embedded
-          eyebrow="This phone"
-          leading={
-            <IconButton
-              accessibilityLabel="Back"
-              icon={ChevronLeft}
-              onPress={() => {
-                router.back();
-              }}
-              variant="ghost"
-            />
+    <Page
+      back={{
+        label: "Back",
+        onPress: () => {
+          if (router.canGoBack()) {
+            router.back();
+            return;
           }
-          shadow
-          title="Upload data"
-        />
-        <DeviceDataUpload autoConfirm={autoConfirm} />
-      </AppScreen>
-    </View>
+          router.replace("/backup");
+        },
+      }}
+      title="This phone's data"
+    >
+      <DeviceDataUpload autoConfirm={autoConfirm} />
+    </Page>
   );
 }
 
@@ -89,7 +73,7 @@ function DeviceDataUpload({ autoConfirm }: { readonly autoConfirm: boolean }) {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.body}>
+    <>
       {DeviceDataUploadStates.matches(snapshot, "NoDeviceData") ? (
         <Notice
           message="This phone has no Mai data from before it used the server."
@@ -101,6 +85,7 @@ function DeviceDataUpload({ autoConfirm }: { readonly autoConfirm: boolean }) {
         <RetryNotice
           message={checkFailed.value.message}
           onRetry={() => send(DeviceDataUploadEvents.Retry())}
+          title="Could not continue"
         />
       ) : null}
 
@@ -108,15 +93,20 @@ function DeviceDataUpload({ autoConfirm }: { readonly autoConfirm: boolean }) {
         <RetryNotice
           message={countsFailed.value.message}
           onRetry={() => send(DeviceDataUploadEvents.Retry())}
+          title="Could not continue"
         />
       ) : null}
 
       {Option.isSome(ready) && Option.isSome(serverCounts) ? (
-        <SectionCard style={styles.card}>
-          <Text style={styles.intro}>
-            This phone still has the data you recorded before Mai used a server.
-            Uploading copies it to the server. The data stays on this phone too.
-          </Text>
+        <View style={styles.card}>
+          <View style={styles.lead}>
+            <IconTile icon={Smartphone} tone="cool" />
+            <Text style={styles.intro}>
+              This phone still has the data you recorded before Mai used a
+              server. Uploading copies it to the server. It stays on this phone
+              too.
+            </Text>
+          </View>
           <DataReplacementSummary
             incoming={ready.value.deviceCounts}
             incomingLabel="This phone"
@@ -138,7 +128,7 @@ function DeviceDataUpload({ autoConfirm }: { readonly autoConfirm: boolean }) {
           >
             Replace the server&apos;s data
           </Button>
-        </SectionCard>
+        </View>
       ) : null}
 
       {uploaded ? <UploadedNotice /> : null}
@@ -147,24 +137,7 @@ function DeviceDataUpload({ autoConfirm }: { readonly autoConfirm: boolean }) {
         message="Uploading this phone's data"
         visible={Option.isSome(uploading)}
       />
-    </ScrollView>
-  );
-}
-
-function RetryNotice({
-  message,
-  onRetry,
-}: {
-  readonly message: string;
-  readonly onRetry: () => void;
-}) {
-  return (
-    <View style={styles.retry}>
-      <Notice message={message} title="Could not continue" tone="danger" />
-      <Button icon={RefreshCw} onPress={onRetry} variant="secondary">
-        Try again
-      </Button>
-    </View>
+    </>
   );
 }
 
@@ -191,25 +164,18 @@ function UploadedNotice() {
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: color.bg,
-  },
-  content: {
-    flex: 1,
-  },
-  body: {
-    gap: spacing.lg,
-    padding: spacing.lg,
-  },
   card: {
+    gap: spacing.xl,
+  },
+  lead: {
+    flexDirection: "row",
+    alignItems: "flex-start",
     gap: spacing.md,
-    padding: spacing.lg,
   },
   intro: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.md,
-    lineHeight: tokens.type.lineHeight.md,
+    ...textStyle.body,
+    minWidth: 0,
+    flex: 1,
   },
   retry: {
     gap: spacing.md,

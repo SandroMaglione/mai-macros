@@ -1,10 +1,11 @@
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
 import { useMachine } from "@/hooks/use-machine";
 import {
   DisclosureCardEvents,
   DisclosureCardMachine,
   DisclosureCardStates,
 } from "@/machines/disclosure-card-machine";
+import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import type { LucideIcon } from "lucide-react-native";
 import { ChevronDown, ChevronUp } from "lucide-react-native";
@@ -20,14 +21,18 @@ import {
 
 export function DisclosureCard({
   children,
-  icon: Icon,
+  detail,
+  icon,
   style,
   title,
+  tone = "neutral",
 }: {
   readonly children: ReactNode;
+  readonly detail?: string;
   readonly icon?: LucideIcon;
   readonly style?: StyleProp<ViewStyle>;
   readonly title: string;
+  readonly tone?: IconTileTone;
 }) {
   const [snapshot, send] = useMachine(() =>
     AtomMachine.make(DisclosureCardMachine)
@@ -49,13 +54,14 @@ export function DisclosureCard({
           pressed ? styles.headerPressed : null,
         ]}
       >
-        <Text style={styles.title}>{title}</Text>
-        <View style={styles.icons}>
-          {Icon === undefined ? null : (
-            <Icon color={color.textSubtle} size={17} strokeWidth={2.6} />
+        {icon === undefined ? null : <IconTile icon={icon} tone={tone} />}
+        <View style={styles.copy}>
+          <Text style={styles.title}>{title}</Text>
+          {detail === undefined ? null : (
+            <Text style={styles.detail}>{detail}</Text>
           )}
-          <ToggleIcon color={color.textMuted} size={18} strokeWidth={2.8} />
         </View>
+        <ToggleIcon color={color.textMuted} size={20} strokeWidth={2.4} />
       </Pressable>
       {isExpanded ? <View style={styles.body}>{children}</View> : null}
     </View>
@@ -65,41 +71,34 @@ export function DisclosureCard({
 const styles = StyleSheet.create({
   root: {
     overflow: "hidden",
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.md,
-    backgroundColor: color.field,
+    borderRadius: radius.card,
+    backgroundColor: color.surface,
   },
   header: {
-    minHeight: 52,
+    minHeight: layout.rowHeight,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
     gap: spacing.md,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.md,
   },
   headerPressed: {
     backgroundColor: color.surfaceRaised,
   },
-  title: {
+  copy: {
+    minWidth: 0,
     flex: 1,
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    gap: spacing.xxs,
   },
-  icons: {
-    minWidth: 48,
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: spacing.sm,
+  title: {
+    ...textStyle.bodyStrong,
+  },
+  detail: {
+    ...textStyle.caption,
   },
   body: {
-    borderTopWidth: 1,
-    borderTopColor: color.sheetBorder,
-    padding: spacing.lg,
+    gap: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.xl,
   },
 });

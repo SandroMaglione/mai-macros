@@ -1,4 +1,6 @@
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { Button } from "@/components/ui/button";
+import { color, radius, spacing, textStyle } from "@/theme/tokens";
+import { RotateCcw } from "lucide-react-native";
 import {
   StyleSheet,
   Text,
@@ -30,6 +32,32 @@ export function Notice({
   );
 }
 
+export function RetryNotice({
+  message,
+  onRetry,
+  retryDisabled = false,
+  title,
+}: {
+  readonly message: string;
+  readonly onRetry: () => void;
+  readonly retryDisabled?: boolean;
+  readonly title: string;
+}) {
+  return (
+    <View style={styles.retry}>
+      <Notice message={message} title={title} tone="danger" />
+      <Button
+        disabled={retryDisabled}
+        icon={RotateCcw}
+        onPress={onRetry}
+        variant="secondary"
+      >
+        Try again
+      </Button>
+    </View>
+  );
+}
+
 const toneText: Record<NoticeTone, string> = {
   danger: color.dangerText,
   neutral: color.textMuted,
@@ -40,37 +68,32 @@ const toneText: Record<NoticeTone, string> = {
 const styles = StyleSheet.create({
   root: {
     gap: spacing.xs,
-    borderWidth: 1,
-    borderRadius: radius.sm,
-    padding: spacing.md,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md + spacing.xxs,
   },
   title: {
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.bodyStrong,
+  },
+  retry: {
+    gap: spacing.md,
   },
   message: {
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
+    ...textStyle.small,
   },
 });
 
 const toneStyles = StyleSheet.create({
   neutral: {
-    borderColor: color.divider,
-    backgroundColor: color.field,
+    backgroundColor: color.surface,
   },
   success: {
-    borderColor: color.successBorder,
     backgroundColor: color.successBg,
   },
   danger: {
-    borderColor: color.dangerBorder,
     backgroundColor: color.dangerBg,
   },
   warning: {
-    borderColor: color.warningBorder,
     backgroundColor: color.warningBg,
   },
 });

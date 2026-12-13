@@ -121,6 +121,13 @@ describe("FoodPricesMachine", () => {
         input,
         events: [FoodPricesEvents.Remove({ priceId })],
       });
+      const removingWhileEditing = yield* MachineTest.run(FoodPricesMachine, {
+        input,
+        events: [
+          FoodPricesEvents.Edit({ priceId }),
+          FoodPricesEvents.Remove({ priceId: missingPriceId }),
+        ],
+      });
       const selecting = yield* MachineTest.run(FoodPricesMachine, {
         input,
         events: [FoodPricesEvents.Select({ priceId })],
@@ -129,7 +136,14 @@ describe("FoodPricesMachine", () => {
         input,
         events: [FoodPricesEvents.ClearCurrent()],
       });
-      const traces = [adding, editing, removing, selecting, clearing];
+      const traces = [
+        adding,
+        editing,
+        removing,
+        removingWhileEditing,
+        selecting,
+        clearing,
+      ];
 
       yield* Effect.forEach(traces, (trace) =>
         MachineTest.verify(FoodPricesMachine, trace)
@@ -165,6 +179,12 @@ describe("FoodPricesMachine", () => {
       expect(
         Option.map(
           FoodPricesStates.get(removing.final, "Removing"),
+          (state) => state.priceId
+        )
+      ).toEqual(Option.some(priceId));
+      expect(
+        Option.map(
+          FoodPricesStates.get(removingWhileEditing.final, "Removing"),
           (state) => state.priceId
         )
       ).toEqual(Option.some(priceId));

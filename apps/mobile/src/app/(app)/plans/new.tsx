@@ -1,10 +1,10 @@
 import { MealPlanForm } from "@/components/nutrition/meal-plan-form";
-import { AppScreen } from "@/components/ui/app-screen";
 import { LoadingView } from "@/components/ui/loading-view";
-import { MaiHeader } from "@/components/ui/mai-header";
 import { Notice } from "@/components/ui/notice";
+import { Page } from "@/components/ui/page";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
+import { dayBackLabel } from "@/lib/date-labels";
 import { MachineAtoms } from "@/lib/machine-runtime";
 import {
   NewPlanEvents,
@@ -12,10 +12,9 @@ import {
   NewPlanSource,
   NewPlanStates,
 } from "@/machines/new-plan-machine";
-import { spacing } from "@/theme/tokens";
 import { Domain } from "@mai/nutrition";
 import { Option, Schema } from "effect";
-import { StyleSheet } from "react-native";
+import { router } from "expo-router";
 
 const SearchParams = Schema.Struct({
   dateKey: Schema.optionalKey(Domain.DateKey),
@@ -36,29 +35,43 @@ export default function NewPlanScreen() {
     MachineAtoms.make(NewPlanMachine, { search })
   );
   const failed = NewPlanStates.get(snapshot, "Screen.Failed");
+  const backLabel =
+    search._tag === "Valid" && search.source === "settings"
+      ? "Settings"
+      : search._tag === "Valid" && search.dateKey !== undefined
+        ? dayBackLabel({ dateKey: search.dateKey })
+        : "Today";
 
   if (Option.isSome(failed)) {
     return (
-      <AppScreen contentStyle={styles.stateScreen}>
-        <MaiHeader title="Create plan" />
+      <Page
+        back={{
+          label: "Today",
+          onPress: () => {
+            router.replace("/");
+          },
+        }}
+        title="New plan"
+      >
         <Notice
           message={failed.value.message}
           title="Plans unavailable"
           tone="danger"
         />
-      </AppScreen>
+      </Page>
     );
   }
 
   return Option.match(NewPlanStates.get(snapshot, "Screen.Form"), {
     onNone: () => (
-      <AppScreen contentStyle={styles.loadingScreen}>
+      <Page title="New plan">
         <LoadingView message="Loading plans" />
-      </AppScreen>
+      </Page>
     ),
     onSome: ({ hasExistingPlan }) => (
       <MealPlanForm
         action="create"
+        backLabel={backLabel}
         canNavigateBack={
           hasExistingPlan || snapshot.value.source === "settings"
         }
@@ -81,12 +94,3 @@ export default function NewPlanScreen() {
     ),
   });
 }
-
-const styles = StyleSheet.create({
-  loadingScreen: {
-    justifyContent: "center",
-  },
-  stateScreen: {
-    gap: spacing.lg,
-  },
-});

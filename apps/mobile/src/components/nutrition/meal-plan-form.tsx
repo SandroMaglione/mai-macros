@@ -6,21 +6,19 @@ import {
   nutrientTargetOptions,
 } from "@/lib/nutrient-target-label";
 import { formatNumber } from "@/lib/format";
-import { color, radius, shadow, spacing, tokens } from "@/theme/tokens";
-import { AppScreen } from "@/components/ui/app-screen";
-import { BottomActionBar } from "@/components/ui/bottom-action-bar";
+import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import { Button } from "@/components/ui/button";
+import { DisclosureCard } from "@/components/ui/disclosure-card";
 import { Field, NumberField } from "@/components/ui/field";
-import { IconButton } from "@/components/ui/icon-button";
-import { MaiHeader } from "@/components/ui/mai-header";
+import { Group } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
-import { SectionCard } from "@/components/ui/section-card";
+import { Page } from "@/components/ui/page";
+import { TextAction } from "@/components/ui/text-action";
 import { useChildMachine, useMachine } from "@/hooks/use-machine";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Option } from "effect";
-import { ChevronLeft, Plus, Save, Trash2 } from "lucide-react-native";
+import { ListPlus, Plus, Save, Trash2 } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
 type PlanTargetField = {
   readonly accentColor: string;
@@ -95,20 +93,20 @@ const nutrientTargetFields: readonly PlanTargetField[] = [
 
 export function MealPlanForm({
   action,
+  backLabel = "Back",
   canNavigateBack = true,
   errorMessage,
   initialPlan,
   isSubmitting,
-  layout = "screen",
   onBack,
   onSubmit,
 }: {
   readonly action: "create" | "edit";
+  readonly backLabel?: string;
   readonly canNavigateBack?: boolean;
   readonly errorMessage?: string;
   readonly initialPlan: Domain.Plan | null;
   readonly isSubmitting: boolean;
-  readonly layout?: "screen" | "embedded";
   readonly onBack: () => void;
   readonly onSubmit: (input: MealPlans.CreateMealPlanInput) => void;
 }) {
@@ -124,17 +122,75 @@ export function MealPlanForm({
     onSome: ({ value }) => value.meals,
   });
   const isCreating = action === "create";
-  const title = isCreating ? "Create plan" : "Edit plan";
-  const submitText = isCreating ? "Create plan" : "Save revised plan";
+  const title = isCreating
+    ? "New plan"
+    : initialPlan === null
+      ? "Edit plan"
+      : initialPlan.name;
+  const submitText = isCreating ? "Create plan" : "Save plan";
   const SubmitIcon = isCreating ? Plus : Save;
   const energyKcal = MealPlanFormMachine.calculateMealPlanEnergyKcalFromValues({
     values,
   });
-  const form = (
-    <View style={styles.form}>
+  const submitButton = (
+    <Button
+      disabled={isSubmitting}
+      icon={SubmitIcon}
+      loading={isSubmitting}
+      onPress={() => {
+        onSubmit(
+          MealPlanFormMachine.createMealPlanInputFromValues({
+            meals,
+            values,
+          })
+        );
+      }}
+      style={styles.footerButton}
+    >
+      {submitText}
+    </Button>
+  );
+
+  return (
+    <Page
+      back={canNavigateBack ? { label: backLabel, onPress: onBack } : undefined}
+      footer={submitButton}
+      title={title}
+    >
       {errorMessage === undefined ? null : (
         <Notice message={errorMessage} title="Plan not saved" tone="danger" />
       )}
+
+      <View style={styles.energyPanel}>
+        <View style={styles.energyValueGroup}>
+          <Text
+            accessibilityLabel={`${formatNumber({ maximumFractionDigits: 0, value: energyKcal })} kilocalories from the macros`}
+            maxFontSizeMultiplier={1.4}
+            numberOfLines={1}
+            style={styles.energyValue}
+          >
+            {formatNumber({
+              maximumFractionDigits: 0,
+              value: energyKcal,
+            })}
+            <Text style={styles.energyUnit}> kcal</Text>
+          </Text>
+          <Text style={styles.energyHint}>Worked out from the macros</Text>
+        </View>
+        <TargetRuleSelect
+          label="Calories"
+          rule={values.targetRules.energyKcal}
+          disabled={isSubmitting}
+          onSelect={(rule) => {
+            send(
+              MealPlanFormMachine.MealPlanFormEvents.ChangeTargetRule({
+                nutrient: "energyKcal",
+                rule,
+              })
+            );
+          }}
+        />
+      </View>
 
       <Field
         autoCapitalize="words"
@@ -154,8 +210,8 @@ export function MealPlanForm({
         value={values.name}
       />
 
-      <SectionCard style={styles.card} title="Macros">
-        <View style={styles.macroGrid}>
+      <Group title="Macros">
+        <View style={styles.targetGrid}>
           {macroTargetFields.map((field) => (
             <PlanTargetInput
               field={field}
@@ -182,184 +238,92 @@ export function MealPlanForm({
             />
           ))}
         </View>
-
-        <View style={styles.energyPanel}>
-          <View>
-            <Text style={styles.energyLabel}>Calories</Text>
-            <TargetRuleSelect
-              label="Calories"
-              rule={values.targetRules.energyKcal}
-              disabled={isSubmitting}
-              onSelect={(rule) => {
-                send(
-                  MealPlanFormMachine.MealPlanFormEvents.ChangeTargetRule({
-                    nutrient: "energyKcal",
-                    rule,
-                  })
-                );
-              }}
-            />
+        <DisclosureCard
+          detail={nutrientTargetFields.map((field) => field.label).join(", ")}
+          icon={ListPlus}
+          title="More targets"
+          tone="accent"
+        >
+          <View style={styles.targetGrid}>
+            {nutrientTargetFields.map((field) => (
+              <PlanTargetInput
+                field={field}
+                rule={values.targetRules[field.nutrient]}
+                onChangeRule={(rule) => {
+                  send(
+                    MealPlanFormMachine.MealPlanFormEvents.ChangeTargetRule({
+                      nutrient: field.nutrient,
+                      rule,
+                    })
+                  );
+                }}
+                isSubmitting={isSubmitting}
+                key={field.name}
+                onChangeText={(value) => {
+                  send(
+                    MealPlanFormMachine.MealPlanFormEvents.ChangeField({
+                      name: field.name,
+                      value,
+                    })
+                  );
+                }}
+                value={values[field.name]}
+              />
+            ))}
           </View>
-          <View style={styles.energyValueGroup}>
-            <Text
-              adjustsFontSizeToFit
-              numberOfLines={1}
-              style={styles.energyValue}
-            >
-              {formatNumber({
-                maximumFractionDigits: 2,
-                value: energyKcal,
-              })}
-            </Text>
-            <Text style={styles.energyUnit}>kcal</Text>
-          </View>
-        </View>
-      </SectionCard>
+        </DisclosureCard>
+      </Group>
 
-      <SectionCard style={styles.card} title="Nutrient targets">
-        <View style={styles.nutrientGrid}>
-          {nutrientTargetFields.map((field) => (
-            <PlanTargetInput
-              field={field}
-              rule={values.targetRules[field.nutrient]}
-              onChangeRule={(rule) => {
-                send(
-                  MealPlanFormMachine.MealPlanFormEvents.ChangeTargetRule({
-                    nutrient: field.nutrient,
-                    rule,
-                  })
-                );
-              }}
-              isSubmitting={isSubmitting}
-              key={field.name}
-              onChangeText={(value) => {
-                send(
-                  MealPlanFormMachine.MealPlanFormEvents.ChangeField({
-                    name: field.name,
-                    value,
-                  })
-                );
-              }}
-              value={values[field.name]}
-            />
-          ))}
-        </View>
-      </SectionCard>
-
-      <SectionCard style={styles.card} title="Meals">
-        <View style={styles.mealSection}>
-          {meals.map((meal, index) => (
-            <View key={meal.id ?? index} style={styles.mealItem}>
-              <View style={styles.mealRow}>
-                <Field
-                  autoCapitalize="words"
-                  autoCorrect={false}
-                  editable={!isSubmitting}
-                  onChangeText={(value) => {
-                    sendMeals(
-                      MealPlanFormMachine.MealPlanMealsEvents.ChangeMealName({
-                        index,
-                        value,
-                      })
-                    );
-                  }}
-                  placeholder="Meal name"
-                  returnKeyType="next"
-                  style={styles.mealNameField}
-                  value={meal.name}
-                />
-                <MealRemoveButton
-                  disabled={isSubmitting}
-                  index={index}
-                  onPress={() => {
-                    sendMeals(
-                      MealPlanFormMachine.MealPlanMealsEvents.RemoveMeal({
-                        index,
-                      })
-                    );
-                  }}
-                />
-              </View>
-              <View style={styles.mealDivider} />
-            </View>
-          ))}
-          <Button
+      <Group
+        action={
+          <TextAction
             disabled={isSubmitting}
             icon={Plus}
+            label="Add meal"
             onPress={() => {
               sendMeals(MealPlanFormMachine.MealPlanMealsEvents.AddMeal());
             }}
-            variant="secondary"
-          >
-            Add meal
-          </Button>
-        </View>
-      </SectionCard>
-    </View>
-  );
-  const submitButton = (
-    <Button
-      disabled={isSubmitting}
-      icon={SubmitIcon}
-      loading={isSubmitting}
-      onPress={() => {
-        onSubmit(
-          MealPlanFormMachine.createMealPlanInputFromValues({
-            meals,
-            values,
-          })
-        );
-      }}
-      style={styles.footerButton}
-    >
-      {submitText}
-    </Button>
-  );
-
-  if (layout === "embedded") {
-    return (
-      <KeyboardAwareScrollView
-        alwaysBounceVertical={false}
-        bottomOffset={spacing.lg}
-        contentContainerStyle={styles.embeddedContent}
-        keyboardShouldPersistTaps="handled"
-        style={styles.embeddedScroll}
+          />
+        }
+        title="Meals"
       >
-        {form}
-        <View style={styles.inlineSubmit}>{submitButton}</View>
-      </KeyboardAwareScrollView>
-    );
-  }
-
-  return (
-    <View style={styles.screen}>
-      <AppScreen
-        safeAreaEdges={["top"]}
-        scroll
-        contentStyle={styles.content}
-        scrollProps={{
-          keyboardShouldPersistTaps: "handled",
-        }}
-      >
-        <MaiHeader
-          action={
-            canNavigateBack ? (
-              <IconButton
-                accessibilityLabel="Back"
-                icon={ChevronLeft}
-                onPress={onBack}
-                variant="ghost"
+        <View style={styles.mealSection}>
+          {meals.map((meal, index) => (
+            <View key={meal.id ?? index} style={styles.mealRow}>
+              <Field
+                accessibilityLabel={`Meal ${index + 1} name`}
+                autoCapitalize="words"
+                autoCorrect={false}
+                editable={!isSubmitting}
+                onChangeText={(value) => {
+                  sendMeals(
+                    MealPlanFormMachine.MealPlanMealsEvents.ChangeMealName({
+                      index,
+                      value,
+                    })
+                  );
+                }}
+                placeholder="Meal name"
+                returnKeyType="next"
+                style={styles.mealNameField}
+                value={meal.name}
               />
-            ) : undefined
-          }
-          title={title}
-        />
-
-        {form}
-      </AppScreen>
-
-      <BottomActionBar>{submitButton}</BottomActionBar>
-    </View>
+              <MealRemoveButton
+                disabled={isSubmitting}
+                index={index}
+                onPress={() => {
+                  sendMeals(
+                    MealPlanFormMachine.MealPlanMealsEvents.RemoveMeal({
+                      index,
+                    })
+                  );
+                }}
+              />
+            </View>
+          ))}
+        </View>
+      </Group>
+    </Page>
   );
 }
 
@@ -450,42 +414,13 @@ function MealRemoveButton({
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: color.bg,
-  },
-  content: {
-    gap: spacing.lg,
-    paddingBottom: spacing.xxxl,
-  },
-  form: {
-    gap: spacing.lg,
-  },
-  embeddedScroll: {
-    flex: 1,
-  },
-  embeddedContent: {
-    gap: spacing.lg,
-    paddingBottom: spacing.xxl,
-  },
-  inlineSubmit: {
+  targetGrid: {
     flexDirection: "row",
-  },
-  card: {
-    borderRadius: radius.md,
-    backgroundColor: color.surface,
-    ...shadow.card,
-  },
-  macroGrid: {
-    gap: spacing.md,
-  },
-  nutrientGrid: {
-    gap: spacing.md,
+    flexWrap: "wrap",
+    columnGap: spacing.md,
+    rowGap: spacing.lg,
   },
   mealSection: {
-    gap: spacing.md,
-  },
-  mealItem: {
     gap: spacing.md,
   },
   mealRow: {
@@ -498,14 +433,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   mealRemoveButton: {
-    width: 36,
-    height: 36,
+    width: layout.minTapTarget,
+    height: layout.minTapTarget,
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: color.dangerBorder,
-    borderRadius: radius.pill,
+    borderRadius: radius.chip,
     backgroundColor: color.dangerBg,
   },
   mealRemoveButtonPressed: {
@@ -514,63 +447,40 @@ const styles = StyleSheet.create({
   mealRemoveButtonDisabled: {
     opacity: 0.48,
   },
-  mealDivider: {
-    height: 1,
-    backgroundColor: color.sheetBorder,
-  },
   targetField: {
-    flex: 1,
+    minWidth: spacing.huge * 2.5,
+    flexBasis: 0,
+    flexGrow: 1,
     gap: spacing.xs,
   },
   targetLabel: {
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.small,
+    fontWeight: textStyle.bodyStrong.fontWeight,
   },
   unit: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
+    ...textStyle.caption,
   },
   energyPanel: {
-    minHeight: 78,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.md,
-    marginTop: spacing.lg,
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    backgroundColor: color.field,
-  },
-  energyLabel: {
-    color: color.nutritionEnergy,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
-    textTransform: "uppercase",
   },
   energyValueGroup: {
     minWidth: 0,
     flexShrink: 1,
-    alignItems: "flex-end",
+    gap: spacing.xxs,
   },
   energyValue: {
-    maxWidth: 190,
+    ...textStyle.hero,
     color: color.nutritionEnergy,
-    fontSize: tokens.type.size.xxl,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xxl,
   },
   energyUnit: {
+    ...textStyle.heading,
     color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-    textTransform: "uppercase",
+  },
+  energyHint: {
+    ...textStyle.caption,
   },
   footerButton: {
     flex: 1,

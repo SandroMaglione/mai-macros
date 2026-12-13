@@ -1,13 +1,11 @@
-import { AppScreen } from "@/components/ui/app-screen";
-import { IconButton } from "@/components/ui/icon-button";
-import { AppHeader } from "@/components/ui/mai-header";
+import { Page } from "@/components/ui/page";
+import { TextAction } from "@/components/ui/text-action";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
-import { color, spacing } from "@/theme/tokens";
+import { dayBackLabel } from "@/lib/date-labels";
 import { Domain } from "@mai/nutrition";
 import { Option, Schema } from "effect";
-import { router } from "expo-router";
-import { ChevronLeft, Plus } from "lucide-react-native";
-import { StyleSheet, View } from "react-native";
+import { Redirect, router } from "expo-router";
+import { Plus } from "lucide-react-native";
 
 import { ManageFoodsPanelLoader } from "./edit";
 
@@ -16,97 +14,48 @@ const FoodsSearchParams = Schema.Struct({
 });
 
 export default function FoodsScreen() {
-  const dateKeyResult = useSchemaLocalSearchParams(FoodsSearchParams).pipe(
-    Option.match({
-      onNone: () => ({
-        _tag: "Invalid" as const,
-      }),
-      onSome: ({ dateKey }) => ({
-        _tag: "Valid" as const,
-        dateKey,
-      }),
-    })
-  ) satisfies
-    | {
-        readonly _tag: "Valid";
-        readonly dateKey: Domain.DateKey | undefined;
-      }
-    | {
-        readonly _tag: "Invalid";
-      };
-  const dateKey =
-    dateKeyResult._tag === "Valid" ? dateKeyResult.dateKey : undefined;
-  const panelDateKey = dateKeyResult._tag === "Valid" ? dateKey : undefined;
+  const search = useSchemaLocalSearchParams(FoodsSearchParams);
+
+  if (Option.isNone(search)) {
+    return <Redirect href="/" />;
+  }
+
+  const dateKey = search.value.dateKey;
 
   return (
-    <View style={styles.screen}>
-      <AppScreen
-        contentStyle={styles.content}
-        safeAreaEdges={["top", "bottom"]}
-        topSafeAreaColor={color.header}
-      >
-        <AppHeader
-          embedded
-          leading={
-            <IconButton
-              accessibilityLabel="Back to day"
-              icon={ChevronLeft}
-              onPress={() => {
-                if (dateKey === undefined) {
-                  router.replace("/");
-                  return;
-                }
+    <Page
+      back={{
+        label: dateKey === undefined ? "Today" : dayBackLabel({ dateKey }),
+        onPress: () => {
+          if (dateKey === undefined) {
+            router.replace("/");
+            return;
+          }
 
-                router.replace({
-                  pathname: "/days/[dateKey]",
-                  params: {
-                    dateKey,
-                  },
-                });
-              }}
-              variant="ghost"
-            />
-          }
-          shadow
-          style={styles.header}
-          title="Foods"
-          trailing={
-            <IconButton
-              accessibilityLabel="Create food"
-              icon={Plus}
-              onPress={() => {
-                router.push({
-                  pathname: "/foods/new",
-                  params: {
-                    source: "foods",
-                    ...(dateKey === undefined ? {} : { dateKey }),
-                  },
-                });
-              }}
-              variant="ghost"
-            />
-          }
+          router.replace({ pathname: "/days/[dateKey]", params: { dateKey } });
+        },
+      }}
+      flush
+      scroll={false}
+      title="Foods"
+      titleAction={
+        <TextAction
+          accessibilityLabel="Create food"
+          icon={Plus}
+          label="New food"
+          onPress={() => {
+            router.push({
+              pathname: "/foods/new",
+              params: {
+                source: "foods",
+                ...(dateKey === undefined ? {} : { dateKey }),
+              },
+            });
+          }}
         />
-
-        <ManageFoodsPanelLoader dateKey={panelDateKey} layout="embedded" />
-      </AppScreen>
-    </View>
+      }
+    >
+      <ManageFoodsPanelLoader dateKey={dateKey} />
+    </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: color.bg,
-  },
-  content: {
-    flex: 1,
-    gap: spacing.lg,
-    paddingHorizontal: 0,
-    paddingTop: spacing.lg,
-    paddingBottom: 0,
-  },
-  header: {
-    marginHorizontal: 0,
-  },
-});

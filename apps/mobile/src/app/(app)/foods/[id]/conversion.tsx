@@ -1,12 +1,12 @@
 import { MeasurementUnitSelect } from "@/components/nutrition/measurement-unit-select";
-import { AppScreen } from "@/components/ui/app-screen";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { NumberField } from "@/components/ui/field";
-import { IconButton } from "@/components/ui/icon-button";
+import { Group } from "@/components/ui/group";
 import { LoadingView } from "@/components/ui/loading-view";
-import { AppHeader } from "@/components/ui/mai-header";
-import { Notice } from "@/components/ui/notice";
-import { SectionCard } from "@/components/ui/section-card";
+import { Notice, RetryNotice } from "@/components/ui/notice";
+import { Page } from "@/components/ui/page";
+import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { formatNumber, formatShortDate } from "@/lib/format";
@@ -22,26 +22,12 @@ import {
   type ConversionValue,
   type FoodConversionData,
 } from "@/machines/food-conversion-machine";
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { color, spacing, textStyle } from "@/theme/tokens";
 import { Domain, Foods, Measurements } from "@mai/nutrition";
 import { Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import {
-  ChevronLeft,
-  RotateCcw,
-  Save,
-  ShieldAlert,
-  Trash2,
-  X,
-} from "lucide-react-native";
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Save, ShieldAlert, Trash2 } from "lucide-react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 const RouteParams = Schema.Struct({ id: Domain.FoodId });
 
@@ -62,28 +48,23 @@ function FoodConversionLoader({ foodId }: { readonly foodId: Domain.FoodId }) {
 
   if (state.path === "Loading") {
     return (
-      <AppScreen contentStyle={styles.centered}>
+      <Page back={_back} title="Weight and volume">
         <LoadingView message="Loading conversion" />
-      </AppScreen>
+      </Page>
     );
   }
 
   if (state.path === "Failed") {
     return (
-      <AppScreen contentStyle={styles.centered}>
-        <Notice message={state.value.message} tone="danger" />
-        <Button
-          icon={RotateCcw}
-          onPress={() => {
+      <Page back={_back} title="Weight and volume">
+        <RetryNotice
+          message={state.value.message}
+          onRetry={() => {
             send(FoodConversionLoaderEvents.Retry());
           }}
-        >
-          Try again
-        </Button>
-        <Button onPress={() => router.back()} variant="secondary">
-          Back
-        </Button>
-      </AppScreen>
+          title="Food unavailable"
+        />
+      </Page>
     );
   }
 
@@ -122,32 +103,49 @@ function FoodConversionScreen({ data }: { readonly data: FoodConversionData }) {
 
   return (
     <>
-      <ConversionPage food={food}>
-        <Notice
-          message="Define one real weight-to-volume equivalence for this food. It will be used whenever logged quantities and prices use different measurement types."
-          tone="neutral"
-        />
+      <Page
+        back={_back}
+        footer={
+          <Button
+            disabled={busy || !formIsValid || !hasChanges}
+            icon={Save}
+            loading={busy}
+            onPress={() => {
+              send(FoodConversionEvents.Submit());
+            }}
+            style={styles.action}
+          >
+            Save conversion
+          </Button>
+        }
+        subtitle={[food.name, food.brand]
+          .filter((part) => part !== undefined)
+          .join(" · ")}
+        title="Weight and volume"
+      >
+        <View style={styles.lead}>
+          <Text maxFontSizeMultiplier={1.4} style={styles.current}>
+            {conversionLabel ?? "Not set"}
+          </Text>
+          <Text style={styles.helpText}>
+            One weight-to-volume match for this food. Used when a quantity and a
+            price are measured differently.
+          </Text>
+        </View>
         {usage.mealEntryCount === 0 ? null : (
           <Notice
-            message={`Changing this conversion can recalculate ${usage.mealEntryCount} previous meal ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}.`}
+            message={`Changing it can recalculate ${usage.mealEntryCount} previous meal ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}.`}
             tone="warning"
           />
         )}
         {message === null ? null : (
           <Notice message={message} tone={messageTone} />
         )}
-        <SectionCard
-          subtitle={
-            conversionLabel === null
-              ? "No conversion has been defined yet."
-              : `Current conversion: ${conversionLabel}`
-          }
-          title="Weight and volume conversion"
-        >
+        <Group title={conversionLabel === null ? "Set it" : "Change it"}>
           <View style={styles.stack}>
             <NumberField
               editable={!busy}
-              label="Mass amount"
+              label="Weight"
               onChangeText={(value) => {
                 send(FoodConversionEvents.ChangeMassAmount({ value }));
               }}
@@ -169,7 +167,7 @@ function FoodConversionScreen({ data }: { readonly data: FoodConversionData }) {
             />
             <NumberField
               editable={!busy}
-              label="Equivalent volume"
+              label="Equals this volume"
               onChangeText={(value) => {
                 send(FoodConversionEvents.ChangeVolumeAmount({ value }));
               }}
@@ -190,33 +188,24 @@ function FoodConversionScreen({ data }: { readonly data: FoodConversionData }) {
               value={form.volumeAmount}
             />
             <Text style={styles.helpText}>
-              Example: for a density of 1.03 kg/L, enter 1.03 kg = 1 L.
+              For a density of 1.03 kg/L, enter 1.03 kg = 1 L.
             </Text>
           </View>
-        </SectionCard>
-        <Button
-          disabled={busy || !formIsValid || !hasChanges}
-          icon={Save}
-          loading={busy}
-          onPress={() => {
-            send(FoodConversionEvents.Submit());
-          }}
-        >
-          Save conversion
-        </Button>
+        </Group>
         {food.massVolumeConversion === undefined ? null : (
-          <Button
-            disabled={busy}
-            icon={Trash2}
-            onPress={() => {
-              send(FoodConversionEvents.Remove());
-            }}
-            variant="danger"
-          >
-            Remove conversion
-          </Button>
+          <View style={styles.remove}>
+            <TextAction
+              disabled={busy}
+              icon={Trash2}
+              label="Remove conversion"
+              onPress={() => {
+                send(FoodConversionEvents.Remove());
+              }}
+              tone="danger"
+            />
+          </View>
         )}
-      </ConversionPage>
+      </Page>
       <ReviewDialog
         food={food}
         form={form}
@@ -234,44 +223,6 @@ function FoodConversionScreen({ data }: { readonly data: FoodConversionData }) {
         }
       />
     </>
-  );
-}
-
-function ConversionPage({
-  children,
-  food,
-}: {
-  readonly children: React.ReactNode;
-  readonly food: Domain.Food;
-}) {
-  return (
-    <AppScreen
-      contentStyle={styles.pageContent}
-      safeAreaEdges={["top"]}
-      scroll
-      topSafeAreaColor={color.header}
-    >
-      <AppHeader
-        embedded
-        leading={
-          <IconButton
-            accessibilityLabel="Back"
-            icon={ChevronLeft}
-            onPress={() => router.back()}
-            variant="ghost"
-          />
-        }
-        shadow
-        title="Manage conversion"
-      />
-      <View style={styles.foodHeading}>
-        <Text style={styles.foodName}>{food.name}</Text>
-        {food.brand === undefined ? null : (
-          <Text style={styles.foodBrand}>{food.brand}</Text>
-        )}
-      </View>
-      <View style={styles.body}>{children}</View>
-    </AppScreen>
   );
 }
 
@@ -295,75 +246,46 @@ function ReviewDialog({
   const previousLabel = _conversionLabel(food.massVolumeConversion);
   const nextLabel = _conversionLabel(conversionFromForm(form));
   return (
-    <Modal
-      animationType="fade"
-      onRequestClose={onCancel}
-      transparent
+    <Dialog
+      actions={
+        <>
+          <Button
+            disabled={loading}
+            onPress={onCancel}
+            style={styles.action}
+            variant="secondary"
+          >
+            Back
+          </Button>
+          <Button
+            loading={loading}
+            onPress={onConfirm}
+            style={styles.action}
+            variant="danger"
+          >
+            Confirm change
+          </Button>
+        </>
+      }
+      icon={{ icon: ShieldAlert, tone: "warm" }}
+      onDismiss={loading ? null : onCancel}
+      subtitle={`Recalculates ${usage.mealEntryCount} previous meal ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}. This cannot be undone.`}
+      title="Review conversion change"
       visible={visible}
     >
-      <Pressable onPress={onCancel} style={styles.dialogBackdrop}>
-        <View style={styles.dialog} onStartShouldSetResponder={() => true}>
-          <View style={styles.dialogHeader}>
-            <ShieldAlert
-              color={color.warningText}
-              size={26}
-              strokeWidth={2.5}
-            />
-            <Text style={styles.dialogTitle}>Review conversion change</Text>
-            <IconButton
-              accessibilityLabel="Close review"
-              icon={X}
-              iconColor={color.textMuted}
-              iconSize={20}
-              onPress={onCancel}
-              variant="ghost"
-            />
-          </View>
-          <ScrollView
-            contentContainerStyle={styles.dialogScrollContent}
-            style={styles.dialogScroll}
-          >
-            <Text style={styles.dialogMessage}>
-              This will recalculate {usage.mealEntryCount} previous meal{" "}
-              {usage.mealEntryCount === 1 ? "entry" : "entries"}
-              {_usageDateRange(usage)}.
-            </Text>
-            <Text style={styles.dialogChange}>
-              {previousLabel ?? "No conversion"} →{" "}
-              {nextLabel ?? "No conversion"}
-            </Text>
-            <Text style={styles.dialogMessage}>
-              This operation cannot be undone.
-            </Text>
-          </ScrollView>
-          <View style={styles.actions}>
-            <Button
-              disabled={loading}
-              onPress={onCancel}
-              style={styles.action}
-              variant="secondary"
-            >
-              Back
-            </Button>
-            <Button
-              loading={loading}
-              onPress={onConfirm}
-              style={styles.action}
-              variant="danger"
-            >
-              Confirm change
-            </Button>
-          </View>
-        </View>
-      </Pressable>
-    </Modal>
+      <ScrollView style={styles.dialogScroll}>
+        <Text style={styles.dialogChange}>
+          {previousLabel ?? "No conversion"} → {nextLabel ?? "No conversion"}
+        </Text>
+      </ScrollView>
+    </Dialog>
   );
 }
 
 function _conversionLabel(conversion: ConversionValue | undefined) {
   return conversion === undefined
     ? null
-    : `${formatNumber({ maximumFractionDigits: 3, value: conversion.mass.amount })} ${conversion.mass.unit} = ${formatNumber({ maximumFractionDigits: 3, value: conversion.volume.amount })} ${conversion.volume.unit}`;
+    : `${formatNumber({ maximumFractionDigits: 3, value: conversion.mass.amount })} ${conversion.mass.unit} = ${formatNumber({ maximumFractionDigits: 3, value: conversion.volume.amount })} ${conversion.volume.unit === "l" ? "L" : conversion.volume.unit}`;
 }
 
 function _usageDateRange(usage: Foods.FoodEditUsage) {
@@ -376,80 +298,27 @@ function _usageDateRange(usage: Foods.FoodEditUsage) {
     : ` between ${firstDate} and ${formatShortDate({ dateKey: usage.lastDateKey })}`;
 }
 
+const _back = {
+  label: "Food",
+  onPress: () => {
+    router.back();
+  },
+};
+
 const styles = StyleSheet.create({
   action: { minWidth: 0, flex: 1 },
-  actions: { flexDirection: "row", gap: spacing.md },
-  body: { gap: spacing.lg, paddingHorizontal: spacing.lg },
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.lg,
-    padding: spacing.xl,
-  },
-  dialog: {
-    width: "100%",
-    maxHeight: "88%",
-    maxWidth: 480,
-    gap: spacing.lg,
-    borderWidth: 1,
-    borderColor: color.warningBorder,
-    borderRadius: radius.md,
-    padding: spacing.lg,
-    backgroundColor: color.sheet,
-  },
-  dialogBackdrop: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: spacing.xl,
-    backgroundColor: color.overlay,
+  current: {
+    ...textStyle.hero,
+    color: color.ok,
   },
   dialogChange: {
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
-  },
-  dialogHeader: {
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  dialogMessage: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
+    ...textStyle.heading,
   },
   dialogScroll: { flexShrink: 1 },
-  dialogScrollContent: { gap: spacing.lg },
-  dialogTitle: {
-    minWidth: 0,
-    flex: 1,
-    color: color.text,
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
-  },
-  foodBrand: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-  },
-  foodHeading: { gap: spacing.xs, paddingHorizontal: spacing.lg },
-  foodName: {
-    color: color.text,
-    fontSize: tokens.type.size.xl,
-    fontWeight: tokens.type.weight.semibold,
-  },
   helpText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.small,
   },
-  pageContent: { gap: spacing.lg, paddingHorizontal: 0 },
-  stack: { gap: spacing.md },
+  lead: { gap: spacing.sm },
+  remove: { alignItems: "flex-start" },
+  stack: { gap: spacing.lg },
 });
