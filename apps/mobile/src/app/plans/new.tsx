@@ -29,12 +29,7 @@ export default function NewPlanScreen() {
       onNone: () => ({
         _tag: "Invalid" as const,
       }),
-      onSome: (params) => ({
-        _tag: "Valid" as const,
-        dateKey: params.dateKey,
-        returnDateKey: params.returnDateKey,
-        source: params.source,
-      }),
+      onSome: (params) => ({ _tag: "Valid" as const, ...params }),
     })
   );
   const [snapshot, send] = useMachine(() =>
