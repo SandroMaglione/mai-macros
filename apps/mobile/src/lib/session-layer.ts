@@ -15,6 +15,7 @@ import type { HttpClient } from "effect/http";
 import Constants from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
 
+import { Navigation } from "@/machines/services/navigation";
 import {
   RestoredSession,
   Session,
@@ -129,6 +130,7 @@ export const SessionLayer = Layer.effect(
     const connection = yield* ServerConnection;
     const store = yield* SessionStore;
     const cache = yield* ReadCache;
+    const navigation = yield* Navigation;
     const reportedZone = yield* Ref.make<Option.Option<string>>(Option.none());
     const platform = yield* Effect.context<
       HttpClient.HttpClient | SecureRandom.SecureRandom | Digest.Digest
@@ -232,6 +234,11 @@ export const SessionLayer = Layer.effect(
             payload: { deviceName: _deviceName() },
           });
           yield* issued({ serverUrl, token: credential.token });
+          if (process.env.EXPO_PUBLIC_DEV_UPLOAD_DEVICE_DATA === "1") {
+            yield* navigation
+              .push({ pathname: "/device-data", params: { confirm: "1" } })
+              .pipe(Effect.delay("1 second"), Effect.forkDetach);
+          }
         }).pipe(
           Effect.mapError(_signInFailureFrom),
           Effect.provideContext(platform)

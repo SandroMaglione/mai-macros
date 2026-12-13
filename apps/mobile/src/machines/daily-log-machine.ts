@@ -7,6 +7,7 @@ import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Array, Duration, Effect, Match, Schema } from "effect";
 
+import { loadDayWeight } from "./daily-body-weight-machine.ts";
 import { reloadOnDataChange } from "./services/data-changes.ts";
 import { Navigation } from "./services/navigation.ts";
 
@@ -76,7 +77,10 @@ export const DailyLogRouteEvents = Machine.events({
 const _loadDay = ({ dateKey }: { readonly dateKey: Domain.DateKey }) =>
   Effect.gen(function* () {
     const views = yield* NutritionViews.NutritionViews;
-    const view = yield* views.day({ input: { dateKey } });
+    const [view] = yield* Effect.all(
+      [views.day({ input: { dateKey } }), Effect.exit(loadDayWeight(dateKey))],
+      { concurrency: "unbounded" }
+    );
 
     return {
       comparisons: MealComparisons.buildBaselines({

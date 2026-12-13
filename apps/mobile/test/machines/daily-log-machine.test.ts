@@ -6,6 +6,7 @@ import {
   MealEntries,
   Store,
 } from "@mai/nutrition";
+import * as BodyWeights from "@mai/nutrition/services/body-weights";
 import * as DailyLogs from "@mai/nutrition/services/daily-logs";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
 import * as NutritionViews from "@mai/nutrition/services/nutrition-views";
@@ -137,6 +138,10 @@ const _servicesLayer = ({
     NutritionViews.NutritionViews.layer,
     Layer.mergeAll(
       Layer.succeed(DataChanges, { changes }),
+      Layer.mock(BodyWeights.BodyWeights, {
+        findByDate: () => Effect.succeed(null),
+        listRange: () => Effect.succeed([]),
+      }),
       Layer.mock(DailyLogs.DailyLogs, {
         open: ({ input }) => {
           calls.open.push(input);

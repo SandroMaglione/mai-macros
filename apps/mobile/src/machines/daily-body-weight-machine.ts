@@ -23,7 +23,7 @@ function _entryInput({
       });
 }
 
-const _loadWeight = (dateKey: Domain.DateKey) =>
+export const loadDayWeight = (dateKey: Domain.DateKey) =>
   Effect.gen(function* () {
     const bodyWeights = yield* BodyWeights.BodyWeights;
     const { entry, earlierEntries } = yield* Effect.all(
@@ -92,7 +92,7 @@ export const DailyBodyWeightMachine = Machine.make({
   input: Schema.Struct({ dateKey: Domain.DateKey }),
   streams: {
     reloadWeight: (dateKey: Domain.DateKey) =>
-      reloadOnDataChange(_loadWeight(dateKey)),
+      reloadOnDataChange(loadDayWeight(dateKey)),
   },
   effects: {
     deleteWeight: (dateKey: Domain.DateKey) =>
@@ -101,7 +101,7 @@ export const DailyBodyWeightMachine = Machine.make({
 
         yield* bodyWeights.delete({ input: { dateKey } });
       }),
-    loadWeight: _loadWeight,
+    loadWeight: loadDayWeight,
     saveWeight: (input: {
       readonly dateKey: Domain.DateKey;
       readonly weightInput: string;

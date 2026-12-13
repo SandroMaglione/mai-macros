@@ -42,8 +42,10 @@ export const WebSocketRevisionTransport: RevisionTransport = {
     Stream.callback<Revision, RevisionSocketFailure>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
-          const url = new URL("/sync/socket", credentials.serverUrl);
-          url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+          const url = new URL(
+            "/sync/socket",
+            credentials.serverUrl.replace(/^http/, "ws")
+          );
           const socket = new HeaderWebSocket(url.toString(), undefined, {
             headers: {
               authorization: `Bearer ${Redacted.value(credentials.token)}`,

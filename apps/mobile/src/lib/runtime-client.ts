@@ -10,6 +10,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 
 import { AccountLayer } from "./account-layer.ts";
+import { NavigationLayer } from "./navigation-layer.ts";
 import { LegacyDeviceDatabaseLayer } from "./legacy-device-database.ts";
 import { DataChangesLayer, LiveConnection } from "./live-connection-layer.ts";
 import { ReactNativeCryptoLayer } from "./react-native-crypto.ts";
@@ -64,7 +65,8 @@ const PlatformLayer = Layer.mergeAll(
   Gzip.Gzip.Default,
   ServerConnection.layer,
   ReadCache.layer,
-  SessionStore.layer
+  SessionStore.layer,
+  NavigationLayer
 );
 
 const AppServicesLayer = Layer.mergeAll(
