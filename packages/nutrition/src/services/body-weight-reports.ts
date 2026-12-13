@@ -328,6 +328,7 @@ export class BodyWeightReports extends Context.Service<BodyWeightReports>()(
                     const day = Number(dayString);
                     const date = new Date(Date.UTC(year, month - 1, day, 12));
                     const weekday = new Intl.DateTimeFormat("en-US", {
+                      timeZone: "UTC",
                       weekday: "long",
                     }).format(date);
 
@@ -548,6 +549,7 @@ function _formatDateKey({ dateKey }: { readonly dateKey: DateKey }) {
   return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
+    timeZone: "UTC",
     year: "numeric",
   }).format(date);
 }

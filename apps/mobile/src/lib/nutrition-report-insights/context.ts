@@ -13,6 +13,7 @@ import type {
 const insightDateFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
+  timeZone: "UTC",
   year: "numeric",
 });
 

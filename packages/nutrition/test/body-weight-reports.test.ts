@@ -1,5 +1,5 @@
 import { Effect, Layer, Schema } from "effect";
-import { assert, describe, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, it } from "vitest";
 
 import { BodyWeightReports, Domain, Store } from "../src/index.ts";
 
@@ -183,6 +183,78 @@ describe("BodyWeightReports", () => {
     assert.equal(staleReport.weightedWeightKilograms, null);
   });
 });
+
+describe.each(["Pacific/Auckland", "Pacific/Kiritimati", "Pacific/Pago_Pago"])(
+  "BodyWeightReports with the device in %s",
+  (timeZone) => {
+    const originalTimeZone = process.env.TZ;
+
+    beforeEach(() => {
+      process.env.TZ = timeZone;
+    });
+
+    afterEach(() => {
+      if (originalTimeZone === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = originalTimeZone;
+      }
+    });
+
+    it("names the weekday and dates of each entry's calendar date", async () => {
+      assert.equal(
+        new Intl.DateTimeFormat().resolvedOptions().timeZone,
+        timeZone
+      );
+
+      const entries = await Effect.runPromise(
+        Effect.forEach(
+          Array.from({ length: 14 }, (_, index) => ({
+            dateKey: `2026-06-${String(index + 1).padStart(2, "0")}`,
+            weightKilograms: 84 - index * 0.2 + (index % 7 === 2 ? 1 : 0),
+          })),
+          ({ dateKey, weightKilograms }) =>
+            Schema.decodeEffect(Domain.BodyWeightEntry)({
+              createdAt: 0,
+              dateKey,
+              updatedAt: 0,
+              weightKilograms,
+            })
+        )
+      );
+      const report = await Effect.runPromise(
+        Effect.gen(function* () {
+          const reports = yield* BodyWeightReports.BodyWeightReports;
+
+          return yield* reports.getRange({
+            input: {
+              endDateKey: "2026-06-14",
+              startDateKey: "2026-06-01",
+            },
+          });
+        }).pipe(
+          Effect.provide(
+            BodyWeightReportsTestLayer({
+              stores: {
+                ...emptyStores,
+                bodyWeightEntries: entries,
+              },
+            })
+          )
+        )
+      );
+
+      assert.deepEqual(
+        report.insights.map((insight) => insight.text),
+        [
+          "Your weighted trend is down 1.1 kg over 13 days.",
+          "The largest trend shift moved down 1.2 kg from 3 Jun 2026 to 14 Jun 2026.",
+          "Sunday entries average 1.2 kg below your trend.",
+        ]
+      );
+    });
+  }
+);
 
 function BodyWeightReportsTestLayer({
   stores,
