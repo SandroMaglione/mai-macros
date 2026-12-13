@@ -38,6 +38,8 @@ const RequestCookieOptions = {
 
 const PkceChallengePattern = /^[A-Za-z0-9_-]{43}$/;
 
+const MaxStateLength = 2048;
+
 export const mcpResourceOf = (origin: string) => `${origin}${McpPath}`;
 
 const _withoutPort = (uri: string) => {
@@ -131,6 +133,14 @@ export const OAuthHandlers = HttpApiBuilder.group(
           ) {
             return _invalidRequestPage(
               "The app asked to return to an address it did not register, or one this server does not allow."
+            );
+          }
+          if (
+            query.state !== undefined &&
+            query.state.length > MaxStateLength
+          ) {
+            return _invalidRequestPage(
+              "The app sent a state value this server does not accept. Start connecting again from the app."
             );
           }
           const refuse = (options: {

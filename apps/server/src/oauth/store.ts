@@ -210,6 +210,19 @@ export class OAuthStore extends Context.Service<
           WHERE approved_at IS NULL
         `,
       });
+      const evictOldestUnapproved = (count: number) =>
+        sql`
+          DELETE FROM mai_server_oauth_clients WHERE client_id IN (
+            SELECT client_id FROM mai_server_oauth_clients
+            WHERE approved_at IS NULL
+              AND client_id NOT IN (
+                SELECT client_id FROM mai_server_oauth_requests
+                WHERE owner_verified_at IS NOT NULL
+              )
+            ORDER BY created_at ASC, client_id ASC
+            LIMIT ${count}
+          )
+        `;
       const requestColumns = sql.literal(`
         id, client_id AS clientId, redirect_uri AS redirectUri,
         code_challenge AS codeChallenge, state,
@@ -392,17 +405,24 @@ export class OAuthStore extends Context.Service<
         }
         const now = yield* Clock.currentTimeMillis;
         yield* removeExpired(now);
-        const pending = yield* countUnapproved({}).pipe(
+        const unapproved = countUnapproved({}).pipe(
           Effect.catchTags({
             NoSuchElementError: Effect.die,
             SchemaError: Effect.die,
           })
         );
+        const waiting = yield* unapproved;
+        if (waiting.count >= MaxUnapprovedClients) {
+          yield* evictOldestUnapproved(
+            waiting.count - MaxUnapprovedClients + 1
+          );
+        }
+        const pending = yield* unapproved;
         if (pending.count >= MaxUnapprovedClients) {
           return yield* new OAuthTooManyRegistrations({
             error: "temporarily_unavailable",
             error_description:
-              "Too many clients are waiting for approval. Try again tomorrow.",
+              "Too many clients are waiting for the owner's approval. Try again in a few minutes.",
           });
         }
         const clientId = `mai_client_${yield* secrets.identifier}`;

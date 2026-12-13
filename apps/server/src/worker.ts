@@ -28,6 +28,14 @@ const OAuthMachinePaths: Record<string, string> = {
   [McpPath]: "mcp-unauthenticated",
 };
 
+const BearerIgnoringPrefixes: readonly string[] = [
+  "/auth/",
+  "/oauth/",
+  "/.well-known/",
+];
+
+const BearerCheckingPaths: readonly string[] = ["/auth/logout"];
+
 const _json = ({
   status,
   error,
@@ -60,7 +68,12 @@ const Forward = HttpRouter.add("*", "/*", (request) =>
     const client = request.headers["cf-connecting-ip"] ?? "unknown";
     const authorization = request.headers.authorization;
     const web = yield* HttpServerRequest.toWeb(request);
-    if (authorization === undefined || !hasServerToken(authorization)) {
+    const wellFormed =
+      authorization !== undefined && hasServerToken(authorization);
+    const ignoresBearer =
+      !BearerCheckingPaths.includes(path) &&
+      BearerIgnoringPrefixes.some((prefix) => path.startsWith(prefix));
+    if (!wellFormed || ignoresBearer) {
       const machineClass = Option.fromNullishOr(OAuthMachinePaths[path]);
       const outcome = yield* Effect.promise(() =>
         Option.match(machineClass, {
@@ -73,13 +86,13 @@ const Forward = HttpRouter.add("*", "/*", (request) =>
       if (!outcome.success) {
         return _json({ status: 429, error: "rate_limited" });
       }
-      if (path === McpPath) {
+      if (!wellFormed && path === McpPath) {
         return mcpChallenge({
           origin: new URL(web.url).origin,
           invalidToken: authorization !== undefined,
         });
       }
-      if (authorization !== undefined) {
+      if (!wellFormed && authorization !== undefined) {
         return yield* unauthenticatedResponse({
           path,
           method: request.method,

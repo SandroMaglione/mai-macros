@@ -14,12 +14,16 @@ import { Tool, Toolkit } from "effect/ai";
 import { CurrentCaller } from "../caller.ts";
 import { ToolRefused } from "./errors.ts";
 
-const DateInput = Schema.String.annotate({
+const InputText = Schema.String.check(Schema.isMaxLength(200));
+
+const NoteText = Schema.String.check(Schema.isMaxLength(500));
+
+const DateInput = Schema.String.check(Schema.isMaxLength(32)).annotate({
   description:
     "The diary day: YYYY-MM-DD, or today or yesterday. Omit for today. Today is the owner's day in the time zone stored on the server, not yours.",
 });
 
-const MealInput = Schema.String.annotate({
+const MealInput = InputText.annotate({
   description:
     "The meal by the name the owner's plan uses, such as Lunch, in any letter case. Omit it when the owner did not say: the server then picks the meal the current time belongs to in the owner's time zone, and the result says so.",
 });
@@ -282,14 +286,14 @@ export type RepeatableMeals = typeof RepeatableMeals.Type;
 
 export const CatalogEntryInput = Schema.Struct({
   kind: Schema.Literal("catalog"),
-  foodId: Schema.String.annotate({
+  foodId: InputText.annotate({
     description: "A foodId from search_foods.",
   }),
   grams: Schema.optional(Amount).annotate({
     description: "The amount in grams. Give grams, milliliters or portion.",
   }),
   milliliters: Schema.optional(Amount),
-  portion: Schema.optional(Schema.String).annotate({
+  portion: Schema.optional(InputText).annotate({
     description: "A portion name or portionId the food lists, such as Slice.",
   }),
   count: Schema.optional(Amount).annotate({
@@ -312,13 +316,13 @@ const OneOffNutrientFields = {
 
 export const OneOffEntryInput = Schema.Struct({
   kind: Schema.Literal("one-off"),
-  name: Schema.String,
-  amountDescription: Schema.String.annotate({
+  name: InputText,
+  amountDescription: InputText.annotate({
     description: "The amount in words, such as 1 bowl or about 300 g.",
   }),
   ...OneOffNutrientFields,
   nutrientAccuracy: NutrientAccuracy,
-  note: Schema.optional(Schema.String),
+  note: Schema.optional(NoteText),
 }).annotate({
   description:
     "Values for the whole amount eaten, not per 100 g. Leave out a nutrient you do not know; it is stored as unknown, not zero.",
@@ -349,7 +353,7 @@ export const SearchFoods = Tool.make("search_foods", {
   description:
     "Search the owner's food catalog by name or brand, before logging a catalog food or creating one. Returns the best matches with nutrients per 100 g (or 100 ml) and the named portions each food has. Prefer a match here to a one-off entry.",
   parameters: Schema.Struct({
-    query: Schema.String.annotate({
+    query: InputText.annotate({
       description: "Words of the name or brand, such as greek yogurt.",
     }),
     limit: Schema.optional(Schema.Number).annotate({
@@ -387,10 +391,10 @@ export const GetPeriodSummary = Tool.make("get_period_summary", {
       "last-month",
       "range",
     ]),
-    startDate: Schema.optional(Schema.String).annotate({
+    startDate: Schema.optional(InputText).annotate({
       description: "YYYY-MM-DD, only with period range.",
     }),
-    endDate: Schema.optional(Schema.String).annotate({
+    endDate: Schema.optional(InputText).annotate({
       description: "YYYY-MM-DD, only with period range.",
     }),
   }),
@@ -433,7 +437,7 @@ export const LogMeal = Tool.make("log_meal", {
   parameters: Schema.Struct({
     date: Schema.optional(DateInput),
     meal: Schema.optional(MealInput),
-    time: Schema.optional(Schema.String).annotate({
+    time: Schema.optional(InputText).annotate({
       description:
         "HH:MM in the owner's local time, when the owner said when they ate but not which meal.",
     }),
@@ -454,7 +458,7 @@ export const RepeatMeal = Tool.make("repeat_meal", {
     "Copy every entry of a meal on an earlier day into a meal of another day (today by default), with the same amounts and accuracy. Use list_repeatable_meals to find one.",
   parameters: Schema.Struct({
     fromDate: DateInput,
-    fromMeal: Schema.String.annotate({
+    fromMeal: InputText.annotate({
       description: "The source meal's name on fromDate.",
     }),
     date: Schema.optional(DateInput),
@@ -504,7 +508,7 @@ export const RecordEventTool = Tool.make("record_event", {
   description:
     "Record one of the events the owner tracks (get_day lists them in eventTypes) on a day: now for today, or on an earlier day.",
   parameters: Schema.Struct({
-    event: Schema.String.annotate({
+    event: InputText.annotate({
       description: "The event's name, as get_day lists it.",
     }),
     date: Schema.optional(DateInput),
@@ -521,8 +525,8 @@ export const CreateFood = Tool.make("create_food", {
   description:
     "Add a food to the catalog from a nutrition label: values per 100 g (or per 100 ml), the brand, and optionally the serving size as a named portion. Search the catalog first. When a food with the same name and brand exists, this refuses and names it; set confirmedDistinct only when the owner confirms it is a different product.",
   parameters: Schema.Struct({
-    name: Schema.String,
-    brand: Schema.optional(Schema.String),
+    name: InputText,
+    brand: Schema.optional(InputText),
     per: Schema.optional(Schema.Literals(["100 g", "100 ml"])).annotate({
       description: "What the values refer to. Default 100 g.",
     }),
@@ -534,7 +538,7 @@ export const CreateFood = Tool.make("create_food", {
     sugarGrams: Schema.optional(Schema.Number),
     saturatedFatGrams: Schema.optional(Schema.Number),
     saltGrams: Schema.optional(Schema.Number),
-    servingName: Schema.optional(Schema.String).annotate({
+    servingName: Schema.optional(InputText).annotate({
       description: "The label's serving, such as Bar or Slice.",
     }),
     servingGrams: Schema.optional(Schema.Number).annotate({
@@ -554,14 +558,14 @@ export const EditEntry = Tool.make("edit_entry", {
   description:
     "Change the amount of an entry this connection recorded (loggedByThisConnection in get_day), or a one-off's description and values. Entries the owner recorded cannot be changed here.",
   parameters: Schema.Struct({
-    entryId: Schema.String,
+    entryId: InputText,
     grams: Schema.optional(Amount),
     milliliters: Schema.optional(Amount),
-    portion: Schema.optional(Schema.String),
+    portion: Schema.optional(InputText),
     count: Schema.optional(Amount),
     amountAccuracy: Schema.optional(AmountAccuracy),
-    name: Schema.optional(Schema.String),
-    amountDescription: Schema.optional(Schema.String),
+    name: Schema.optional(InputText),
+    amountDescription: Schema.optional(InputText),
     energyKcal: Schema.optional(Schema.Number),
     proteinGrams: Schema.optional(Schema.Number),
     carbsGrams: Schema.optional(Schema.Number),
@@ -584,7 +588,7 @@ export const DeleteEntry = Tool.make("delete_entry", {
   description:
     "Delete an entry this connection recorded. Entries the owner recorded cannot be deleted here. Undo brings it back.",
   parameters: Schema.Struct({
-    entryId: Schema.String,
+    entryId: InputText,
     idempotencyKey: IdempotencyKey,
   }),
   success: ChangedEntry,

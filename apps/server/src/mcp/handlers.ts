@@ -76,7 +76,7 @@ import {
 import {
   normalizeText,
   sameFood,
-  searchScore,
+  searchScorer,
   textWords,
 } from "./text-matching.ts";
 import { runToolWrite } from "./tool-writes.ts";
@@ -313,11 +313,9 @@ const _services = Effect.gen(function* () {
       });
       const usedAt = (food: Food) =>
         Option.getOrElse(MutableHashMap.get(lastUsed, food.id), () => 0);
+      const score = searchScorer(options.query);
       const scored = all
-        .map((food) => ({
-          food,
-          score: searchScore({ food, query: options.query }),
-        }))
+        .map((food) => ({ food, score: score(food) }))
         .filter((item) => item.score > 0);
       const ranked = Array.sort(
         scored,

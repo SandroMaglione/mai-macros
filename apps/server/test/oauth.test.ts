@@ -681,23 +681,80 @@ describe("oauth for MCP clients", () => {
     }).pipe(Effect.scoped, Effect.provide(Server))
   );
 
-  it.effect("caps clients that are waiting for approval", () =>
+  it.effect(
+    "replaces the oldest waiting client when too many wait for approval",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* _registered([ClaudeCallback]);
+        const statuses = yield* Effect.forEach(
+          Array.from({ length: 20 }, (_, index) => index),
+          () =>
+            _register({ redirectUris: [ClaudeCallback] }).pipe(
+              Effect.map((response) => response.status)
+            )
+        );
+        expect(statuses.every((status) => status === 201)).toBe(true);
+        const challenge = yield* _codeChallenge(CodeVerifier);
+        const evicted = yield* _get({
+          path: _authorizePath(
+            _authorizeQuery({
+              clientId: first.client_id,
+              redirectUri: ClaudeCallback,
+              challenge,
+            })
+          ),
+        });
+        expect(evicted.status).toBe(400);
+        const latest = yield* _registered([ClaudeCallback]);
+        const kept = yield* _get({
+          path: _authorizePath(
+            _authorizeQuery({
+              clientId: latest.client_id,
+              redirectUri: ClaudeCallback,
+              challenge,
+            })
+          ),
+        });
+        expect(kept.status).toBe(302);
+      }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect("keeps a client the owner is approving while others register", () =>
     Effect.gen(function* () {
+      const client = yield* _registered([ClaudeCallback]);
+      const page = yield* _consentPage({
+        clientId: client.client_id,
+        redirectUri: ClaudeCallback,
+      });
       const statuses = yield* Effect.forEach(
-        Array.from({ length: 21 }, (_, index) => index),
+        Array.from({ length: 25 }, (_, index) => index),
         () =>
           _register({ redirectUris: [ClaudeCallback] }).pipe(
             Effect.map((response) => response.status)
           )
       );
-      expect(statuses.slice(0, 20).every((status) => status === 201)).toBe(
-        true
-      );
-      expect(statuses[20]).toBe(429);
-      const owner = yield* ownerObject;
-      yield* owner.setNow(Date.now() + 25 * 60 * 60 * 1000);
-      const later = yield* _register({ redirectUris: [ClaudeCallback] });
-      expect(later.status).toBe(201);
+      expect(statuses.every((status) => status === 201)).toBe(true);
+      const decided = yield* _decide(page);
+      expect(decided.status).toBe(303);
+    }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect("refuses an oversized state without redirecting", () =>
+    Effect.gen(function* () {
+      const client = yield* _registered([ClaudeCallback]);
+      const challenge = yield* _codeChallenge(CodeVerifier);
+      const refused = yield* _get({
+        path: _authorizePath({
+          ..._authorizeQuery({
+            clientId: client.client_id,
+            redirectUri: ClaudeCallback,
+            challenge,
+          }),
+          state: "s".repeat(2049),
+        }),
+      });
+      expect(refused.status).toBe(400);
+      expect(refused.headers.get("location")).toBeNull();
     }).pipe(Effect.scoped, Effect.provide(Server))
   );
 });

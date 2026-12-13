@@ -427,6 +427,24 @@ describe("authentication", () => {
     }).pipe(Effect.scoped, Effect.provide(OwnerServer))
   );
 
+  it.effect("limits sign-in paths whatever bearer the request carries", () =>
+    Effect.gen(function* () {
+      const statuses = yield* _repeat({
+        times: AuthRateLimit + 5,
+        effect: _rawStatus({
+          path: "/auth/github/start",
+          method: "GET",
+          headers: {
+            authorization: `Bearer mai_${"0".repeat(20)}_${"A".repeat(43)}`,
+          },
+          body: null,
+        }),
+      });
+      expect(statuses[0]).not.toBe(429);
+      expect(statuses).toContain(429);
+    }).pipe(Effect.scoped, Effect.provide(OwnerServer))
+  );
+
   it.effect("answers a token without the server's format in the Worker", () =>
     Effect.gen(function* () {
       expect(

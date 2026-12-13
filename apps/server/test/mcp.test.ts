@@ -338,6 +338,14 @@ describe("mcp endpoint", () => {
             arguments: { query: "  " },
             expect: /Give some words/,
           });
+          const oversized = yield* callTool({
+            name: "search_foods",
+            arguments: { query: "honey ".repeat(2000) },
+          }).pipe(
+            Effect.map((call) => call.isError),
+            Effect.catch(() => Effect.succeed(true))
+          );
+          expect(oversized).toBe(true);
 
           yield* _logOats({
             foodId: oats.id,
