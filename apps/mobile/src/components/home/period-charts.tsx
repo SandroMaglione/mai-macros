@@ -1,54 +1,48 @@
 import { niceLinearDomain } from "@/lib/format";
 import {
   formatDayMonth,
-  formatKcal,
-  formatKilograms,
-  formatWeekdayInitial,
+  formatWeekdayShort,
   weekBarKind,
   weekDayAccessibilityLabel,
+  type WeekBarKind,
 } from "@/lib/period-labels";
 import {
+  chartColor,
   color,
   estimatedNutrientOpacity,
-  radius,
+  layout,
   spacing,
-  tokens,
+  textStyle,
 } from "@/theme/tokens";
 import type * as Domain from "@mai/nutrition/domain";
 import type * as PeriodSummary from "@mai/nutrition/period-summary";
 import {
   Circle as SkiaCircle,
   DashPathEffect,
+  LinearGradient,
   Line as SkiaLine,
-  Rect as SkiaRect,
   RoundedRect,
+  vec,
 } from "@shopify/react-native-skia";
-import { HashMap, Option } from "effect";
+import { ArrowDown, ArrowUp, Check, Moon } from "lucide-react-native";
 import { Fragment } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { CartesianChart, Line, Scatter } from "victory-native";
+import { Area, CartesianChart, Line } from "victory-native";
 
-const weekChartHeight = 150;
-const weekChartPadding = { bottom: 0, left: 0, right: 0, top: 14 } as const;
-const rangeChartHeight = 150;
-const rangeChartPadding = { bottom: 10, left: 6, right: 46, top: 12 } as const;
+const weekChartHeight = 210;
+const weekChartTop = 14;
+const weekBarMaxWidth = 28;
+const weekMarkerSize = 16;
+const trendChartPadding = { bottom: 6, left: 4, right: 8, top: 8 } as const;
 
-const _plotTop = ({
-  height,
-  maximum,
-  minimum,
-  padding,
-  value,
-}: {
-  readonly height: number;
-  readonly maximum: number;
-  readonly minimum: number;
-  readonly padding: { readonly bottom: number; readonly top: number };
-  readonly value: number;
-}) =>
-  padding.top +
-  (1 - (value - minimum) / (maximum - minimum)) *
-    (height - padding.top - padding.bottom);
+type _WeekTone = "ok" | "over" | "under" | "plain";
+
+const _weekToneColor = {
+  ok: color.ok,
+  over: color.warm,
+  plain: color.accent,
+  under: color.cool,
+} as const satisfies Record<_WeekTone, string>;
 
 export function WeekCaloriesChart({
   days,
@@ -60,29 +54,35 @@ export function WeekCaloriesChart({
   const bars = days.map((day, index) => {
     const energy = day.nutrients.energyKcal;
     const total = energy.value ?? 0;
-    const estimated = Math.min(total, energy.estimatedValue);
+    const tone: _WeekTone =
+      energy.status === "on-target"
+        ? "ok"
+        : energy.status === "above"
+          ? "over"
+          : energy.status === "below"
+            ? "under"
+            : "plain";
 
     return {
       day,
-      estimated,
+      estimated: Math.min(total, energy.estimatedValue),
       index,
       kind: weekBarKind({ day }),
-      recorded: total - estimated,
       target: energy.target,
+      tone,
       total,
     };
   });
   const targets = bars.flatMap((bar) =>
     bar.target === null ? [] : [bar.target]
   );
-  const lastTarget = targets.at(-1) ?? null;
   const [, maximum] = niceLinearDomain({
     domain: [
       0,
-      Math.max(1, ...bars.map((bar) => bar.total), ...targets) * 1.05,
+      Math.max(1, ...bars.map((bar) => bar.total), ...targets) * 1.06,
     ],
   });
-  const missingHeight = lastTarget ?? maximum * 0.6;
+  const placeholderValue = targets.at(-1) ?? maximum * 0.7;
   const data = bars.map((bar) => ({ total: bar.total, x: bar.index }));
 
   return (
@@ -92,88 +92,70 @@ export function WeekCaloriesChart({
           data={data}
           domain={{ x: [-0.5, bars.length - 0.5], y: [0, maximum] }}
           frame={{
-            lineColor: color.divider,
+            lineColor: color.transparent,
             lineWidth: { bottom: 0, left: 0, right: 0, top: 0 },
           }}
-          padding={weekChartPadding}
+          padding={{ bottom: 0, left: 0, right: 0, top: weekChartTop }}
           xKey="x"
           yKeys={["total"]}
         >
           {({ chartBounds, xScale, yScale }) => {
             const columnWidth =
               (chartBounds.right - chartBounds.left) / bars.length;
-            const barWidth = Math.min(34, columnWidth * 0.62);
+            const barWidth = Math.min(weekBarMaxWidth, columnWidth * 0.6);
+            const corner = barWidth / 2;
             const baseline = yScale(0);
+            const pillTop = (value: number) =>
+              Math.min(baseline - barWidth, yScale(value));
 
             return (
               <>
-                <SkiaRect
-                  color={color.divider}
-                  height={1}
-                  width={chartBounds.right - chartBounds.left}
-                  x={chartBounds.left}
-                  y={baseline}
-                />
                 {bars.map((bar) => {
                   const x = xScale(bar.index) - barWidth / 2;
 
                   if (bar.kind === "missing" || bar.kind === "not-recorded") {
+                    const top = pillTop(placeholderValue);
+
                     return (
                       <RoundedRect
-                        color={color.textSubtle}
-                        height={baseline - yScale(missingHeight)}
+                        color={color.textMuted}
+                        height={baseline - top}
                         key={bar.day.dateKey}
-                        r={4}
-                        strokeWidth={1.2}
+                        r={corner}
+                        strokeWidth={1.4}
                         style="stroke"
                         width={barWidth}
                         x={x}
-                        y={yScale(missingHeight)}
+                        y={top}
                       >
-                        <DashPathEffect intervals={[4, 4]} />
+                        <DashPathEffect intervals={[4, 5]} />
                       </RoundedRect>
                     );
                   }
 
-                  if (bar.kind === "counted" && bar.total > 0) {
-                    const top = yScale(bar.total);
-                    const recordedTop = yScale(bar.recorded);
-
+                  if (bar.kind === "fasting") {
                     return (
-                      <Fragment key={bar.day.dateKey}>
-                        <RoundedRect
-                          color={color.primary}
-                          height={baseline - top}
-                          opacity={
-                            bar.estimated > 0 ? estimatedNutrientOpacity : 1
-                          }
-                          r={4}
-                          width={barWidth}
-                          x={x}
-                          y={top}
-                        />
-                        {bar.estimated > 0 && bar.recorded > 0 ? (
-                          <SkiaRect
-                            color={color.primary}
-                            height={baseline - recordedTop}
-                            width={barWidth}
-                            x={x}
-                            y={recordedTop}
-                          />
-                        ) : null}
-                      </Fragment>
+                      <RoundedRect
+                        color={color.coolSoft}
+                        height={barWidth * 2}
+                        key={bar.day.dateKey}
+                        r={corner}
+                        width={barWidth}
+                        x={x}
+                        y={baseline - barWidth * 2}
+                      />
                     );
                   }
 
-                  if (bar.kind === "in-progress" && bar.total > 0) {
-                    const top = yScale(bar.total);
+                  if (bar.kind === "in-progress") {
+                    const top = pillTop(bar.total);
 
                     return (
                       <RoundedRect
-                        color={color.primary}
-                        height={baseline - top}
+                        color={color.accent}
+                        height={baseline - top - 1.6}
                         key={bar.day.dateKey}
-                        r={4}
+                        r={corner}
                         strokeWidth={1.6}
                         style="stroke"
                         width={barWidth - 1.6}
@@ -183,27 +165,73 @@ export function WeekCaloriesChart({
                     );
                   }
 
+                  if (bar.kind === "counted" && bar.total > 0) {
+                    const top = pillTop(bar.total);
+                    const recorded = bar.total - bar.estimated;
+                    const recordedTop = pillTop(recorded);
+                    const barColor = _weekToneColor[bar.tone];
+
+                    return (
+                      <Fragment key={bar.day.dateKey}>
+                        <RoundedRect
+                          color={barColor}
+                          height={baseline - top}
+                          opacity={
+                            bar.estimated > 0 ? estimatedNutrientOpacity : 1
+                          }
+                          r={corner}
+                          width={barWidth}
+                          x={x}
+                          y={top}
+                        />
+                        {bar.estimated > 0 && recorded > 0 ? (
+                          <RoundedRect
+                            color={barColor}
+                            height={baseline - recordedTop}
+                            r={corner}
+                            width={barWidth}
+                            x={x}
+                            y={recordedTop}
+                          />
+                        ) : null}
+                      </Fragment>
+                    );
+                  }
+
                   return null;
                 })}
                 {bars.map((bar) =>
                   bar.target === null ? null : (
-                    <SkiaLine
-                      color={color.textMuted}
-                      key={`target-${bar.day.dateKey}`}
-                      opacity={0.8}
-                      p1={{
-                        x: chartBounds.left + columnWidth * bar.index,
-                        y: yScale(bar.target),
-                      }}
-                      p2={{
-                        x: chartBounds.left + columnWidth * (bar.index + 1),
-                        y: yScale(bar.target),
-                      }}
-                      strokeWidth={1.2}
-                      style="stroke"
-                    >
-                      <DashPathEffect intervals={[4, 4]} />
-                    </SkiaLine>
+                    <Fragment key={`target-${bar.day.dateKey}`}>
+                      <SkiaLine
+                        color={chartColor.targetHalo}
+                        p1={{
+                          x: chartBounds.left + columnWidth * bar.index,
+                          y: yScale(bar.target),
+                        }}
+                        p2={{
+                          x: chartBounds.left + columnWidth * (bar.index + 1),
+                          y: yScale(bar.target),
+                        }}
+                        strokeWidth={3}
+                        style="stroke"
+                      />
+                      <SkiaLine
+                        color={color.text}
+                        p1={{
+                          x: chartBounds.left + columnWidth * bar.index,
+                          y: yScale(bar.target),
+                        }}
+                        p2={{
+                          x: chartBounds.left + columnWidth * (bar.index + 1),
+                          y: yScale(bar.target),
+                        }}
+                        strokeWidth={1.4}
+                        style="stroke"
+                      >
+                        <DashPathEffect intervals={[5, 4]} />
+                      </SkiaLine>
+                    </Fragment>
                   )
                 )}
               </>
@@ -213,11 +241,11 @@ export function WeekCaloriesChart({
         <View style={styles.weekOverlay}>
           {bars.map((bar) => (
             <Pressable
+              accessibilityHint="Opens the day"
               accessibilityLabel={weekDayAccessibilityLabel({
                 day: bar.day,
                 kind: bar.kind,
               })}
-              accessibilityHint="Opens the day"
               accessibilityRole="button"
               key={bar.day.dateKey}
               onPress={() => {
@@ -228,352 +256,210 @@ export function WeekCaloriesChart({
                 pressed ? styles.weekColumnPressed : null,
               ]}
             >
-              {bar.kind === "missing" || bar.kind === "not-recorded" ? (
-                <Text
-                  style={[
-                    styles.weekMarker,
-                    {
-                      bottom:
-                        ((weekChartHeight - weekChartPadding.top) *
-                          missingHeight) /
-                          maximum /
-                          2 -
-                        8,
-                    },
-                  ]}
-                >
-                  ?
-                </Text>
-              ) : bar.kind === "fasting" ? (
-                <Text style={[styles.weekMarker, styles.weekMarkerSmall]}>
-                  Fast
-                </Text>
-              ) : null}
+              <WeekBarMarker
+                kind={bar.kind}
+                showTone={
+                  bar.kind === "counted" &&
+                  ((weekChartHeight - weekChartTop) * bar.total) / maximum >=
+                    weekMarkerSize * 2.5
+                }
+                tone={bar.tone}
+              />
             </Pressable>
           ))}
         </View>
       </View>
-      <View style={styles.weekAxis}>
+      <View
+        importantForAccessibility="no-hide-descendants"
+        style={styles.weekAxis}
+      >
         {bars.map((bar) => (
           <Text
             key={bar.day.dateKey}
+            maxFontSizeMultiplier={1.3}
+            numberOfLines={1}
             style={[
               styles.weekAxisLabel,
               bar.day.timing === "today" ? styles.weekAxisToday : null,
             ]}
           >
-            {formatWeekdayInitial({ dateKey: bar.day.dateKey })}
+            {formatWeekdayShort({ dateKey: bar.day.dateKey })}
           </Text>
         ))}
       </View>
-      {lastTarget === null ? null : (
-        <View style={styles.targetKey}>
-          <View style={styles.targetKeySwatch} />
-          <Text style={styles.targetKeyText}>
-            Target {formatKcal({ value: lastTarget })} kcal
-          </Text>
-        </View>
-      )}
     </View>
   );
 }
 
-export function WeightTrendChart({
-  summary,
+function WeekBarMarker({
+  kind,
+  showTone,
+  tone,
 }: {
-  readonly summary: PeriodSummary.PeriodSummary;
+  readonly kind: WeekBarKind;
+  readonly showTone: boolean;
+  readonly tone: _WeekTone;
 }) {
-  const weighIns = HashMap.fromIterable(
-    summary.weight.weighIns.map((point): readonly [string, number] => [
-      point.dateKey,
-      point.weightKilograms,
-    ])
-  );
-  const trend = HashMap.fromIterable(
-    summary.weight.trendPoints.map((point): readonly [string, number] => [
-      point.dateKey,
-      point.weightKilograms,
-    ])
-  );
-  const data = summary.days.map((day, index) => ({
-    trend: HashMap.get(trend, day.dateKey).pipe(Option.getOrNull),
-    weighIn: HashMap.get(weighIns, day.dateKey).pipe(Option.getOrNull),
-    x: index,
-  }));
-  const values = [...HashMap.toValues(weighIns), ...HashMap.toValues(trend)];
-  const [minimum, maximum] = niceLinearDomain({
-    domain: [Math.min(...values) - 0.3, Math.max(...values) + 0.3],
-  });
-  const latest = summary.weight.trendPoints.at(-1) ?? null;
-  const latestIndex =
-    latest === null
-      ? -1
-      : summary.days.findIndex((day) => day.dateKey === latest.dateKey);
+  if (kind === "missing" || kind === "not-recorded") {
+    return <Text style={styles.weekMissing}>?</Text>;
+  }
 
-  return (
-    <View>
-      <View style={styles.rangeCanvas}>
-        <CartesianChart
-          data={data}
-          domain={{
-            x: [0, Math.max(1, data.length - 1)],
-            y: [minimum, maximum],
-          }}
-          frame={{
-            lineColor: color.divider,
-            lineWidth: { bottom: 0, left: 0, right: 0, top: 0 },
-          }}
-          padding={rangeChartPadding}
-          xKey="x"
-          yKeys={["weighIn", "trend"]}
-        >
-          {({ chartBounds, points, xScale, yScale }) => (
-            <>
-              <RangeGrid
-                bottom={chartBounds.bottom}
-                left={chartBounds.left}
-                right={chartBounds.right}
-                top={chartBounds.top}
-              />
-              <Scatter
-                color={color.textMuted}
-                opacity={0.7}
-                points={points.weighIn}
-                radius={data.length > 120 ? 2 : 3}
-              />
-              <Line
-                color={color.primary}
-                connectMissingData
-                curveType="natural"
-                points={points.trend}
-                strokeCap="round"
-                strokeJoin="round"
-                strokeWidth={2}
-              />
-              {latest === null || latestIndex < 0 ? null : (
-                <SkiaCircle
-                  color={color.primary}
-                  cx={xScale(latestIndex)}
-                  cy={yScale(latest.weightKilograms)}
-                  r={4}
-                />
-              )}
-            </>
-          )}
-        </CartesianChart>
-        <ScaleLabels maximum={maximum} minimum={minimum} unit="kg" />
-        {latest === null ? null : (
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.endLabel,
-              {
-                top:
-                  _plotTop({
-                    height: rangeChartHeight,
-                    maximum,
-                    minimum,
-                    padding: rangeChartPadding,
-                    value: latest.weightKilograms,
-                  }) - 9,
-              },
-            ]}
-          >
-            {formatKilograms({ value: latest.weightKilograms })}
-          </Text>
-        )}
+  if (kind === "fasting") {
+    return (
+      <View style={styles.weekMarker}>
+        <Moon color={color.cool} size={weekMarkerSize - 2} strokeWidth={2} />
       </View>
-      <RangeAxis summary={summary} />
+    );
+  }
+
+  if (!showTone || tone === "plain") {
+    return null;
+  }
+
+  const Icon = tone === "ok" ? Check : tone === "over" ? ArrowUp : ArrowDown;
+
+  return (
+    <View style={styles.weekMarker}>
+      <Icon color={chartColor.barInk} size={weekMarkerSize} strokeWidth={2.4} />
     </View>
   );
 }
 
-export function IntakeAverageChart({
-  intakeAverages,
-  summary,
+export type TrendPoint = {
+  readonly dateKey: Domain.DateKey;
+  readonly value: number | null;
+};
+
+export function TrendAreaChart({
+  domainPadding,
+  height,
+  lineColor,
+  points,
+  target,
 }: {
-  readonly intakeAverages: readonly PeriodSummary.TrailingAveragePoint[];
-  readonly summary: PeriodSummary.PeriodSummary;
+  readonly domainPadding: number;
+  readonly height: number;
+  readonly lineColor: string;
+  readonly points: readonly TrendPoint[];
+  readonly target: number | null;
 }) {
-  const averages = HashMap.fromIterable(
-    intakeAverages.map((point): readonly [string, number | null] => [
-      point.dateKey,
-      point.average,
-    ])
-  );
-  const data = summary.days.map((day, index) => ({
-    average: HashMap.get(averages, day.dateKey).pipe(Option.getOrNull),
-    target: day.nutrients.energyKcal.target,
+  const data = points.map((point, index) => ({
+    target,
+    value: point.value,
     x: index,
   }));
-  const values = data.flatMap((datum) =>
-    [datum.average, datum.target].filter(
-      (value): value is number => value !== null
-    )
-  );
+  const values = [
+    ...points.flatMap((point) => (point.value === null ? [] : [point.value])),
+    ...(target === null ? [] : [target]),
+  ];
   const [minimum, maximum] = niceLinearDomain({
-    domain: [Math.min(...values) * 0.94, Math.max(...values) * 1.04],
+    domain: [
+      Math.min(...values) - domainPadding,
+      Math.max(...values) + domainPadding,
+    ],
   });
-  const lastTarget =
-    data
-      .flatMap((datum) => (datum.target === null ? [] : [datum.target]))
-      .at(-1) ?? null;
+  const lastIndex = points.reduce(
+    (found, point, index) => (point.value === null ? found : index),
+    -1
+  );
+  const last = points[lastIndex]?.value ?? null;
 
   return (
-    <View>
-      <View style={styles.rangeCanvas}>
-        <CartesianChart
-          data={data}
-          domain={{
-            x: [0, Math.max(1, data.length - 1)],
-            y: [minimum, maximum],
-          }}
-          frame={{
-            lineColor: color.divider,
-            lineWidth: { bottom: 0, left: 0, right: 0, top: 0 },
-          }}
-          padding={rangeChartPadding}
-          xKey="x"
-          yKeys={["average", "target"]}
-        >
-          {({ chartBounds, points }) => (
-            <>
-              <RangeGrid
-                bottom={chartBounds.bottom}
-                left={chartBounds.left}
-                right={chartBounds.right}
-                top={chartBounds.top}
-              />
+    <View style={{ height }}>
+      <CartesianChart
+        data={data}
+        domain={{ x: [0, Math.max(1, data.length - 1)], y: [minimum, maximum] }}
+        frame={{
+          lineColor: color.transparent,
+          lineWidth: { bottom: 0, left: 0, right: 0, top: 0 },
+        }}
+        padding={trendChartPadding}
+        xKey="x"
+        yKeys={["value", "target"]}
+      >
+        {({ chartBounds, points: chartPoints, xScale, yScale }) => (
+          <>
+            {target === null ? null : (
               <Line
                 color={color.textMuted}
-                connectMissingData={false}
-                opacity={0.8}
-                points={points.target}
-                strokeWidth={1.2}
+                points={chartPoints.target}
+                strokeWidth={1.5}
               >
-                <DashPathEffect intervals={[4, 4]} />
+                <DashPathEffect intervals={[5, 4]} />
               </Line>
-              <Line
-                color={color.primary}
-                connectMissingData={false}
-                curveType="linear"
-                points={points.average}
-                strokeCap="round"
-                strokeJoin="round"
-                strokeWidth={2}
+            )}
+            <Area
+              connectMissingData
+              curveType="natural"
+              opacity={chartColor.areaOpacity}
+              points={chartPoints.value}
+              y0={chartBounds.bottom}
+            >
+              <LinearGradient
+                colors={[lineColor, color.bg]}
+                end={vec(0, chartBounds.bottom)}
+                start={vec(0, chartBounds.top)}
               />
-            </>
-          )}
-        </CartesianChart>
-        <ScaleLabels maximum={maximum} minimum={minimum} unit="kcal" />
-        {lastTarget === null ? null : (
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.endLabel,
-              {
-                top:
-                  _plotTop({
-                    height: rangeChartHeight,
-                    maximum,
-                    minimum,
-                    padding: rangeChartPadding,
-                    value: lastTarget,
-                  }) - 9,
-              },
-            ]}
-          >
-            target
-          </Text>
+            </Area>
+            <Line
+              color={lineColor}
+              connectMissingData
+              curveType="natural"
+              points={chartPoints.value}
+              strokeCap="round"
+              strokeJoin="round"
+              strokeWidth={3}
+            />
+            {last === null ? null : (
+              <>
+                <SkiaCircle
+                  color={color.bg}
+                  cx={xScale(lastIndex)}
+                  cy={yScale(last)}
+                  r={7}
+                />
+                <SkiaCircle
+                  color={lineColor}
+                  cx={xScale(lastIndex)}
+                  cy={yScale(last)}
+                  r={5}
+                />
+              </>
+            )}
+          </>
         )}
-      </View>
-      <RangeAxis summary={summary} />
+      </CartesianChart>
     </View>
   );
 }
 
-function RangeGrid({
-  bottom,
-  left,
-  right,
-  top,
+export function DateAxis({
+  dateKeys,
 }: {
-  readonly bottom: number;
-  readonly left: number;
-  readonly right: number;
-  readonly top: number;
+  readonly dateKeys: readonly Domain.DateKey[];
 }) {
-  return (
-    <>
-      <SkiaRect
-        color={color.hairline}
-        height={1}
-        width={right - left}
-        x={left}
-        y={top}
-      />
-      <SkiaRect
-        color={color.hairline}
-        height={1}
-        width={right - left}
-        x={left}
-        y={bottom}
-      />
-    </>
-  );
-}
+  const count = dateKeys.length;
+  const ticks =
+    count === 0
+      ? []
+      : [0, 1 / 3, 2 / 3, 1].map(
+          (ratio) => dateKeys[Math.round((count - 1) * ratio)] ?? dateKeys[0]
+        );
 
-const _formatScale = ({
-  unit,
-  value,
-}: {
-  readonly unit: "kcal" | "kg";
-  readonly value: number;
-}) => (unit === "kg" ? formatKilograms({ value }) : formatKcal({ value }));
-
-function ScaleLabels({
-  maximum,
-  minimum,
-  unit,
-}: {
-  readonly maximum: number;
-  readonly minimum: number;
-  readonly unit: "kcal" | "kg";
-}) {
   return (
-    <>
-      <Text
-        numberOfLines={1}
-        style={[styles.scaleLabel, { top: rangeChartPadding.top + 2 }]}
-      >
-        {_formatScale({ unit, value: maximum })}
-      </Text>
-      <Text
-        numberOfLines={1}
-        style={[
-          styles.scaleLabel,
-          { top: rangeChartHeight - rangeChartPadding.bottom - 16 },
-        ]}
-      >
-        {_formatScale({ unit, value: minimum })}
-      </Text>
-    </>
-  );
-}
-
-function RangeAxis({
-  summary,
-}: {
-  readonly summary: PeriodSummary.PeriodSummary;
-}) {
-  return (
-    <View style={styles.rangeAxis}>
-      <Text style={styles.axisLabel}>
-        {formatDayMonth({ dateKey: summary.startDateKey })}
-      </Text>
-      <Text style={styles.axisLabel}>
-        {formatDayMonth({ dateKey: summary.endDateKey })}
-      </Text>
+    <View importantForAccessibility="no-hide-descendants" style={styles.axis}>
+      {ticks.map((dateKey, index) =>
+        dateKey === undefined ? null : (
+          <Text
+            key={`${dateKey}-${index}`}
+            maxFontSizeMultiplier={1.3}
+            numberOfLines={1}
+            style={styles.axisLabel}
+          >
+            {formatDayMonth({ dateKey })}
+          </Text>
+        )
+      )}
     </View>
   );
 }
@@ -587,87 +473,46 @@ const styles = StyleSheet.create({
     flexDirection: "row",
   },
   weekColumn: {
+    minWidth: layout.minTapTarget - spacing.md,
     flex: 1,
     alignItems: "center",
     justifyContent: "flex-end",
-    borderRadius: radius.xs,
+    paddingBottom: spacing.sm,
   },
   weekColumnPressed: {
-    backgroundColor: color.surfaceRaised,
     opacity: 0.6,
   },
   weekMarker: {
-    position: "absolute",
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
+    width: weekMarkerSize + spacing.xs,
+    height: weekMarkerSize + spacing.xs,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  weekMarkerSmall: {
-    bottom: spacing.xs,
-    fontSize: 10,
+  weekMissing: {
+    ...textStyle.body,
+    color: color.textMuted,
+    marginBottom: spacing.xxs,
   },
   weekAxis: {
     flexDirection: "row",
-    marginTop: spacing.xs,
+    marginTop: spacing.sm,
   },
   weekAxisLabel: {
+    ...textStyle.caption,
     flex: 1,
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    lineHeight: tokens.type.lineHeight.xs,
     textAlign: "center",
   },
   weekAxisToday: {
     color: color.text,
-    fontWeight: tokens.type.weight.bold,
+    fontWeight: textStyle.bodyStrong.fontWeight,
   },
-  targetKey: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    marginTop: spacing.xs,
-  },
-  targetKeySwatch: {
-    width: 18,
-    borderTopWidth: 1,
-    borderStyle: "dashed",
-    borderColor: color.textMuted,
-  },
-  targetKeyText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontVariant: ["tabular-nums"],
-  },
-  rangeCanvas: {
-    height: rangeChartHeight,
-  },
-  endLabel: {
-    position: "absolute",
-    right: 0,
-    width: rangeChartPadding.right - 4,
-    color: color.text,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    fontVariant: ["tabular-nums"],
-    textAlign: "left",
-  },
-  scaleLabel: {
-    position: "absolute",
-    left: rangeChartPadding.left + 2,
-    color: color.textSubtle,
-    fontSize: 10,
-    fontVariant: ["tabular-nums"],
-  },
-  rangeAxis: {
+  axis: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginTop: spacing.xs,
-    paddingLeft: rangeChartPadding.left,
-    paddingRight: rangeChartPadding.right,
+    marginTop: spacing.sm,
   },
   axisLabel: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    lineHeight: tokens.type.lineHeight.xs,
+    ...textStyle.caption,
+    fontVariant: ["tabular-nums"],
   },
 });

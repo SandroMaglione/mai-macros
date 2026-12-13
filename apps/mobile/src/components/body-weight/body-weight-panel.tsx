@@ -1,6 +1,20 @@
-import { ChartDateLabel } from "@/components/ui/chart-date-label";
+import { BigValue, TextAction, WeightDelta } from "@/components/home/period-ui";
+import { ChartSelection } from "@/components/ui/chart-date-label";
+import {
+  ChartAxis,
+  ChartLegendItem,
+  ChartScaleLabels,
+  trendChartStyles,
+} from "@/components/ui/trend-chart";
+import {
+  formatChartLongDate,
+  trendChartLayout,
+  trendChartPressConfig,
+  trendChartScaleSteps,
+} from "@/lib/trend-chart";
 import { useChildMachine, useMachine } from "@/hooks/use-machine";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
+import { formatKilograms, formatSignedKilograms } from "@/lib/period-labels";
 import {
   BodyWeightCalendarDates,
   BodyWeightEditorChild,
@@ -24,19 +38,21 @@ import * as Domain from "@mai/nutrition/domain";
 import {
   Circle as SkiaCircle,
   DashPathEffect,
+  LinearGradient,
   Rect as SkiaRect,
+  vec,
 } from "@shopify/react-native-skia";
 import type { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Array, Option, Schema } from "effect";
 import {
   ChevronLeft,
   ChevronRight,
-  RotateCcw,
   Save,
   Trash2,
   Upload,
   X,
 } from "lucide-react-native";
+import type { ReactNode } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -48,6 +64,7 @@ import {
   View,
 } from "react-native";
 import {
+  Area,
   Bar,
   CartesianChart,
   Line,
@@ -63,36 +80,33 @@ import { Notice } from "@/components/ui/notice";
 import { todayDateKey } from "@/lib/date-keys";
 import { formatNumber, niceLinearDomain } from "@/lib/format";
 import {
+  chartColor,
   color,
+  layout,
   radius,
   spacing,
+  textStyle,
   tokens,
   weightCalendarColors,
 } from "@/theme/tokens";
 
-const estimateWeightWindowDays = 14;
+const weighInListLimit = 10;
 
 export type BodyWeightReportDayCount = typeof InsightRangeDayCount.Type;
 
 export function BodyWeightPanel({
   chartKind,
-  calendarPosition = "top",
-  initialDateKey,
-  onSelectDate,
+  controls,
   reportDateRange = null,
   reportDayCount = 90,
-  showImport = true,
 }: {
   readonly chartKind: BodyWeightChartKind;
-  readonly calendarPosition?: "bottom" | "top";
-  readonly initialDateKey?: Domain.DateKey;
-  readonly onSelectDate?: (dateKey: Domain.DateKey) => void;
+  readonly controls: ReactNode;
   readonly reportDateRange?: InsightDateRange | null;
   readonly reportDayCount?: BodyWeightReportDayCount;
-  readonly showImport?: boolean;
 }) {
   return Schema.decodeOption(Domain.DateKey)(
-    initialDateKey ?? reportDateRange?.endDateKey ?? todayDateKey()
+    reportDateRange?.endDateKey ?? todayDateKey()
   ).pipe(
     Option.match({
       onNone: () => (
@@ -107,12 +121,10 @@ export function BodyWeightPanel({
       onSome: (dateKey) => (
         <BodyWeightRoute
           chartKind={chartKind}
-          calendarPosition={calendarPosition}
+          controls={controls}
           dateKey={dateKey}
-          onSelectDate={onSelectDate}
           reportDateRange={reportDateRange}
           reportDayCount={reportDayCount}
-          showImport={showImport}
         />
       ),
     })
@@ -121,20 +133,16 @@ export function BodyWeightPanel({
 
 function BodyWeightRoute({
   chartKind,
-  calendarPosition,
+  controls,
   dateKey,
-  onSelectDate,
   reportDateRange,
   reportDayCount,
-  showImport,
 }: {
   readonly chartKind: BodyWeightChartKind;
-  readonly calendarPosition: "bottom" | "top";
+  readonly controls: ReactNode;
   readonly dateKey: Domain.DateKey;
-  readonly onSelectDate?: (dateKey: Domain.DateKey) => void;
   readonly reportDateRange: InsightDateRange | null;
   readonly reportDayCount: BodyWeightReportDayCount;
-  readonly showImport: boolean;
 }) {
   const [snapshot, send, machine] = useMachine(() =>
     InsightsMachineAtoms.make(BodyWeightRouteMachine, {
@@ -156,45 +164,23 @@ function BodyWeightRoute({
     BodyWeightRouteStates.matches(snapshot, "Ready.LoadingMonth");
 
   if (
-    BodyWeightRouteStates.matches(snapshot, "Loading") &&
-    route.report === null
-  ) {
-    return (
-      <View style={styles.centered}>
-        <LoadingView message="Loading weight data..." />
-      </View>
-    );
-  }
-
-  if (
     BodyWeightRouteStates.matches(snapshot, "Failed") &&
     route.report === null
   ) {
     return (
       <View style={styles.failureStack}>
-        <BodyWeightMonthNavigator
-          dateKey={route.dateKey}
-          disabled={false}
-          onNextMonth={() => {
-            send(BodyWeightRouteEvents.NextMonth());
-          }}
-          onPreviousMonth={() => {
-            send(BodyWeightRouteEvents.PreviousMonth());
-          }}
-        />
         <Notice
           message={route.message ?? "Could not load weight data."}
-          title="Weight unavailable"
+          title="Could not load"
           tone="danger"
         />
         <Button
-          icon={RotateCcw}
           onPress={() => {
             send(BodyWeightRouteEvents.Reload());
           }}
           variant="secondary"
         >
-          Retry
+          Try again
         </Button>
       </View>
     );
@@ -203,51 +189,13 @@ function BodyWeightRoute({
   if (route.report === null) {
     return (
       <View style={styles.centered}>
-        <LoadingView message="Loading weight data..." />
+        <LoadingView message="Loading weight" />
       </View>
     );
   }
 
-  const calendar = (
-    <BodyWeightCalendar
-      dateKey={route.dateKey}
-      disabled={disabled}
-      entries={route.monthEntries}
-      message={route.message}
-      onRetry={() => {
-        send(BodyWeightRouteEvents.Reload());
-      }}
-      onImport={
-        showImport
-          ? () => {
-              send(BodyWeightRouteEvents.OpenImport());
-            }
-          : undefined
-      }
-      onNextMonth={() => {
-        send(BodyWeightRouteEvents.NextMonth());
-      }}
-      onPreviousMonth={() => {
-        send(BodyWeightRouteEvents.PreviousMonth());
-      }}
-      onSelectDate={(selectedDateKey) => {
-        if (onSelectDate !== undefined) {
-          onSelectDate(selectedDateKey);
-          return;
-        }
-
-        send(
-          BodyWeightRouteEvents.SelectDate({
-            dateKey: selectedDateKey,
-          })
-        );
-      }}
-    />
-  );
-
   return (
     <View style={styles.stack}>
-      {calendarPosition === "top" ? calendar : null}
       {isEditing ? (
         <BodyWeightEntryDialog editor={machine.child(BodyWeightEditorChild)} />
       ) : null}
@@ -257,63 +205,111 @@ function BodyWeightRoute({
         />
       ) : null}
 
-      <BodyWeightSummary report={route.report} />
-      <BodyWeightTrend chartKind={chartKind} report={route.report} />
-      {calendarPosition === "bottom" ? calendar : null}
-    </View>
-  );
-}
+      <BodyWeightTrend
+        chartKind={chartKind}
+        controls={controls}
+        report={route.report}
+      />
 
-function BodyWeightMonthNavigator({
-  dateKey,
-  disabled,
-  onImport,
-  onNextMonth,
-  onPreviousMonth,
-}: {
-  readonly dateKey: Domain.DateKey;
-  readonly disabled: boolean;
-  readonly onImport?: () => void;
-  readonly onNextMonth: () => void;
-  readonly onPreviousMonth: () => void;
-}) {
-  const label = CalendarMonthModel.monthLabel({
-    dateKey,
-  });
-
-  return (
-    <View style={styles.monthNavigator}>
-      <View style={styles.monthLabel}>
-        {onImport === undefined ? null : (
-          <IconButton
-            accessibilityLabel="Import weights"
+      <View style={styles.section}>
+        <View style={styles.sectionHeader}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            Weigh-ins
+          </Text>
+          <TextAction
+            accessibilityLabel="Add a weight for today"
             disabled={disabled}
-            icon={Upload}
-            iconColor={color.textMuted}
-            iconSize={17}
-            onPress={onImport}
-            strokeWidth={2.3}
-            style={styles.monthImportButton}
+            label="Add weight"
+            onPress={() => {
+              Schema.decodeOption(Domain.DateKey)(todayDateKey()).pipe(
+                Option.map((dateKey) => {
+                  send(BodyWeightRouteEvents.SelectDate({ dateKey }));
+                })
+              );
+            }}
           />
+        </View>
+        {!Array.isReadonlyArrayNonEmpty(route.report.entries) ? (
+          <Text style={styles.emptyText}>No weigh-ins in this range.</Text>
+        ) : (
+          <View>
+            {[...route.report.entries]
+              .sort((left, right) => right.dateKey.localeCompare(left.dateKey))
+              .slice(0, weighInListLimit)
+              .map((entry, index) => {
+                const isOutlier =
+                  route.report?.outliers.some(
+                    (outlier) => outlier.entry.dateKey === entry.dateKey
+                  ) ?? false;
+                const weight = _formatPreciseKilograms({
+                  value: entry.weightKilograms,
+                });
+
+                return (
+                  <Pressable
+                    accessibilityHint="Opens this weigh-in to change or delete it"
+                    accessibilityLabel={`${formatChartLongDate(entry.dateKey)}, ${weight} kilograms${isOutlier ? ", outlier" : ""}`}
+                    accessibilityRole="button"
+                    disabled={disabled}
+                    key={entry.dateKey}
+                    onPress={() => {
+                      send(
+                        BodyWeightRouteEvents.SelectDate({
+                          dateKey: entry.dateKey,
+                        })
+                      );
+                    }}
+                    style={({ pressed }) => [
+                      styles.weighIn,
+                      index === 0 ? null : styles.weighInDivider,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <Text numberOfLines={1} style={styles.weighInDate}>
+                      {formatChartLongDate(entry.dateKey)}
+                    </Text>
+                    {isOutlier ? (
+                      <Text style={styles.weighInOutlier}>outlier</Text>
+                    ) : null}
+                    <Text style={styles.weighInValue}>{`${weight} kg`}</Text>
+                    <ChevronRight
+                      color={color.textSubtle}
+                      size={18}
+                      strokeWidth={2}
+                    />
+                  </Pressable>
+                );
+              })}
+            {route.report.entries.length > weighInListLimit ? (
+              <Text style={styles.weighInMore}>
+                {`${route.report.entries.length - weighInListLimit} earlier weigh-ins are in the calendar below.`}
+              </Text>
+            ) : null}
+          </View>
         )}
-        <Text numberOfLines={1} style={styles.monthText}>
-          {label}
-        </Text>
       </View>
-      <View style={styles.monthControls}>
-        <IconButton
-          accessibilityLabel="Previous weight month"
-          disabled={disabled}
-          icon={ChevronLeft}
-          onPress={onPreviousMonth}
-        />
-        <IconButton
-          accessibilityLabel="Next weight month"
-          disabled={disabled}
-          icon={ChevronRight}
-          onPress={onNextMonth}
-        />
-      </View>
+
+      <BodyWeightCalendar
+        dateKey={route.dateKey}
+        disabled={disabled}
+        entries={route.monthEntries}
+        message={route.message}
+        onImport={() => {
+          send(BodyWeightRouteEvents.OpenImport());
+        }}
+        onNextMonth={() => {
+          send(BodyWeightRouteEvents.NextMonth());
+        }}
+        onPreviousMonth={() => {
+          send(BodyWeightRouteEvents.PreviousMonth());
+        }}
+        onRetry={() => {
+          send(BodyWeightRouteEvents.Reload());
+        }}
+        onSelectDate={(dateKey) => {
+          send(BodyWeightRouteEvents.SelectDate({ dateKey }));
+        }}
+      />
     </View>
   );
 }
@@ -323,20 +319,20 @@ function BodyWeightCalendar({
   disabled,
   entries,
   message,
-  onRetry,
   onImport,
   onNextMonth,
   onPreviousMonth,
+  onRetry,
   onSelectDate,
 }: {
   readonly dateKey: Domain.DateKey;
   readonly disabled: boolean;
   readonly entries: readonly Domain.BodyWeightEntry[];
   readonly message: string | null;
-  readonly onRetry: () => void;
-  readonly onImport?: () => void;
+  readonly onImport: () => void;
   readonly onNextMonth: () => void;
   readonly onPreviousMonth: () => void;
+  readonly onRetry: () => void;
   readonly onSelectDate: (dateKey: Domain.DateKey) => void;
 }) {
   const calendar = CalendarMonthModel.make({
@@ -353,14 +349,26 @@ function BodyWeightCalendar({
     : null;
 
   return (
-    <View style={styles.calendarStack}>
-      <BodyWeightMonthNavigator
-        dateKey={dateKey}
-        disabled={disabled}
-        onImport={onImport}
-        onNextMonth={onNextMonth}
-        onPreviousMonth={onPreviousMonth}
-      />
+    <View style={styles.calendarSection}>
+      <View style={styles.monthNavigator}>
+        <Text numberOfLines={1} style={styles.monthText}>
+          {CalendarMonthModel.monthLabel({ dateKey })}
+        </Text>
+        <View style={styles.monthControls}>
+          <IconButton
+            accessibilityLabel="Previous weight month"
+            disabled={disabled}
+            icon={ChevronLeft}
+            onPress={onPreviousMonth}
+          />
+          <IconButton
+            accessibilityLabel="Next weight month"
+            disabled={disabled}
+            icon={ChevronRight}
+            onPress={onNextMonth}
+          />
+        </View>
+      </View>
       <View style={styles.calendarBody}>
         <View style={styles.weekdayRow}>
           {CalendarWeekdays.map((weekday) => (
@@ -407,17 +415,13 @@ function BodyWeightCalendar({
                         : { backgroundColor: tone.backgroundColor },
                       !cell.isCurrentMonth ? styles.calendarCellOutside : null,
                       cell.isToday ? styles.calendarCellToday : null,
-                      cell.isSelected ? styles.calendarCellSelected : null,
-                      pressed ? styles.calendarCellPressed : null,
+                      pressed ? styles.pressed : null,
                     ]}
                   >
                     <Text
                       numberOfLines={1}
                       style={[
                         styles.calendarDayText,
-                        !cell.isCurrentMonth
-                          ? styles.calendarDayTextOutside
-                          : null,
                         tone === undefined ? null : { color: tone.color },
                       ]}
                     >
@@ -442,36 +446,44 @@ function BodyWeightCalendar({
           ))}
         </View>
       </View>
-      <View style={styles.calendarLegend}>
-        {low === null || high === null ? (
-          <Text style={styles.calendarLegendText}>No weights this month</Text>
-        ) : (
-          <>
-            <Text style={styles.calendarLegendText}>
-              {formatNumber({ maximumFractionDigits: 2, value: low })} kg
-            </Text>
-            <View style={styles.calendarLegendSwatches}>
-              {weightCalendarColors.map((tone) => (
-                <View
-                  key={tone.backgroundColor}
-                  style={[
-                    styles.calendarSwatch,
-                    { backgroundColor: tone.backgroundColor },
-                  ]}
-                />
-              ))}
-            </View>
-            <Text style={styles.calendarLegendText}>
-              {formatNumber({ maximumFractionDigits: 2, value: high })} kg
-            </Text>
-          </>
-        )}
+      <View style={styles.calendarFooter}>
+        <TextAction
+          accessibilityLabel="Import weights"
+          disabled={disabled}
+          label="Import"
+          onPress={onImport}
+        />
+        <View style={styles.calendarLegend}>
+          {low === null || high === null ? (
+            <Text style={styles.calendarLegendText}>No weights this month</Text>
+          ) : (
+            <>
+              <Text style={styles.calendarLegendText}>
+                {formatNumber({ maximumFractionDigits: 1, value: low })}
+              </Text>
+              <View style={styles.calendarLegendSwatches}>
+                {weightCalendarColors.map((tone) => (
+                  <View
+                    key={tone.backgroundColor}
+                    style={[
+                      styles.calendarSwatch,
+                      { backgroundColor: tone.backgroundColor },
+                    ]}
+                  />
+                ))}
+              </View>
+              <Text style={styles.calendarLegendText}>
+                {`${formatNumber({ maximumFractionDigits: 1, value: high })} kg`}
+              </Text>
+            </>
+          )}
+        </View>
       </View>
       {message === null ? null : (
         <View style={styles.failureStack}>
           <Notice message={message} tone="danger" />
           <Button disabled={disabled} onPress={onRetry} variant="secondary">
-            Retry
+            Try again
           </Button>
         </View>
       )}
@@ -714,106 +726,13 @@ function BodyWeightImportDialog({
   );
 }
 
-function BodyWeightSummary({
-  report,
-}: {
-  readonly report: BodyWeightReportRange;
-}) {
-  const latestEntry = report.latestEntry;
-  const latestWeight = latestEntry?.weightKilograms ?? null;
-  const weightedWeight = report.weightedWeightKilograms;
-  const firstTrendPoint = report.trendPoints[0];
-  const latestTrendPoint = report.trendPoints.at(-1);
-  const progressDayCount = _reportTrendDayCount({ report });
-  const latestWeightLabel =
-    latestEntry === null || latestEntry.dateKey === report.endDateKey
-      ? "Today"
-      : _formatChartDateLabel({ dateKey: latestEntry.dateKey });
-  const trendChange =
-    firstTrendPoint === undefined || latestTrendPoint === undefined
-      ? null
-      : latestTrendPoint.weightKilograms - firstTrendPoint.weightKilograms;
-
-  return (
-    <View style={styles.metricGrid}>
-      <BodyWeightMetric
-        label={latestWeightLabel}
-        value={
-          latestWeight === null
-            ? "-"
-            : _formatKilograms({
-                value: latestWeight,
-              })
-        }
-      />
-      <BodyWeightMetric
-        label={_formatLastDaysLabel({
-          dayCount: progressDayCount,
-        })}
-        value={
-          trendChange === null
-            ? "-"
-            : `${trendChange >= 0 ? "+" : "-"}${_formatKilograms({
-                value: Math.abs(trendChange),
-              })}`
-        }
-      />
-      <BodyWeightMetric
-        label={_formatLastDaysLabel({
-          dayCount: estimateWeightWindowDays,
-          suffix: "avg",
-        })}
-        value={
-          weightedWeight === null
-            ? "-"
-            : _formatKilograms({
-                value: weightedWeight,
-              })
-        }
-      />
-    </View>
-  );
-}
-
-function BodyWeightMetric({
-  label,
-  value,
-}: {
-  readonly label: string;
-  readonly value: string;
-}) {
-  return (
-    <View style={styles.metric}>
-      <Text numberOfLines={1} style={styles.metricValue}>
-        {value}
-      </Text>
-      <Text numberOfLines={1} style={styles.metricLabel}>
-        {label}
-      </Text>
-    </View>
-  );
-}
-
 function BodyWeightTrend({
   chartKind,
+  controls,
   report,
 }: {
   readonly chartKind: BodyWeightChartKind;
-  readonly report: BodyWeightReportRange;
-}) {
-  return (
-    <View style={styles.trendBlock}>
-      <BodyWeightChart chartKind={chartKind} report={report} />
-      <BodyWeightInsights report={report} />
-    </View>
-  );
-}
-
-function BodyWeightChart({
-  chartKind,
-  report,
-}: {
-  readonly chartKind: BodyWeightChartKind;
+  readonly controls: ReactNode;
   readonly report: BodyWeightReportRange;
 }) {
   const chart = BodyWeightChartDataModel.make({ report });
@@ -832,335 +751,340 @@ function BodyWeightChart({
   });
   const activeDomain =
     chartKind === "trend" ? chart.trendDomain : chart.changeDomain;
-  const activeDomainRange = activeDomain[1] - activeDomain[0];
   const scaleValueOffset =
     chartKind === "change" && chart.averageReference !== null
       ? chart.averageReference.value
       : 0;
-  const scaleSteps = [0.25, 0.5, 0.75].map((ratio) => ({
-    displayValue:
-      activeDomain[0] + activeDomainRange * ratio + scaleValueOffset,
-    ratio,
-    top: 10 + (1 - ratio) * 212 - 6,
-    value: activeDomain[0] + activeDomainRange * ratio,
-  }));
-  const maximumScaleLabel = formatNumber({
-    maximumFractionDigits: 1,
-    value: activeDomain[1] + scaleValueOffset,
-  });
-  const minimumScaleLabel = formatNumber({
-    maximumFractionDigits: 1,
-    value: activeDomain[0] + scaleValueOffset,
-  });
+  const scaleSteps = trendChartScaleSteps(activeDomain);
+  const latestTrendPoint = report.trendPoints.at(-1);
+  const trendStart = report.trendStart;
+  const trendChange =
+    trendStart === null ||
+    latestTrendPoint === undefined ||
+    report.cleanedEntries.length < 2
+      ? null
+      : latestTrendPoint.weightKilograms - trendStart.weightKilograms;
+  const progressDayCount =
+    trendStart === null || latestTrendPoint === undefined
+      ? 0
+      : _dateKeyToDayIndex({ dateKey: latestTrendPoint.dateKey }) -
+        _dateKeyToDayIndex({ dateKey: trendStart.dateKey });
+  const latestEntry = report.latestEntry;
 
   if (!Array.isReadonlyArrayNonEmpty(report.entries)) {
     return (
-      <View>
-        <Text style={styles.emptyText}>No weight entries recorded.</Text>
+      <View style={styles.trendBlock}>
+        <View style={trendChartStyles.hero}>
+          <BigValue tone="muted" unit="" value="–" />
+          <Text style={trendChartStyles.heroCaption}>
+            No weigh-ins in this range.
+          </Text>
+        </View>
+        <View style={trendChartStyles.controls}>{controls}</View>
       </View>
     );
   }
 
-  const progressDayCount = _reportTrendDayCount({ report });
-
   return (
-    <View style={styles.chartSection}>
-      <View
-        accessibilityLabel={`Weight ${chartKind === "trend" ? "trend" : "values compared with the weighted average"} from ${_formatChartDateLabel({ dateKey: chart.startDateKey })} to ${_formatChartDateLabel({ dateKey: chart.endDateKey })}. Touch and drag across the chart for daily values.`}
-        accessible
-        style={styles.chartShell}
-      >
-        <View style={styles.chartCanvas}>
-          <CartesianChart
-            chartPressConfig={{
-              pan: {
-                activateAfterLongPress: 80,
-                failOffsetY: [-12, 12],
-              },
-            }}
-            chartPressState={pressState}
-            data={chart.data}
-            domain={{
-              y: chartKind === "trend" ? chart.trendDomain : chart.changeDomain,
-            }}
-            domainPadding={{ left: 10, right: 10 }}
-            frame={{
-              lineColor: color.divider,
-              lineWidth: { bottom: 0, left: 0, right: 0, top: 0 },
-            }}
-            padding={{ bottom: 10, left: 58, right: 8, top: 10 }}
-            xKey="dayIndex"
-            yKeys={[
-              "change",
-              "changeDown",
-              "changeUp",
-              "estimate",
-              "normalRaw",
-              "outlierRaw",
-              "stable",
-              "trend",
-            ]}
-          >
-            {({ chartBounds, points, yScale }) => (
-              <>
-                <SkiaRect
-                  color={color.divider}
-                  height={1}
-                  opacity={0.9}
-                  width={chartBounds.right - chartBounds.left}
-                  x={chartBounds.left}
-                  y={chartBounds.top}
-                />
-                {scaleSteps.map((step) => (
-                  <SkiaRect
-                    color={color.divider}
-                    height={1}
-                    key={step.value}
-                    opacity={0.9}
-                    width={chartBounds.right - chartBounds.left}
-                    x={chartBounds.left}
-                    y={
-                      chartBounds.top +
-                      (1 - step.ratio) * (chartBounds.bottom - chartBounds.top)
-                    }
-                  />
-                ))}
-                <SkiaRect
-                  color={color.divider}
-                  height={1}
-                  opacity={0.9}
-                  width={chartBounds.right - chartBounds.left}
-                  x={chartBounds.left}
-                  y={chartBounds.bottom - 1}
-                />
-                {chartKind === "trend" ? (
-                  <>
-                    <Line
-                      color={color.weightTrend}
-                      connectMissingData={false}
-                      curveType="linear"
-                      points={points.trend}
-                      strokeCap="round"
-                      strokeJoin="round"
-                      strokeWidth={3}
-                    />
-                    <Line
-                      color={color.weightAverage}
-                      connectMissingData={false}
-                      curveType="linear"
-                      points={points.stable}
-                      strokeCap="round"
-                      strokeJoin="round"
-                      strokeWidth={2.4}
-                    >
-                      <DashPathEffect intervals={[8, 5]} />
-                    </Line>
-                    <Scatter
-                      color={color.textMuted}
-                      opacity={0.56}
-                      points={points.normalRaw}
-                      radius={2.8}
-                    />
-                    <Scatter
-                      color={color.warningText}
-                      opacity={0.78}
-                      points={points.outlierRaw}
-                      radius={3.8}
-                    />
-                    <Line
-                      color={color.weightAverage}
-                      connectMissingData={false}
-                      opacity={0.62}
-                      points={points.estimate}
-                      strokeCap="round"
-                      strokeWidth={1.2}
-                    >
-                      <DashPathEffect intervals={[3, 5]} />
-                    </Line>
-                  </>
-                ) : (
-                  <>
-                    <SkiaRect
-                      color={color.textMuted}
-                      height={1}
-                      opacity={0.5}
-                      width={chartBounds.right - chartBounds.left}
-                      x={chartBounds.left}
-                      y={yScale(0)}
-                    />
-                    <Bar
-                      chartBounds={chartBounds}
-                      color={color.weightTrend}
-                      innerPadding={0.32}
-                      points={points.changeDown}
-                      roundedCorners={{
-                        topLeft: 2,
-                        topRight: 2,
-                      }}
-                    />
-                    <Bar
-                      chartBounds={chartBounds}
-                      color={color.weightAverage}
-                      innerPadding={0.32}
-                      points={points.changeUp}
-                      roundedCorners={{
-                        topLeft: 2,
-                        topRight: 2,
-                      }}
-                    />
-                  </>
-                )}
-                {isPressActive ? (
-                  <>
-                    <SkiaRect
-                      color={color.textMuted}
-                      height={chartBounds.bottom - chartBounds.top}
-                      opacity={0.42}
-                      width={1}
-                      x={pressState.x.position}
-                      y={chartBounds.top}
-                    />
-                    <SkiaCircle
-                      color={
-                        chartKind === "trend" ? color.weightTrend : color.text
-                      }
-                      cx={pressState.x.position}
-                      cy={
-                        chartKind === "trend"
-                          ? pressState.y.trend.position
-                          : pressState.y.change.position
-                      }
-                      r={4.5}
-                    />
-                  </>
-                ) : null}
-              </>
-            )}
-          </CartesianChart>
-          <View pointerEvents="none" style={styles.chartPlotOverlay}>
-            <Text numberOfLines={1} style={styles.chartScaleMaximum}>
-              {maximumScaleLabel}
-            </Text>
-            <Text numberOfLines={1} style={styles.chartScaleMinimum}>
-              {minimumScaleLabel}
-            </Text>
-            {scaleSteps.map((step) => (
-              <Text
-                key={step.value}
-                numberOfLines={1}
-                style={[styles.chartScaleStep, { top: step.top }]}
-              >
-                {formatNumber({
-                  maximumFractionDigits: 1,
-                  value: step.displayValue,
-                })}
-              </Text>
-            ))}
-          </View>
-        </View>
-        <View style={styles.chartFooter}>
-          <ChartDateLabel
-            pressState={pressState}
-            style={styles.chartDateRange}
-            rangeLabel={`${_formatChartDateLabel({ dateKey: chart.startDateKey })} – ${_formatChartDateLabel({ dateKey: chart.endDateKey })}`}
-          />
-          <View style={styles.chartLegend}>
-            {chartKind === "trend" ? (
-              <>
-                <BodyWeightChartLegendItem
-                  color={color.weightTrend}
-                  label={`Trend (${progressDayCount}d)`}
-                />
-                <BodyWeightChartLegendItem
-                  color={color.weightAverage}
-                  label="Average"
-                  dashed
-                />
-              </>
-            ) : (
-              <>
-                <BodyWeightChartLegendItem
-                  color={color.weightTrend}
-                  label="Lower"
-                />
-                <BodyWeightChartLegendItem
-                  color={color.weightAverage}
-                  label="Higher"
-                />
-              </>
-            )}
-          </View>
-        </View>
-      </View>
-    </View>
-  );
-}
+    <View style={styles.trendBlock}>
+      <ChartSelection pressState={pressState}>
+        {(dayIndex) => {
+          const point =
+            dayIndex === null
+              ? undefined
+              : chart.data.find((datum) => datum.dayIndex === dayIndex);
 
-function BodyWeightChartLegendItem({
-  color: legendColor,
-  label,
-  dashed = false,
-}: {
-  readonly color: string;
-  readonly label: string;
-  readonly dashed?: boolean;
-}) {
-  return (
-    <View style={styles.chartLegendItem}>
-      <View style={styles.chartLegendMark}>
-        {dashed ? (
-          <>
-            <View
-              style={[styles.chartLegendDash, { backgroundColor: legendColor }]}
-            />
-            <View
-              style={[styles.chartLegendDash, { backgroundColor: legendColor }]}
-            />
-          </>
-        ) : (
-          <View
-            style={[styles.chartLegendSolid, { backgroundColor: legendColor }]}
-          />
-        )}
-      </View>
-      <Text numberOfLines={1} style={styles.chartLegendLabel}>
-        {label}
-      </Text>
-    </View>
-  );
-}
+          if (point === undefined) {
+            return (
+              <View style={trendChartStyles.hero}>
+                <View style={trendChartStyles.heroRow}>
+                  {latestTrendPoint === undefined ? (
+                    <BigValue tone="muted" unit="" value="–" />
+                  ) : (
+                    <BigValue
+                      accessibilityLabel={`Smoothed trend ${formatKilograms({ value: latestTrendPoint.weightKilograms })} kilograms`}
+                      unit="kg"
+                      value={formatKilograms({
+                        value: latestTrendPoint.weightKilograms,
+                      })}
+                    />
+                  )}
+                  {trendChange === null ? null : (
+                    <WeightDelta
+                      label={`${formatSignedKilograms({ value: trendChange })} kg in ${progressDayCount} ${progressDayCount === 1 ? "day" : "days"}`}
+                      valueKilograms={trendChange}
+                    />
+                  )}
+                </View>
+                <Text style={trendChartStyles.heroCaption}>
+                  {[
+                    latestTrendPoint === undefined
+                      ? null
+                      : `Trend on ${formatChartLongDate(latestTrendPoint.dateKey)}`,
+                    latestEntry === null
+                      ? null
+                      : `last weigh-in ${_formatPreciseKilograms({ value: latestEntry.weightKilograms })}\u00a0kg${latestEntry.dateKey === latestTrendPoint?.dateKey ? "" : ` on ${formatChartLongDate(latestEntry.dateKey)}`}`,
+                    report.weightedWeightKilograms === null
+                      ? null
+                      : `14-day average ${_formatPreciseKilograms({ value: report.weightedWeightKilograms })}\u00a0kg`,
+                  ]
+                    .filter((part): part is string => part !== null)
+                    .join(" · ")}
+                </Text>
+              </View>
+            );
+          }
 
-function BodyWeightInsights({
-  report,
-}: {
-  readonly report: BodyWeightReportRange;
-}) {
-  return (
-    <View style={styles.insightsBlock}>
-      {!Array.isReadonlyArrayNonEmpty(report.insights) ? (
-        <Text style={styles.emptyText}>More entries will surface trends.</Text>
-      ) : (
-        <View style={styles.insightList}>
-          {report.insights.map((insight) => (
-            <View key={insight.id} style={styles.insight}>
-              <Text style={styles.insightText}>
-                {insight.parts.map((part, index) => (
+          const shown = point.entryWeight ?? point.trend;
+
+          return (
+            <View style={trendChartStyles.hero}>
+              <View style={trendChartStyles.heroRow}>
+                <BigValue
+                  tone={point.entryWeight === null ? "muted" : "default"}
+                  unit={shown === null ? "" : "kg"}
+                  value={
+                    shown === null
+                      ? "–"
+                      : _formatPreciseKilograms({ value: shown })
+                  }
+                />
+                {chartKind === "change" && point.change !== null ? (
                   <Text
-                    key={`${insight.id}-${index}`}
-                    style={
-                      part.tone === "highlight"
-                        ? styles.insightHighlightText
-                        : undefined
-                    }
+                    style={[
+                      trendChartStyles.heroDelta,
+                      point.change > 0
+                        ? trendChartStyles.heroDeltaOver
+                        : trendChartStyles.heroDeltaUnder,
+                    ]}
                   >
-                    {part.text}
+                    {`${formatSignedKilograms({ value: point.change })} kg vs average`}
                   </Text>
-                ))}
+                ) : null}
+              </View>
+              <Text style={trendChartStyles.heroCaption}>
+                {[
+                  formatChartLongDate(point.dateKey),
+                  point.entryWeight === null
+                    ? "no weigh-in, trend shown"
+                    : point.isOutlier
+                      ? "outlier, left out of the trend"
+                      : null,
+                  point.entryWeight === null || point.trend === null
+                    ? null
+                    : `trend ${_formatPreciseKilograms({ value: point.trend })}\u00a0kg`,
+                  point.stable === null
+                    ? null
+                    : `14-day average ${_formatPreciseKilograms({ value: point.stable })}\u00a0kg`,
+                ]
+                  .filter((part): part is string => part !== null)
+                  .join(" · ")}
               </Text>
             </View>
+          );
+        }}
+      </ChartSelection>
+      <View
+        accessibilityLabel={`Weight ${chartKind === "trend" ? "trend" : "compared with the weighted average"} from ${formatChartLongDate(chart.startDateKey)} to ${formatChartLongDate(chart.endDateKey)}. Touch and drag across the chart for a day's exact value.`}
+        accessible
+        style={trendChartStyles.canvas}
+      >
+        <CartesianChart
+          chartPressConfig={trendChartPressConfig}
+          chartPressState={pressState}
+          data={chart.data}
+          domain={{ y: [activeDomain[0], activeDomain[1]] }}
+          domainPadding={{ left: 8, right: 8 }}
+          frame={{
+            lineColor: color.transparent,
+            lineWidth: { bottom: 0, left: 0, right: 0, top: 0 },
+          }}
+          padding={trendChartLayout.padding}
+          xKey="dayIndex"
+          yKeys={[
+            "change",
+            "changeDown",
+            "changeUp",
+            "estimate",
+            "normalRaw",
+            "outlierRaw",
+            "stable",
+            "trend",
+          ]}
+        >
+          {({ chartBounds, points, yScale }) => (
+            <>
+              {scaleSteps.map((step) => (
+                <SkiaRect
+                  color={chartColor.grid}
+                  height={1}
+                  key={step.ratio}
+                  width={chartBounds.right - chartBounds.left}
+                  x={chartBounds.left}
+                  y={step.top}
+                />
+              ))}
+              {chartKind === "trend" ? (
+                <>
+                  <Area
+                    connectMissingData={false}
+                    curveType="natural"
+                    opacity={chartColor.areaOpacity}
+                    points={points.trend}
+                    y0={chartBounds.bottom}
+                  >
+                    <LinearGradient
+                      colors={[color.cool, color.bg]}
+                      end={vec(0, chartBounds.bottom)}
+                      start={vec(0, chartBounds.top)}
+                    />
+                  </Area>
+                  <Line
+                    color={color.textMuted}
+                    connectMissingData={false}
+                    curveType="natural"
+                    opacity={0.7}
+                    points={points.stable}
+                    strokeCap="round"
+                    strokeWidth={1.5}
+                  >
+                    <DashPathEffect intervals={[5, 4]} />
+                  </Line>
+                  <Scatter
+                    color={color.textMuted}
+                    points={points.normalRaw}
+                    radius={3.5}
+                  />
+                  <Scatter
+                    color={color.warm}
+                    points={points.outlierRaw}
+                    radius={4}
+                  />
+                  <Line
+                    color={color.cool}
+                    connectMissingData={false}
+                    curveType="natural"
+                    points={points.trend}
+                    strokeCap="round"
+                    strokeJoin="round"
+                    strokeWidth={3}
+                  />
+                </>
+              ) : (
+                <>
+                  <SkiaRect
+                    color={color.textMuted}
+                    height={1}
+                    width={chartBounds.right - chartBounds.left}
+                    x={chartBounds.left}
+                    y={yScale(0)}
+                  />
+                  <Bar
+                    chartBounds={chartBounds}
+                    color={color.cool}
+                    innerPadding={0.32}
+                    points={points.changeDown}
+                    roundedCorners={{ topLeft: 3, topRight: 3 }}
+                  />
+                  <Bar
+                    chartBounds={chartBounds}
+                    color={color.warm}
+                    innerPadding={0.32}
+                    points={points.changeUp}
+                    roundedCorners={{ topLeft: 3, topRight: 3 }}
+                  />
+                </>
+              )}
+              {isPressActive ? (
+                <>
+                  <SkiaRect
+                    color={color.text}
+                    height={chartBounds.bottom - chartBounds.top}
+                    opacity={0.5}
+                    width={1}
+                    x={pressState.x.position}
+                    y={chartBounds.top}
+                  />
+                  <SkiaCircle
+                    color={chartKind === "trend" ? color.cool : color.text}
+                    cx={pressState.x.position}
+                    cy={
+                      chartKind === "trend"
+                        ? pressState.y.trend.position
+                        : pressState.y.change.position
+                    }
+                    r={5}
+                  />
+                </>
+              ) : null}
+            </>
+          )}
+        </CartesianChart>
+        <ChartScaleLabels
+          steps={scaleSteps.map((step) => ({
+            label: formatNumber({
+              maximumFractionDigits: 1,
+              minimumFractionDigits: 1,
+              value: step.value + scaleValueOffset,
+            }),
+            top: step.top,
+          }))}
+        />
+      </View>
+      <ChartAxis
+        endDateKey={chart.endDateKey}
+        pressState={pressState}
+        startDateKey={chart.startDateKey}
+      />
+      <View style={trendChartStyles.legend}>
+        {chartKind === "trend" ? (
+          <>
+            <ChartLegendItem
+              color={color.textMuted}
+              dot
+              label={`${report.entries.length} ${report.entries.length === 1 ? "weigh-in" : "weigh-ins"}`}
+            />
+            <ChartLegendItem color={color.cool} label="Smoothed trend" />
+            <ChartLegendItem
+              color={color.textMuted}
+              dashed
+              label="14-day average"
+            />
+            {Array.isReadonlyArrayNonEmpty(report.outliers) ? (
+              <ChartLegendItem color={color.warm} dot label="Outlier" />
+            ) : null}
+          </>
+        ) : (
+          <>
+            <ChartLegendItem color={color.cool} label="Below average" />
+            <ChartLegendItem color={color.warm} label="Above average" />
+          </>
+        )}
+      </View>
+      <Text style={trendChartStyles.hint}>
+        Touch and hold the chart to read a day.
+      </Text>
+      <View style={trendChartStyles.controls}>{controls}</View>
+      {Array.isReadonlyArrayNonEmpty(report.insights) ? (
+        <View style={styles.insightList}>
+          {report.insights.map((insight) => (
+            <Text key={insight.id} style={styles.insightText}>
+              {insight.parts.map((part, index) => (
+                <Text
+                  key={`${insight.id}-${index}`}
+                  style={
+                    part.tone === "highlight"
+                      ? styles.insightHighlightText
+                      : undefined
+                  }
+                >
+                  {part.text}
+                </Text>
+              ))}
+            </Text>
           ))}
         </View>
-      )}
+      ) : null}
     </View>
   );
 }
@@ -1289,42 +1213,26 @@ const BodyWeightChartDataModel = {
       );
       const trend = trendPoint?.weightKilograms ?? null;
       const stable = stablePoint?.weightKilograms ?? null;
-      const displayedWeight = entry?.weightKilograms ?? trend;
       const comparisonWeight = entry?.weightKilograms ?? null;
       const change =
         comparisonWeight === null || averageReference === null
           ? null
           : comparisonWeight - averageReference.value;
-      const stableLabel =
-        stable === null
-          ? "No rolling average"
-          : `avg ${_formatKilograms({ value: stable })}`;
-
       return {
         change,
         changeDown: change !== null && change < 0 ? change : null,
-        changeTooltip:
-          change === null
-            ? "No average comparison"
-            : `${_formatKilograms({ value: comparisonWeight ?? 0 })} · ${change === 0 ? "at" : change > 0 ? "above" : "below"} average`,
         changeUp: change !== null && change >= 0 ? change : null,
         dateKey,
         dayIndex: _dateKeyToDayIndex({ dateKey }),
+        entryWeight: comparisonWeight,
         estimate: report.weightedWeightKilograms,
+        isOutlier,
         normalRaw:
           entry === undefined || isOutlier ? null : entry.weightKilograms,
         outlierRaw:
           entry === undefined || !isOutlier ? null : entry.weightKilograms,
         stable,
-        tooltipPrimary:
-          displayedWeight === null
-            ? _formatChartDateLabel({ dateKey })
-            : `${_formatChartDateLabel({ dateKey })} · ${_formatKilograms({ value: displayedWeight })}${isOutlier ? " · outlier" : ""}`,
         trend,
-        trendTooltip:
-          trend === null
-            ? stableLabel
-            : `Trend ${_formatKilograms({ value: trend })} · ${stableLabel}`,
       };
     });
     const allWeights = [
@@ -1376,173 +1284,185 @@ function _dateKeyToDayIndex({ dateKey }: { readonly dateKey: Domain.DateKey }) {
   return Math.floor(Date.UTC(year, month - 1, day, 12) / 86_400_000);
 }
 
-function _reportTrendDayCount({
-  report,
-}: {
-  readonly report: BodyWeightReportRange;
-}) {
-  const startDateKey = report.trendPoints[0]?.dateKey ?? report.startDateKey;
-  const endDateKey = report.trendPoints.at(-1)?.dateKey ?? report.endDateKey;
-
-  return Math.max(
-    1,
-    _dateKeyToDayIndex({ dateKey: endDateKey }) -
-      _dateKeyToDayIndex({ dateKey: startDateKey }) +
-      1
-  );
-}
-
-function _formatLastDaysLabel({
-  dayCount,
-  suffix,
-}: {
-  readonly dayCount: number;
-  readonly suffix?: string;
-}) {
-  return `Last ${dayCount}d${suffix === undefined ? "" : ` ${suffix}`}`;
-}
-
-function _formatKilograms({ value }: { readonly value: number }) {
-  return `${formatNumber({
+function _formatPreciseKilograms({ value }: { readonly value: number }) {
+  return formatNumber({
     maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
+    minimumFractionDigits: 1,
     value,
-  })} kg`;
-}
-
-function _formatChartDateLabel({
-  dateKey,
-}: {
-  readonly dateKey: Domain.DateKey;
-}) {
-  const date = BodyWeightCalendarDates.dateFromDateKey({ dateKey });
-
-  return new Intl.DateTimeFormat("en-US", {
-    day: "numeric",
-    month: "short",
-  }).format(date);
+  });
 }
 
 const styles = StyleSheet.create({
   centered: {
-    minHeight: 220,
+    minHeight: trendChartLayout.height,
     justifyContent: "center",
   },
   failureStack: {
     gap: spacing.lg,
+    paddingVertical: spacing.lg,
   },
   stack: {
-    gap: spacing.xxxl,
+    gap: spacing.section,
+    marginTop: spacing.xs,
   },
-  monthNavigator: {
+  trendBlock: {
+    gap: spacing.md,
+  },
+  insightList: {
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  insightText: {
+    ...textStyle.small,
+  },
+  insightHighlightText: {
+    color: color.text,
+    fontWeight: tokens.type.weight.semibold,
+  },
+  section: {
+    gap: spacing.xs,
+    borderTopColor: color.rule,
+    borderTopWidth: 1,
+    paddingTop: spacing.lg,
+  },
+  sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.md,
   },
-  monthLabel: {
-    minWidth: 0,
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-start",
-    gap: spacing.lg,
+  sectionTitle: {
+    ...textStyle.heading,
   },
-  monthImportButton: {
-    borderColor: color.sheetBorder,
-    backgroundColor: color.field,
+  emptyText: {
+    ...textStyle.small,
+    paddingVertical: spacing.lg,
   },
-  monthText: {
-    minWidth: 0,
-    flexShrink: 1,
-    color: color.text,
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
-  },
-  monthControls: {
-    flexShrink: 0,
+  weighIn: {
+    minHeight: layout.minTapTarget + spacing.sm,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
   },
-  calendarStack: {
-    gap: spacing.xl,
+  weighInDivider: {
+    borderTopColor: color.rule,
+    borderTopWidth: 1,
+  },
+  weighInDate: {
+    ...textStyle.body,
+    minWidth: 0,
+    flex: 1,
+  },
+  weighInOutlier: {
+    ...textStyle.caption,
+    color: color.warm,
+  },
+  weighInValue: {
+    ...textStyle.bodyStrong,
+    fontVariant: ["tabular-nums"],
+  },
+  weighInMore: {
+    ...textStyle.caption,
+    paddingTop: spacing.sm,
+  },
+  pressed: {
+    opacity: 0.72,
+  },
+  calendarSection: {
+    gap: spacing.sm,
+    borderTopColor: color.rule,
+    borderTopWidth: 1,
+    paddingTop: spacing.lg,
+  },
+  monthNavigator: {
+    minHeight: layout.minTapTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
+  },
+  monthText: {
+    ...textStyle.heading,
+    minWidth: 0,
+    flexShrink: 1,
+  },
+  monthControls: {
+    flexDirection: "row",
+    gap: spacing.xs,
   },
   calendarBody: {
     gap: spacing.xs,
   },
   weekdayRow: {
     flexDirection: "row",
-    gap: spacing.xs,
+    gap: spacing.xxs,
   },
   weekdayText: {
+    ...textStyle.caption,
     minWidth: 0,
     flex: 1,
-    color: color.textSubtle,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
+    paddingVertical: spacing.xs,
     textAlign: "center",
-    textTransform: "uppercase",
   },
   calendarGrid: {
-    gap: spacing.xs,
+    gap: spacing.xxs,
   },
   calendarWeekRow: {
     flexDirection: "row",
-    gap: spacing.xs,
+    gap: spacing.xxs,
   },
   calendarCell: {
     minWidth: 0,
+    minHeight: layout.minTapTarget + spacing.md,
     flex: 1,
-    aspectRatio: 1,
-    justifyContent: "space-between",
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.xs,
-    padding: spacing.sm,
-    backgroundColor: color.field,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.xxs,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.xxs,
   },
   calendarCellOutside: {
-    backgroundColor: color.bg,
-    opacity: 0.48,
+    opacity: 0.25,
   },
   calendarCellToday: {
-    borderColor: color.warningBorder,
-  },
-  calendarCellSelected: {
-    borderColor: color.primary,
-  },
-  calendarCellPressed: {
-    opacity: 0.82,
+    borderColor: color.accent,
+    borderWidth: 1,
   },
   calendarDayText: {
-    color: color.textSubtle,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  calendarDayTextOutside: {
-    color: color.textSubtle,
+    ...textStyle.caption,
+    color: color.textMuted,
+    fontVariant: ["tabular-nums"],
   },
   calendarWeightText: {
+    ...textStyle.caption,
     color: color.text,
-    fontSize: tokens.type.size.sm,
+    fontVariant: ["tabular-nums"],
     fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
-    textAlign: "center",
+  },
+  calendarFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
   },
   calendarLegend: {
-    minHeight: 20,
     flexDirection: "row",
-    gap: spacing.sm,
     alignItems: "center",
-    justifyContent: "flex-end",
+    gap: spacing.sm,
   },
-  calendarLegendText: { color: color.textMuted, fontSize: tokens.type.size.xs },
-  calendarLegendSwatches: { flexDirection: "row", gap: 3 },
-  calendarSwatch: { width: 14, height: 14, borderRadius: 3 },
+  calendarLegendText: {
+    ...textStyle.caption,
+    fontVariant: ["tabular-nums"],
+  },
+  calendarLegendSwatches: {
+    flexDirection: "row",
+    gap: spacing.xxs,
+  },
+  calendarSwatch: {
+    width: spacing.md,
+    height: spacing.md,
+    borderRadius: radius.xs,
+  },
   editorBackdrop: {
     flex: 1,
     justifyContent: "center",
@@ -1617,162 +1537,5 @@ const styles = StyleSheet.create({
     fontSize: tokens.type.size.md,
     fontWeight: tokens.type.weight.semibold,
     lineHeight: tokens.type.lineHeight.md,
-  },
-  metricGrid: {
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  metric: {
-    minWidth: 0,
-    flex: 1,
-    alignItems: "center",
-    gap: spacing.xs,
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.md,
-    backgroundColor: color.surface,
-  },
-  metricValue: {
-    color: color.text,
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
-  },
-  metricLabel: {
-    color: color.textSubtle,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-    textTransform: "uppercase",
-  },
-  trendBlock: {
-    gap: spacing.xxxl,
-  },
-  chartSection: {
-    gap: spacing.xl,
-  },
-  chartShell: {
-    gap: spacing.xxxl,
-    paddingVertical: spacing.md,
-  },
-  chartCanvas: {
-    position: "relative",
-    height: 232,
-  },
-  chartPlotOverlay: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-  },
-  chartScaleMaximum: {
-    position: "absolute",
-    top: 4,
-    left: 2,
-    width: 42,
-    color: color.textMuted,
-    fontSize: 10,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: 12,
-    textAlign: "right",
-  },
-  chartScaleMinimum: {
-    position: "absolute",
-    bottom: 4,
-    left: 2,
-    width: 42,
-    color: color.textMuted,
-    fontSize: 10,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: 12,
-    textAlign: "right",
-  },
-  chartScaleStep: {
-    position: "absolute",
-    left: 2,
-    width: 42,
-    color: color.textMuted,
-    fontSize: 10,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: 12,
-    textAlign: "right",
-  },
-  chartFooter: {
-    minWidth: 0,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-  },
-  chartDateRange: {
-    minWidth: 0,
-    flexShrink: 1,
-    color: color.textSubtle,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  chartLegend: {
-    minWidth: 0,
-    flexShrink: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: spacing.sm,
-  },
-  chartLegendItem: {
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-  },
-  chartLegendDash: { width: 5, height: 3, borderRadius: radius.pill },
-  chartLegendSolid: { flex: 1, height: 3, borderRadius: radius.pill },
-  chartLegendMark: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    width: 14,
-    height: 3,
-    flexShrink: 0,
-    borderRadius: radius.pill,
-  },
-  chartLegendLabel: {
-    color: color.textSubtle,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  emptyText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
-  },
-  insightsBlock: {
-    gap: spacing.sm,
-  },
-  insightList: {
-    borderTopWidth: 1,
-    borderTopColor: color.sheetBorder,
-  },
-  insight: {
-    borderBottomWidth: 1,
-    borderBottomColor: color.sheetBorder,
-    paddingVertical: spacing.sm,
-  },
-  insightText: {
-    color: color.text,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
-  },
-  insightHighlightText: {
-    color: color.warningText,
-    fontWeight: tokens.type.weight.semibold,
   },
 });

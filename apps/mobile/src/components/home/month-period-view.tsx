@@ -1,64 +1,87 @@
+import { HomeScreen } from "@/components/home/home-screen";
+import { DateAxis, TrendAreaChart } from "@/components/home/period-charts";
 import {
-  IntakeAverageChart,
-  WeightTrendChart,
-} from "@/components/home/period-charts";
-import { PeriodSwitch } from "@/components/home/period-switch";
-import {
-  Caption,
-  Card,
-  CardHeader,
-  DetailLinks,
+  BigValue,
+  LegendDash,
+  PeriodEmpty,
   PeriodFailed,
   PeriodLoading,
   PeriodNoPlans,
-  PeriodScreen,
+  SectionLink,
+  TextAction,
+  WeightDelta,
   periodStyles,
 } from "@/components/home/period-ui";
-import { PillButton } from "@/components/ui/pill-button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useMachine } from "@/hooks/use-machine";
-import { openPeriodDetails } from "@/lib/home-navigation";
+import { openMaintenance, openPeriodDetails } from "@/lib/home-navigation";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
 import {
-  formatDateRange,
+  formatDayMonth,
   formatKcal,
-  formatPercent,
+  formatKilograms,
   formatSignedKilograms,
-  loggedDaysLabel,
-  maintenanceDerivationText,
-  maintenanceRefusalText,
+  maintenanceRefusalShortText,
 } from "@/lib/period-labels";
 import {
+  latestIntakeAverage,
   MonthPeriodEvents,
   MonthPeriodMachine,
   MonthPeriodStates,
   type MonthPeriodView,
   type MonthRangeDayCount,
 } from "@/machines/month-period-machine";
-import { color, spacing, tokens } from "@/theme/tokens";
+import { TodayMachine } from "@/machines/today-machine";
+import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import type * as Domain from "@mai/nutrition/domain";
-import type * as PeriodSummary from "@mai/nutrition/period-summary";
-import { Array, Option } from "effect";
+import { Array, HashMap, Option } from "effect";
 import { useFocusEffect } from "expo-router";
+import { CalendarRange, ChevronRight } from "lucide-react-native";
 import { useCallback } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 const rangeOptions = [
-  { label: "30 d", rangeDayCount: 30, spoken: "30 days" },
-  { label: "90 d", rangeDayCount: 90, spoken: "90 days" },
-  { label: "1 y", rangeDayCount: 365, spoken: "1 year" },
-] as const satisfies readonly {
-  readonly label: string;
-  readonly rangeDayCount: MonthRangeDayCount;
-  readonly spoken: string;
-}[];
+  { label: "30 days", value: "30" },
+  { label: "90 days", value: "90" },
+  { label: "1 year", value: "365" },
+] as const;
+
+const _rangeDayCounts = {
+  "30": 30,
+  "90": 90,
+  "365": 365,
+} as const satisfies Record<
+  (typeof rangeOptions)[number]["value"],
+  MonthRangeDayCount
+>;
 
 export function MonthPeriodRoute({
+  dateKey,
+  todayDateKey,
+}: {
+  readonly dateKey: Domain.DateKey | null;
+  readonly todayDateKey: Domain.DateKey;
+}) {
+  const [today] = useMachine(() =>
+    InsightsMachineAtoms.make(TodayMachine, { dateKey: todayDateKey })
+  );
+  const currentToday = today.value.dateKey;
+
+  return (
+    <MonthPeriodScreen
+      anchorDateKey={dateKey ?? currentToday}
+      key={currentToday}
+    />
+  );
+}
+
+function MonthPeriodScreen({
   anchorDateKey,
 }: {
   readonly anchorDateKey: Domain.DateKey;
 }) {
   const [snapshot, send] = useMachine(() =>
-    InsightsMachineAtoms.make(MonthPeriodMachine, { rangeDayCount: 90 })
+    InsightsMachineAtoms.make(MonthPeriodMachine, { rangeDayCount: 30 })
   );
   useFocusEffect(
     useCallback(() => {
@@ -67,7 +90,7 @@ export function MonthPeriodRoute({
   );
   const rangeDayCount = MonthPeriodStates.get(snapshot, "Range").pipe(
     Option.map((range) => range.rangeDayCount),
-    Option.getOrElse((): MonthRangeDayCount => 90)
+    Option.getOrElse((): MonthRangeDayCount => 30)
   );
   const ready = MonthPeriodStates.get(snapshot, "Range.Ready").pipe(
     Option.getOrNull
@@ -77,47 +100,25 @@ export function MonthPeriodRoute({
   );
 
   return (
-    <PeriodScreen
-      above={<PeriodSwitch anchorDateKey={anchorDateKey} selected="month" />}
-      bottomDateKey={anchorDateKey}
-      leading={
-        <View accessibilityRole="radiogroup" style={styles.rangeChips}>
-          {rangeOptions.map((option) => (
-            <PillButton
-              accessibilityLabel={option.spoken}
-              accessibilityRole="radio"
-              accessibilityState={{
-                selected: option.rangeDayCount === rangeDayCount,
-              }}
-              key={option.rangeDayCount}
-              label={option.label}
-              onPress={() => {
-                send(
-                  MonthPeriodEvents.SelectRange({
-                    rangeDayCount: option.rangeDayCount,
-                  })
-                );
-              }}
-              variant={
-                option.rangeDayCount === rangeDayCount ? "primary" : "secondary"
-              }
-            />
-          ))}
-        </View>
-      }
-      trailing={
-        <Text numberOfLines={1} style={periodStyles.headerMuted}>
-          {ready === null
-            ? " "
-            : formatDateRange({
-                endDateKey: ready.view.summary.endDateKey,
-                startDateKey: ready.view.summary.startDateKey,
-              })}
-        </Text>
-      }
-    >
+    <HomeScreen anchorDateKey={anchorDateKey} period="month">
+      <SegmentedControl
+        accessibilityRole="radiogroup"
+        onSelect={(value) => {
+          send(
+            MonthPeriodEvents.SelectRange({
+              rangeDayCount: _rangeDayCounts[value],
+            })
+          );
+        }}
+        options={rangeOptions}
+        selected={
+          rangeDayCount === 365 ? "365" : rangeDayCount === 90 ? "90" : "30"
+        }
+        style={styles.range}
+        tone="quiet"
+      />
       {ready !== null ? (
-        <MonthPeriodContent view={ready.view} />
+        <MonthPeriodContent rangeDayCount={rangeDayCount} view={ready.view} />
       ) : failed !== null ? (
         <PeriodFailed
           message={failed.message}
@@ -130,190 +131,265 @@ export function MonthPeriodRoute({
       ) : (
         <PeriodLoading message="Loading the range" />
       )}
-    </PeriodScreen>
+    </HomeScreen>
   );
 }
 
-function MonthPeriodContent({ view }: { readonly view: MonthPeriodView }) {
+function MonthPeriodContent({
+  rangeDayCount,
+  view,
+}: {
+  readonly rangeDayCount: MonthRangeDayCount;
+  readonly view: MonthPeriodView;
+}) {
   const { intakeAverages, summary } = view;
   const weight = summary.weight;
-  const energy = summary.nutrients.energyKcal;
-  const hasAverages = intakeAverages.some((point) => point.average !== null);
+  const accounting = summary.dayAccounting;
+  const range = {
+    endDateKey: summary.endDateKey,
+    startDateKey: summary.startDateKey,
+  };
+  const rangeLabel = rangeDayCount === 365 ? "year" : `${rangeDayCount} days`;
+
+  if (
+    accounting.daysWithEntries === 0 &&
+    accounting.fastingDayCount === 0 &&
+    weight.weighInCount === 0
+  ) {
+    return (
+      <PeriodEmpty
+        icon={CalendarRange}
+        message="Log food or a weight and its trend appears here."
+        title={`Nothing logged in the last ${rangeLabel}`}
+      />
+    );
+  }
+
+  const dateKeys = summary.days.map((day) => day.dateKey);
+  const trend = HashMap.fromIterable(
+    weight.trendPoints.map((point): readonly [string, number] => [
+      point.dateKey,
+      point.weightKilograms,
+    ])
+  );
+  const intake = latestIntakeAverage({ intakeAverages });
+  const target =
+    summary.days
+      .flatMap((day) =>
+        day.nutrients.energyKcal.target === null
+          ? []
+          : [day.nutrients.energyKcal.target]
+      )
+      .at(-1) ?? null;
+  const maintenance = summary.maintenance;
 
   return (
     <>
-      <Card
-        accessibilityLabel={
-          weight.changeKilograms === null
-            ? "Weight, no trend yet"
-            : `Weight, trend ${formatSignedKilograms({ value: weight.changeKilograms })} kilograms`
-        }
-        onPress={() => {
-          openPeriodDetails({
-            endDateKey: summary.endDateKey,
-            startDateKey: summary.startDateKey,
-            tab: "weight",
-          });
-        }}
-      >
-        <CardHeader
+      <View style={styles.weight}>
+        <SectionLink
+          accessibilityHint="Opens every weigh-in and the trend line"
           aside={
-            weight.changeKilograms === null || weight.weighInCount === 0
-              ? undefined
-              : `${formatSignedKilograms({ value: weight.changeKilograms })} kg`
+            weight.changeKilograms === null ||
+            weight.weighInCount < 2 ? undefined : (
+              <WeightDelta
+                label={`${formatSignedKilograms({ value: weight.changeKilograms })} kg`}
+                valueKilograms={weight.changeKilograms}
+              />
+            )
           }
-          asideMuted={
-            weight.changeKilograms === null || weight.weighInCount === 0
-              ? undefined
-              : "trend"
-          }
-          title="Weight"
+          onPress={() => {
+            openPeriodDetails({ ...range, from: "Month", tab: "weight" });
+          }}
+          title="Weight trend"
         />
-        {Array.isReadonlyArrayNonEmpty(weight.weighIns) ? (
-          <>
-            <WeightTrendChart summary={summary} />
-            <Caption>
-              Line is the smoothed trend; dots are daily weigh-ins.
-              {weight.excludedOutlierCount > 0
-                ? ` ${weight.excludedOutlierCount} unusual ${weight.excludedOutlierCount === 1 ? "weigh-in is" : "weigh-ins are"} left out.`
-                : ""}
-            </Caption>
-          </>
-        ) : (
-          <Caption>No weigh-ins in this range. Tap to add weights.</Caption>
-        )}
-      </Card>
-
-      <Card
-        accessibilityLabel={
-          energy.average === null
-            ? "Intake, no complete days yet"
-            : `Intake, ${formatKcal({ value: energy.average })} kilocalories a day on average`
-        }
-        onPress={() => {
-          openPeriodDetails({
-            endDateKey: summary.endDateKey,
-            startDateKey: summary.startDateKey,
-            tab: "nutrition",
-          });
-        }}
-      >
-        <CardHeader
-          aside={
-            energy.average === null
-              ? undefined
-              : formatKcal({ value: energy.average })
-          }
-          asideMuted={energy.average === null ? undefined : "kcal / day"}
-          title="Intake, 7-day average"
-        />
-        {hasAverages ? (
-          <>
-            <IntakeAverageChart
-              intakeAverages={intakeAverages}
-              summary={summary}
+        {weight.end === null ||
+        !Array.isReadonlyArrayNonEmpty(weight.trendPoints) ? (
+          <View style={styles.noData}>
+            <Text style={periodStyles.caption}>
+              {`No weigh-ins in the last ${rangeLabel}.`}
+            </Text>
+            <TextAction
+              accessibilityLabel="Add a weight"
+              label="Add weight"
+              onPress={() => {
+                openPeriodDetails({ ...range, from: "Month", tab: "weight" });
+              }}
             />
-            <Caption>
-              Each point averages the fully logged days in the week up to it.
-              The dashed line is your calorie target.
-            </Caption>
+          </View>
+        ) : (
+          <>
+            <BigValue
+              accessibilityLabel={`Weight trend ${formatKilograms({ value: weight.end.weightKilograms })} kilograms`}
+              unit="kg"
+              value={formatKilograms({ value: weight.end.weightKilograms })}
+            />
+            <TrendAreaChart
+              domainPadding={0.2}
+              height={138}
+              lineColor={color.cool}
+              points={summary.days.map((day) => ({
+                dateKey: day.dateKey,
+                value: HashMap.get(trend, day.dateKey).pipe(Option.getOrNull),
+              }))}
+              target={null}
+            />
+            <DateAxis dateKeys={dateKeys} />
+          </>
+        )}
+      </View>
+
+      <View style={[styles.intake, periodStyles.lined]}>
+        <SectionLink
+          accessibilityHint="Opens calories day by day"
+          aside={<Text style={periodStyles.caption}>7-day average</Text>}
+          onPress={() => {
+            openPeriodDetails({ ...range, from: "Month", tab: "nutrition" });
+          }}
+          title="Intake"
+        />
+        {intake === null ? (
+          <Text style={[periodStyles.caption, styles.noData]}>
+            {`No complete days in the last ${rangeLabel}.`}
+          </Text>
+        ) : (
+          <>
+            <View style={styles.intakeRow}>
+              <Text
+                accessibilityLabel={`${formatKcal({ value: intake.average })} kilocalories a day, average of the 7 days to ${formatDayMonth({ dateKey: intake.dateKey })}`}
+                style={styles.intakeValue}
+              >
+                {`${formatKcal({ value: intake.average })} kcal/day`}
+                {intake.dateKey === summary.endDateKey ? null : (
+                  <Text style={periodStyles.caption}>
+                    {` to ${formatDayMonth({ dateKey: intake.dateKey })}`}
+                  </Text>
+                )}
+              </Text>
+              {target === null ? null : (
+                <LegendDash
+                  label={`Current target ${formatKcal({ value: target })}`}
+                />
+              )}
+            </View>
+            <TrendAreaChart
+              domainPadding={60}
+              height={96}
+              lineColor={color.accent}
+              points={intakeAverages.map((point) => ({
+                dateKey: point.dateKey,
+                value: point.average,
+              }))}
+              target={target}
+            />
+          </>
+        )}
+      </View>
+
+      <Pressable
+        accessibilityHint="Opens how the estimate is made and what it needs"
+        accessibilityLabel={
+          maintenance._tag === "MaintenanceEstimateAvailable"
+            ? `Estimated maintenance ${formatKcal({ value: maintenance.maintenanceKcalPerDay })} kilocalories a day`
+            : "Estimated maintenance, not yet available"
+        }
+        accessibilityRole="button"
+        onPress={() => {
+          openMaintenance({ rangeDayCount });
+        }}
+        style={({ pressed }) => [
+          styles.estimate,
+          pressed ? periodStyles.pressed : null,
+        ]}
+      >
+        <View style={styles.estimateHeader}>
+          <Text style={styles.estimateTitle}>Estimated maintenance</Text>
+          <ChevronRight color={color.textMuted} size={16} strokeWidth={2} />
+        </View>
+        {maintenance._tag === "MaintenanceEstimateAvailable" ? (
+          <>
+            <Text maxFontSizeMultiplier={1.3} style={styles.estimateValue}>
+              {formatKcal({ value: maintenance.maintenanceKcalPerDay })}
+              <Text style={styles.estimateUnit}> kcal/day</Text>
+            </Text>
+            <Text style={periodStyles.caption}>
+              {`${maintenance.intakeDayCount} complete days · ${maintenance.weighInCount} weigh-ins`}
+            </Text>
           </>
         ) : (
-          <Caption>No fully logged days in this range yet.</Caption>
+          <>
+            <Text style={[styles.estimateValue, styles.estimateMuted]}>
+              Not yet
+            </Text>
+            <Text style={periodStyles.caption}>
+              {maintenanceRefusalShortText({ reason: maintenance.reasons[0] })}
+              {maintenance.reasons.length > 1
+                ? ` · ${maintenance.reasons.length - 1} more`
+                : ""}
+            </Text>
+          </>
         )}
-      </Card>
-
-      <MaintenanceCard summary={summary} />
-
-      <DetailLinks
-        endDateKey={summary.endDateKey}
-        startDateKey={summary.startDateKey}
-      />
+      </Pressable>
     </>
   );
 }
 
-function MaintenanceCard({
-  summary,
-}: {
-  readonly summary: PeriodSummary.PeriodSummary;
-}) {
-  const maintenance = summary.maintenance;
-  const estimatedShare = summary.nutrients.energyKcal.estimatedShare;
-
-  return (
-    <Card>
-      <View style={styles.maintenanceHeader}>
-        <View style={styles.maintenanceCopy}>
-          <Text style={periodStyles.rowTitle}>Maintenance estimate</Text>
-          <Text style={periodStyles.mutedSmall}>
-            From intake and weight change
-          </Text>
-        </View>
-        <Text style={periodStyles.rowTitle}>
-          {maintenance._tag === "MaintenanceEstimateAvailable"
-            ? `${formatKcal({ value: maintenance.maintenanceKcalPerDay })} kcal`
-            : "Not yet"}
-        </Text>
-      </View>
-      {maintenance._tag === "MaintenanceEstimateAvailable" ? (
-        <Text style={periodStyles.body}>
-          {maintenanceDerivationText({ estimate: maintenance })}
-        </Text>
-      ) : (
-        <View style={styles.reasons}>
-          {maintenance.reasons.map((reason) => (
-            <Text key={reason._tag} style={periodStyles.body}>
-              {`• ${maintenanceRefusalText({ reason })}`}
-            </Text>
-          ))}
-        </View>
-      )}
-      <View accessible style={[styles.dataRow, periodStyles.divider]}>
-        <Text style={periodStyles.body}>Data behind this</Text>
-        <Text style={styles.dataValue}>
-          {loggedDaysLabel({ dayAccounting: summary.dayAccounting })}
-          {estimatedShare === null
-            ? ""
-            : ` · ${formatPercent({ share: estimatedShare })} estimated`}
-        </Text>
-      </View>
-    </Card>
-  );
-}
-
 const styles = StyleSheet.create({
-  rangeChips: {
-    flexDirection: "row",
-    gap: spacing.xs,
+  range: {
+    alignSelf: "center",
+    width: "92%",
+    marginTop: spacing.sm,
   },
-  maintenanceHeader: {
+  weight: {
+    gap: spacing.xs,
+    marginTop: spacing.lg,
+    marginBottom: spacing.xxl,
+  },
+  noData: {
+    minHeight: layout.minTapTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: spacing.md,
+  },
+  intake: {
     gap: spacing.sm,
+    marginBottom: spacing.xxl,
   },
-  maintenanceCopy: {
-    minWidth: 0,
-    flex: 1,
-    gap: 2,
-  },
-  reasons: {
-    gap: spacing.xs,
-  },
-  dataRow: {
+  intakeRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     flexWrap: "wrap",
     gap: spacing.sm,
-    paddingTop: spacing.sm,
+    marginBottom: spacing.sm,
   },
-  dataValue: {
-    color: color.text,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.bold,
-    lineHeight: tokens.type.lineHeight.sm,
+  intakeValue: {
+    ...textStyle.bodyStrong,
     fontVariant: ["tabular-nums"],
+  },
+  estimate: {
+    gap: spacing.sm,
+    borderRadius: radius.card,
+    backgroundColor: color.surface,
+    padding: spacing.lg + 2,
+  },
+  estimateHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  estimateTitle: {
+    ...textStyle.bodyStrong,
+  },
+  estimateValue: {
+    ...textStyle.title,
+    fontVariant: ["tabular-nums"],
+  },
+  estimateMuted: {
+    color: color.textMuted,
+  },
+  estimateUnit: {
+    ...textStyle.body,
+    color: color.textMuted,
   },
 });

@@ -25,29 +25,49 @@ export const openHomePeriod = ({
       });
     }),
     Match.when("week", () => {
-      router.replace({ pathname: "/week", params: { dateKey: anchorDateKey } });
+      router.replace(
+        anchorDateKey === todayDateKey()
+          ? "/week"
+          : { pathname: "/week", params: { dateKey: anchorDateKey } }
+      );
     }),
     Match.when("month", () => {
-      router.replace({
-        pathname: "/month",
-        params: { dateKey: anchorDateKey },
-      });
+      router.replace(
+        anchorDateKey === todayDateKey()
+          ? "/month"
+          : { pathname: "/month", params: { dateKey: anchorDateKey } }
+      );
     }),
     Match.exhaustive
   );
 
+export type PeriodOrigin = "Week" | "Month";
+
 export const openPeriodDetails = ({
   endDateKey,
+  from,
   startDateKey,
   tab,
 }: {
   readonly endDateKey: string;
+  readonly from: PeriodOrigin;
   readonly startDateKey: string;
   readonly tab: "nutrition" | "weight";
 }) => {
   router.push({
     pathname: "/insights",
-    params: { endDateKey, startDateKey, tab },
+    params: { endDateKey, from, startDateKey, tab },
+  });
+};
+
+export const openMaintenance = ({
+  rangeDayCount,
+}: {
+  readonly rangeDayCount: number;
+}) => {
+  router.push({
+    pathname: "/maintenance",
+    params: { rangeDayCount: String(rangeDayCount) },
   });
 };
 
