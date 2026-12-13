@@ -1,4 +1,4 @@
-import { MacroDetailsRoute } from "@/components/nutrition/macro-details-view";
+import { DayDetailsRoute } from "@/components/nutrition/day-details-view";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { Domain } from "@mai/nutrition";
 import { Option, Schema } from "effect";
@@ -13,7 +13,7 @@ export default function DayDetailsScreen() {
     Option.match({
       onNone: () => <Redirect href="/" />,
       onSome: ({ dateKey }) => (
-        <MacroDetailsRoute dateKey={dateKey} meal={undefined} />
+        <DayDetailsRoute dateKey={dateKey} key={dateKey} />
       ),
     })
   );

@@ -51,6 +51,7 @@ const _fixtures = Effect.gen(function* () {
 const _navigation = () => {
   const replaced: Href[] = [];
   const layer = Layer.mock(Navigation, {
+    canGoBack: Effect.succeed(false),
     replace: (href) => Effect.sync(() => replaced.push(href)),
   });
 
@@ -228,7 +229,10 @@ describe("EditMealEntryMachine", () => {
         },
       ]);
       expect(navigation.replaced).toEqual([
-        { pathname: "/days/[dateKey]", params: { dateKey: pastDateKey } },
+        {
+          pathname: "/days/[dateKey]/meals/[meal]",
+          params: { dateKey: pastDateKey, meal: breakfastMealId },
+        },
       ]);
     }).pipe(Effect.scoped)
   );
@@ -267,7 +271,10 @@ describe("EditMealEntryMachine", () => {
 
       expect(deleted).toEqual([{ mealEntryId }]);
       expect(navigation.replaced).toEqual([
-        { pathname: "/days/[dateKey]", params: { dateKey: pastDateKey } },
+        {
+          pathname: "/days/[dateKey]/meals/[meal]",
+          params: { dateKey: pastDateKey, meal: breakfastMealId },
+        },
       ]);
     }).pipe(Effect.scoped)
   );

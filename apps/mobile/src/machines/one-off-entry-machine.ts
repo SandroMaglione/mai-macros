@@ -162,12 +162,21 @@ export const OneOffEntryMachine = Machine.make({
         const service = yield* MealEntries.MealEntries;
         yield* service.delete({ input: { mealEntryId } });
       }),
-    replaceDay: (dateKey: Domain.DateKey) =>
+    returnToMeal: (input: {
+      readonly dateKey: Domain.DateKey;
+      readonly meal: Domain.MealId;
+    }) =>
       Effect.gen(function* () {
         const navigation = yield* Navigation;
+
+        if (yield* navigation.canGoBack) {
+          yield* navigation.back;
+          return;
+        }
+
         yield* navigation.replace({
-          pathname: "/days/[dateKey]",
-          params: { dateKey },
+          pathname: "/days/[dateKey]/meals/[meal]",
+          params: { dateKey: input.dateKey, meal: input.meal },
         });
       }),
   },
@@ -433,8 +442,11 @@ export const OneOffEntryMachine = Machine.make({
     },
     Done: {
       invoke: {
-        src: "replaceDay",
-        input: ({ root }) => root.route.dateKey,
+        src: "returnToMeal",
+        input: ({ root }) => ({
+          dateKey: root.route.dateKey,
+          meal: root.route.meal,
+        }),
         onDone: { stay: true },
       },
     },

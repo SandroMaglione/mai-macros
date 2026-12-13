@@ -5,18 +5,27 @@ import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
 import * as NutritionViews from "@mai/nutrition/services/nutrition-views";
-import { DateTime, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
+import {
+  Array,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Queue,
+  Schema,
+  Stream,
+} from "effect";
 import type { Href } from "expo-router";
 
 import { todayDateKey } from "@/lib/date-keys";
 import {
-  AddMealFoodEvents,
-  AddMealFoodLoaderMachine,
-  AddMealFoodLoaderStates,
-  AddMealFoodMachine,
-  AddMealFoodStates,
-  type AddMealFoodData,
-} from "@/machines/add-meal-food-machine";
+  MealEvents,
+  MealLoaderMachine,
+  MealLoaderStates,
+  MealMachine,
+  MealStates,
+  type MealData,
+} from "@/machines/meal-machine";
 import { DataChanges } from "@/machines/services/data-changes";
 import { Navigation } from "@/machines/services/navigation";
 
@@ -40,13 +49,7 @@ const _fixtures = Effect.gen(function* () {
     Domain.LoggedFoodQuantity
   )({ _tag: "MeasuredFoodQuantity", amount: 80, unit: "g" });
   const latestUsedAt = yield* Effect.fromOption(DateTime.make(500));
-  const previousEntry = yield* makeCatalogMealEntry({
-    dateKey: Domain.DateKey.make("2026-01-14"),
-    foodId: eggs.id,
-    id: "77777777-7777-4777-8777-777777777777",
-    mealId: breakfastMealId,
-  });
-  const data: AddMealFoodData = {
+  const data: MealData = {
     dateKey: pastDateKey,
     foods: [apple, eggs],
     foodUsage: [
@@ -66,19 +69,11 @@ const _fixtures = Effect.gen(function* () {
     ],
     initialFoodId: null,
     meal: breakfastMealId,
+    mealEntries: [],
     mealLabel: "Breakfast",
-    repeat: {
-      mealId: breakfastMealId,
-      previous: {
-        dateKey: previousEntry.dateKey,
-        entries: [previousEntry],
-        mealName: "Breakfast",
-      },
-      usual: null,
-    },
   };
 
-  return { apple, data, eggs, previousEntry };
+  return { apple, data, eggs };
 });
 
 const _loaderLayer = ({
@@ -103,6 +98,7 @@ const _loaderLayer = ({
       }),
       Layer.mock(MealEntries.MealEntries, {
         listFoodUsage: () => Effect.succeed([]),
+        listForDay: () => Effect.succeed([]),
         listRepeatSuggestions: () => Effect.succeed([]),
       }),
       Layer.mock(Navigation, {}),
@@ -115,6 +111,26 @@ const _quietViews = Layer.mergeAll(
   Layer.succeed(DataChanges, { changes: Stream.never })
 );
 
+const _mealViews = ({
+  foods,
+  foodUsage,
+}: {
+  readonly foods: readonly Domain.Food[];
+  readonly foodUsage: MealData["foodUsage"];
+}) =>
+  Layer.mergeAll(
+    Layer.mock(NutritionViews.NutritionViews, {
+      mealLogging: () =>
+        Effect.map(Effect.orDie(makeOpenedDay(pastDateKey)), (day) => ({
+          day,
+          foods: [...foods],
+          foodUsage: [...foodUsage],
+          repeats: [],
+        })),
+    }),
+    Layer.succeed(DataChanges, { changes: Stream.never })
+  );
+
 const _replaced = () => {
   const replaced: Href[] = [];
   const layer = Layer.mock(Navigation, {
@@ -124,27 +140,24 @@ const _replaced = () => {
   return { layer, replaced };
 };
 
-describe("AddMealFoodLoaderMachine", () => {
+describe("MealLoaderMachine", () => {
   it.live("loads the meal label, foods and usage for a recorded day", () =>
     Effect.gen(function* () {
-      const loader = yield* LocalMachine.start(AddMealFoodLoaderMachine, {
+      const loader = yield* LocalMachine.start(MealLoaderMachine, {
         dateKey: pastDateKey,
         foodId: null,
         meal: dinnerMealId,
       });
       const ready = yield* Machine.waitFor(loader, ({ state }) =>
-        AddMealFoodLoaderStates.matches(state, "Ready")
+        MealLoaderStates.matches(state, "Ready")
       );
 
       expect(
-        Option.map(
-          AddMealFoodLoaderStates.get(ready.state, "Ready"),
-          ({ data }) => ({
-            dateKey: data.dateKey,
-            foods: data.foods.map(({ id }) => id),
-            mealLabel: data.mealLabel,
-          })
-        )
+        Option.map(MealLoaderStates.get(ready.state, "Ready"), ({ data }) => ({
+          dateKey: data.dateKey,
+          foods: data.foods.map(({ id }) => id),
+          mealLabel: data.mealLabel,
+        }))
       ).toEqual(
         Option.some({
           dateKey: pastDateKey,
@@ -166,7 +179,7 @@ describe("AddMealFoodLoaderMachine", () => {
       Effect.gen(function* () {
         const today = Domain.DateKey.make(todayDateKey());
         const opened: string[] = [];
-        const loader = yield* LocalMachine.start(AddMealFoodLoaderMachine, {
+        const loader = yield* LocalMachine.start(MealLoaderMachine, {
           dateKey: today,
           foodId: Domain.FoodId.make(eggsId),
           meal: breakfastMealId,
@@ -186,6 +199,7 @@ describe("AddMealFoodLoaderMachine", () => {
                 Layer.mock(Foods.Foods, { list: () => Effect.succeed([]) }),
                 Layer.mock(MealEntries.MealEntries, {
                   listFoodUsage: () => Effect.succeed([]),
+                  listForDay: () => Effect.succeed([]),
                   listRepeatSuggestions: () => Effect.succeed([]),
                 }),
                 Layer.mock(Navigation, {}),
@@ -196,24 +210,24 @@ describe("AddMealFoodLoaderMachine", () => {
         );
 
         const ready = yield* Machine.waitFor(loader, ({ state }) =>
-          AddMealFoodLoaderStates.matches(state, "Ready")
+          MealLoaderStates.matches(state, "Ready")
         );
 
         expect(opened).toEqual([today]);
         expect(
           Option.map(
-            AddMealFoodLoaderStates.get(ready.state, "Ready"),
+            MealLoaderStates.get(ready.state, "Ready"),
             ({ data }) => ({
               initialFoodId: data.initialFoodId,
+              mealEntries: data.mealEntries,
               mealLabel: data.mealLabel,
-              repeat: data.repeat,
             })
           )
         ).toEqual(
           Option.some({
             initialFoodId: eggsId,
+            mealEntries: [],
             mealLabel: "Breakfast",
-            repeat: null,
           })
         );
       }).pipe(Effect.scoped)
@@ -235,17 +249,17 @@ describe("AddMealFoodLoaderMachine", () => {
         readonly meal: Domain.MealId;
       }) =>
         Effect.gen(function* () {
-          const loader = yield* LocalMachine.start(AddMealFoodLoaderMachine, {
+          const loader = yield* LocalMachine.start(MealLoaderMachine, {
             dateKey: pastDateKey,
             foodId: null,
             meal,
           });
           const failed = yield* Machine.waitFor(loader, ({ state }) =>
-            AddMealFoodLoaderStates.matches(state, "Failed")
+            MealLoaderStates.matches(state, "Failed")
           );
 
           return Option.map(
-            AddMealFoodLoaderStates.get(failed.state, "Failed"),
+            MealLoaderStates.get(failed.state, "Failed"),
             (state) => state.message
           );
         }).pipe(Effect.provide(layer), Effect.scoped);
@@ -274,14 +288,14 @@ describe("AddMealFoodLoaderMachine", () => {
   it.live("redirects to plan creation when there are no meal plans", () =>
     Effect.gen(function* () {
       const navigation = _replaced();
-      const loader = yield* LocalMachine.start(AddMealFoodLoaderMachine, {
+      const loader = yield* LocalMachine.start(MealLoaderMachine, {
         dateKey: pastDateKey,
         foodId: null,
         meal: breakfastMealId,
       }).pipe(Effect.provide(navigation.layer));
 
       yield* Machine.waitFor(loader, ({ state }) =>
-        AddMealFoodLoaderStates.matches(state, "Redirected")
+        MealLoaderStates.matches(state, "Redirected")
       );
       expect(navigation.replaced).toEqual([
         { pathname: "/plans/new", params: { dateKey: pastDateKey } },
@@ -297,14 +311,14 @@ describe("AddMealFoodLoaderMachine", () => {
   );
 });
 
-describe("AddMealFoodMachine", () => {
+describe("MealMachine", () => {
   it.effect("plans food selection, quantity edits and submission", () =>
     Effect.gen(function* () {
       const { data, eggs } = yield* _fixtures;
-      const trace = yield* MachineTest.run(AddMealFoodMachine, {
+      const trace = yield* MachineTest.run(MealMachine, {
         input: data,
         events: [
-          AddMealFoodEvents.Submit(),
+          MealEvents.Submit(),
           FoodSearchMachine.FoodSearchParentEvents.FoodSearchSelected({
             food: null,
             selection: "firstMatching",
@@ -313,26 +327,26 @@ describe("AddMealFoodMachine", () => {
             food: eggs,
             selection: "explicit",
           }),
-          AddMealFoodEvents.ChangeAccuracy({ accuracy: "estimated" }),
-          AddMealFoodEvents.SelectMeasurementUnit({ unit: "ml" }),
-          AddMealFoodEvents.SelectPortion({
+          MealEvents.ChangeAccuracy({ accuracy: "estimated" }),
+          MealEvents.SelectMeasurementUnit({ unit: "ml" }),
+          MealEvents.SelectPortion({
             portionId: Domain.FoodPortionId.make(
               "33333333-3333-4333-8333-333333333333"
             ),
           }),
-          AddMealFoodEvents.ClearSelectedFood(),
+          MealEvents.ClearSelectedFood(),
           FoodSearchMachine.FoodSearchParentEvents.FoodSearchSelected({
             food: eggs,
             selection: "firstMatching",
           }),
-          AddMealFoodEvents.ChangeQuantity({ quantityAmount: " " }),
-          AddMealFoodEvents.Submit(),
-          AddMealFoodEvents.ChangeQuantity({ quantityAmount: "150" }),
-          AddMealFoodEvents.Submit(),
+          MealEvents.ChangeQuantity({ quantityAmount: " " }),
+          MealEvents.Submit(),
+          MealEvents.ChangeQuantity({ quantityAmount: "150" }),
+          MealEvents.Submit(),
         ],
       });
 
-      yield* MachineTest.verify(AddMealFoodMachine, trace);
+      yield* MachineTest.verify(MealMachine, trace);
       expect(trace.final.value.quantityAmount).toBe("150");
       expect(trace.final.value.quantityAccuracy).toBe("estimated");
       expect(trace.steps[2]?.after.value).toMatchObject({
@@ -342,11 +356,11 @@ describe("AddMealFoodMachine", () => {
       });
       expect(trace.steps[7]?.after.value.portionId).not.toBeNull();
       expect(
-        AddMealFoodStates.matches(trace.final, "Logging.Quantity.Submitting")
+        MealStates.matches(trace.final, "Logging.Quantity.Submitting")
       ).toBe(true);
       expect(
         trace.steps.map(({ after }) =>
-          AddMealFoodStates.matches(after, "Logging.Quantity")
+          MealStates.matches(after, "Logging.Quantity")
         )
       ).toEqual([
         false,
@@ -363,39 +377,30 @@ describe("AddMealFoodMachine", () => {
         true,
       ]);
 
-      const quickAddTrace = yield* MachineTest.run(AddMealFoodMachine, {
+      const quickAddTrace = yield* MachineTest.run(MealMachine, {
         input: data,
-        events: [AddMealFoodEvents.QuickAdd({ food: eggs })],
+        events: [MealEvents.QuickAdd({ food: eggs })],
       });
-      const repeatTrace = yield* MachineTest.run(AddMealFoodMachine, {
-        input: data,
-        events: [AddMealFoodEvents.RepeatMeal({ source: "previous" })],
-      });
-      const initialFoodTrace = yield* MachineTest.run(AddMealFoodMachine, {
+      const initialFoodTrace = yield* MachineTest.run(MealMachine, {
         input: { ...data, initialFoodId: eggs.id },
         events: [],
       });
 
-      yield* MachineTest.verify(AddMealFoodMachine, quickAddTrace);
-      yield* MachineTest.verify(AddMealFoodMachine, repeatTrace);
+      yield* MachineTest.verify(MealMachine, quickAddTrace);
       expect(
-        AddMealFoodStates.matches(quickAddTrace.final, "Logging.QuickAdding")
+        MealStates.matches(quickAddTrace.final, "Logging.QuickAdding")
       ).toBe(true);
       expect(
-        AddMealFoodStates.matches(repeatTrace.final, "Logging.Repeating")
-      ).toBe(true);
-      expect(
-        AddMealFoodStates.matches(initialFoodTrace.final, "Logging.Quantity")
+        MealStates.matches(initialFoodTrace.final, "Logging.Quantity")
       ).toBe(true);
       expect(initialFoodTrace.final.value).toMatchObject({
         quantityAmount: "80",
         quantityUnit: "g",
       });
 
-      const coverage = MachineTest.coverage(AddMealFoodMachine, [
+      const coverage = MachineTest.coverage(MealMachine, [
         trace,
         quickAddTrace,
-        repeatTrace,
         initialFoodTrace,
       ]);
 
@@ -432,15 +437,14 @@ describe("AddMealFoodMachine", () => {
           }),
           Layer.succeed(DataChanges, { changes: Stream.fromQueue(changes) })
         );
-        const machine = yield* LocalMachine.start(
-          AddMealFoodMachine,
-          data
-        ).pipe(
+        const machine = yield* LocalMachine.start(MealMachine, data).pipe(
           Effect.provide(
             Layer.mergeAll(
               views,
               _replaced().layer,
-              Layer.mock(MealEntries.MealEntries, {})
+              Layer.mock(MealEntries.MealEntries, {
+                listForDay: () => Effect.succeed([]),
+              })
             )
           )
         );
@@ -453,10 +457,10 @@ describe("AddMealFoodMachine", () => {
           FoodSearchMachine.FoodSearchEvents.SelectFood({ foodId: eggs.id })
         );
         yield* Machine.waitFor(machine, ({ state }) =>
-          AddMealFoodStates.matches(state, "Logging.Quantity.Entering")
+          MealStates.matches(state, "Logging.Quantity.Entering")
         );
         yield* machine.send(
-          AddMealFoodEvents.ChangeQuantity({ quantityAmount: "15" })
+          MealEvents.ChangeQuantity({ quantityAmount: "15" })
         );
         yield* Queue.offer(changes, undefined);
         const refreshed = yield* Machine.waitFor(machine, ({ state }) =>
@@ -464,13 +468,9 @@ describe("AddMealFoodMachine", () => {
         );
 
         expect(
-          AddMealFoodStates.matches(
-            refreshed.state,
-            "Logging.Quantity.Entering"
-          )
+          MealStates.matches(refreshed.state, "Logging.Quantity.Entering")
         ).toBe(true);
         expect(refreshed.state.value.quantityAmount).toBe("15");
-        expect(refreshed.state.value.repeat).toBeNull();
 
         const search = yield* foodSearch.state;
         expect(search.value.matchingFoods.map(({ id }) => id)).toContain(
@@ -480,7 +480,7 @@ describe("AddMealFoodMachine", () => {
   );
 
   it.live(
-    "selects a food through the search child, submits it and returns to the day",
+    "selects a food through the search child, adds it and stays on the meal with the new item",
     () =>
       Effect.gen(function* () {
         const { data, eggs } = yield* _fixtures;
@@ -492,13 +492,10 @@ describe("AddMealFoodMachine", () => {
           id: "44444444-4444-4444-8444-444444444444",
           mealId: breakfastMealId,
         });
-        const machine = yield* LocalMachine.start(
-          AddMealFoodMachine,
-          data
-        ).pipe(
+        const machine = yield* LocalMachine.start(MealMachine, data).pipe(
           Effect.provide(
             Layer.mergeAll(
-              _quietViews,
+              _mealViews({ foods: data.foods, foodUsage: data.foodUsage }),
               navigation.layer,
               Layer.mock(MealEntries.MealEntries, {
                 create: ({ input }) =>
@@ -509,6 +506,10 @@ describe("AddMealFoodMachine", () => {
                       mealEntry: entry,
                     });
                   }),
+                listForDay: () =>
+                  Effect.sync(() =>
+                    Array.isReadonlyArrayNonEmpty(created) ? [entry] : []
+                  ),
               })
             )
           )
@@ -528,17 +529,17 @@ describe("AddMealFoodMachine", () => {
           FoodSearchMachine.FoodSearchEvents.SelectFood({ foodId: eggs.id })
         );
         yield* Machine.waitFor(machine, ({ state }) =>
-          AddMealFoodStates.matches(state, "Logging.Quantity.Entering")
+          MealStates.matches(state, "Logging.Quantity.Entering")
         );
         yield* machine.send(
-          AddMealFoodEvents.ChangeQuantity({ quantityAmount: "150" })
+          MealEvents.ChangeQuantity({ quantityAmount: "150" })
         );
-        yield* machine.send(AddMealFoodEvents.Submit());
-        yield* Machine.waitFor(
+        yield* machine.send(MealEvents.Submit());
+        const added = yield* Machine.waitFor(
           machine,
           ({ state }) =>
-            navigation.replaced.length === 1 &&
-            AddMealFoodStates.matches(state, "Logging.Quantity.Submitted")
+            state.value.confirmation !== null &&
+            MealStates.matches(state, "Logging.SelectingFood")
         );
 
         expect(created).toEqual([
@@ -554,63 +555,29 @@ describe("AddMealFoodMachine", () => {
             quantityAccuracy: "unspecified",
           },
         ]);
-        expect(navigation.replaced).toEqual([
-          { pathname: "/days/[dateKey]", params: { dateKey: pastDateKey } },
+        expect(added.state.value).toMatchObject({
+          confirmation: "Added Eggs",
+          quantityAccuracy: "unspecified",
+          quantityAmount: "",
+        });
+        expect(added.state.value.mealEntries.map(({ id }) => id)).toEqual([
+          entry.id,
         ]);
+        expect(navigation.replaced).toEqual([]);
+
+        const cleared = yield* Machine.waitFor(
+          foodSearch,
+          ({ state }) => state.value.selectedFoodId === null
+        );
+
+        expect(cleared.state.value.selectedFoodId).toBeNull();
       }).pipe(Effect.scoped)
-  );
-
-  it.live("returns home after logging food for today", () =>
-    Effect.gen(function* () {
-      const { data, eggs } = yield* _fixtures;
-      const today = Domain.DateKey.make(todayDateKey());
-      const navigation = _replaced();
-      const entry = yield* makeCatalogMealEntry({
-        dateKey: today,
-        foodId: eggs.id,
-        id: "44444444-4444-4444-8444-444444444444",
-        mealId: breakfastMealId,
-      });
-      const machine = yield* LocalMachine.start(AddMealFoodMachine, {
-        ...data,
-        dateKey: today,
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            _quietViews,
-            navigation.layer,
-            Layer.mock(MealEntries.MealEntries, {
-              create: () =>
-                Effect.succeed(
-                  new MealEntries.CreatedMealEntry({ mealEntry: entry })
-                ),
-            })
-          )
-        )
-      );
-
-      yield* machine.send(
-        FoodSearchMachine.FoodSearchParentEvents.FoodSearchSelected({
-          food: eggs,
-          selection: "explicit",
-        })
-      );
-      yield* machine.send(AddMealFoodEvents.Submit());
-      yield* Machine.waitFor(
-        machine,
-        ({ state }) =>
-          navigation.replaced.length === 1 &&
-          AddMealFoodStates.matches(state, "Logging.Quantity.Submitted")
-      );
-
-      expect(navigation.replaced).toEqual(["/"]);
-    }).pipe(Effect.scoped)
   );
 
   it.live("shows a notice when the meal entry cannot be created", () =>
     Effect.gen(function* () {
       const { data, eggs } = yield* _fixtures;
-      const machine = yield* LocalMachine.start(AddMealFoodMachine, data).pipe(
+      const machine = yield* LocalMachine.start(MealMachine, data).pipe(
         Effect.provide(
           Layer.mergeAll(
             _quietViews,
@@ -629,7 +596,7 @@ describe("AddMealFoodMachine", () => {
           selection: "explicit",
         })
       );
-      yield* machine.send(AddMealFoodEvents.Submit());
+      yield* machine.send(MealEvents.Submit());
 
       const failed = yield* Machine.waitFor(
         machine,
@@ -640,7 +607,7 @@ describe("AddMealFoodMachine", () => {
         "Could not find that food. Pick another food and try again."
       );
       expect(
-        AddMealFoodStates.matches(failed.state, "Logging.Quantity.Entering")
+        MealStates.matches(failed.state, "Logging.Quantity.Entering")
       ).toBe(true);
     }).pipe(Effect.scoped)
   );
@@ -648,7 +615,7 @@ describe("AddMealFoodMachine", () => {
   it.live("clears the child selection when returning to food search", () =>
     Effect.gen(function* () {
       const { data, eggs } = yield* _fixtures;
-      const machine = yield* LocalMachine.start(AddMealFoodMachine, data).pipe(
+      const machine = yield* LocalMachine.start(MealMachine, data).pipe(
         Effect.provide(_replaced().layer),
         Effect.provide(
           Layer.merge(_quietViews, Layer.mock(MealEntries.MealEntries, {}))
@@ -663,11 +630,11 @@ describe("AddMealFoodMachine", () => {
         FoodSearchMachine.FoodSearchEvents.SelectFood({ foodId: eggs.id })
       );
       yield* Machine.waitFor(machine, ({ state }) =>
-        AddMealFoodStates.matches(state, "Logging.Quantity.Entering")
+        MealStates.matches(state, "Logging.Quantity.Entering")
       );
-      yield* machine.send(AddMealFoodEvents.ClearSelectedFood());
+      yield* machine.send(MealEvents.ClearSelectedFood());
       yield* Machine.waitFor(machine, ({ state }) =>
-        AddMealFoodStates.matches(state, "Logging.SelectingFood")
+        MealStates.matches(state, "Logging.SelectingFood")
       );
 
       const search = yield* Machine.waitFor(
@@ -692,13 +659,10 @@ describe("AddMealFoodMachine", () => {
           id: "44444444-4444-4444-8444-444444444444",
           mealId: breakfastMealId,
         });
-        const machine = yield* LocalMachine.start(
-          AddMealFoodMachine,
-          data
-        ).pipe(
+        const machine = yield* LocalMachine.start(MealMachine, data).pipe(
           Effect.provide(
             Layer.mergeAll(
-              _quietViews,
+              _mealViews({ foods: data.foods, foodUsage: data.foodUsage }),
               navigation.layer,
               Layer.mock(MealEntries.MealEntries, {
                 create: ({ input }) =>
@@ -709,17 +673,18 @@ describe("AddMealFoodMachine", () => {
                       mealEntry: entry,
                     });
                   }),
+                listForDay: () => Effect.succeed([entry]),
               })
             )
           )
         );
 
-        yield* machine.send(AddMealFoodEvents.QuickAdd({ food: eggs }));
+        yield* machine.send(MealEvents.QuickAdd({ food: eggs }));
         const added = yield* Machine.waitFor(
           machine,
           ({ state }) =>
             state.value.confirmation !== null &&
-            AddMealFoodStates.matches(state, "Logging.SelectingFood")
+            MealStates.matches(state, "Logging.SelectingFood")
         );
 
         expect(created).toEqual([
@@ -733,6 +698,9 @@ describe("AddMealFoodMachine", () => {
         ]);
         expect(added.state.value.addedFoodIds).toEqual([eggs.id]);
         expect(added.state.value.confirmation).toBe("Added Eggs, 80 g");
+        expect(added.state.value.mealEntries.map(({ id }) => id)).toEqual([
+          entry.id,
+        ]);
         expect(navigation.replaced).toEqual([]);
       }).pipe(Effect.scoped)
   );
@@ -743,109 +711,14 @@ describe("AddMealFoodMachine", () => {
 
       expect(
         yield* Machine.can(
-          AddMealFoodMachine,
-          (yield* MachineTest.run(AddMealFoodMachine, {
+          MealMachine,
+          (yield* MachineTest.run(MealMachine, {
             input: data,
             events: [],
           })).final,
-          AddMealFoodEvents.QuickAdd({ food: apple })
-        )
-      ).toBe(false);
-      expect(
-        yield* Machine.can(
-          AddMealFoodMachine,
-          (yield* MachineTest.run(AddMealFoodMachine, {
-            input: { ...data, repeat: null },
-            events: [],
-          })).final,
-          AddMealFoodEvents.RepeatMeal({ source: "previous" })
+          MealEvents.QuickAdd({ food: apple })
         )
       ).toBe(false);
     })
-  );
-
-  it.live(
-    "adds all entries of the previous meal at once and returns to the day",
-    () =>
-      Effect.gen(function* () {
-        const { data, previousEntry } = yield* _fixtures;
-        const navigation = _replaced();
-        const copied: MealEntries.CopyMealEntriesInput[] = [];
-        const machine = yield* LocalMachine.start(
-          AddMealFoodMachine,
-          data
-        ).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              _quietViews,
-              navigation.layer,
-              Layer.mock(MealEntries.MealEntries, {
-                copyToMeal: ({ input }) =>
-                  Effect.sync(() => {
-                    copied.push(input);
-
-                    return new MealEntries.CopiedMealEntries({
-                      mealEntries: [],
-                    });
-                  }),
-              })
-            )
-          )
-        );
-
-        yield* machine.send(
-          AddMealFoodEvents.RepeatMeal({ source: "previous" })
-        );
-        yield* Machine.waitFor(
-          machine,
-          ({ state }) =>
-            navigation.replaced.length === 1 &&
-            AddMealFoodStates.matches(state, "Logging.Repeated")
-        );
-
-        expect(copied).toEqual([
-          {
-            dateKey: pastDateKey,
-            mealEntryIds: [previousEntry.id],
-            mealId: breakfastMealId,
-          },
-        ]);
-        expect(navigation.replaced).toEqual([
-          { pathname: "/days/[dateKey]", params: { dateKey: pastDateKey } },
-        ]);
-      }).pipe(Effect.scoped)
-  );
-
-  it.live("keeps the screen open with a notice when repeating fails", () =>
-    Effect.gen(function* () {
-      const { data } = yield* _fixtures;
-      const machine = yield* LocalMachine.start(AddMealFoodMachine, data).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            _quietViews,
-            _replaced().layer,
-            Layer.mock(MealEntries.MealEntries, {
-              copyToMeal: () =>
-                Effect.fail(
-                  new Store.NutritionStoreError({ cause: "database locked" })
-                ),
-            })
-          )
-        )
-      );
-
-      yield* machine.send(AddMealFoodEvents.RepeatMeal({ source: "previous" }));
-      const failed = yield* Machine.waitFor(
-        machine,
-        ({ state }) => state.value.notice !== null
-      );
-
-      expect(failed.state.value.notice).toBe(
-        "Could not repeat this meal. Please try again."
-      );
-      expect(
-        AddMealFoodStates.matches(failed.state, "Logging.SelectingFood")
-      ).toBe(true);
-    }).pipe(Effect.scoped)
   );
 });

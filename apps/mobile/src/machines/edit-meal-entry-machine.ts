@@ -179,13 +179,21 @@ export const EditMealEntryMachine = Machine.make({
 
         yield* mealEntries.revise({ input });
       }),
-    replaceDay: (dateKey: Domain.DateKey) =>
+    returnToMeal: (input: {
+      readonly dateKey: Domain.DateKey;
+      readonly meal: Domain.MealId;
+    }) =>
       Effect.gen(function* () {
         const navigation = yield* Navigation;
 
+        if (yield* navigation.canGoBack) {
+          yield* navigation.back;
+          return;
+        }
+
         yield* navigation.replace({
-          pathname: "/days/[dateKey]",
-          params: { dateKey },
+          pathname: "/days/[dateKey]/meals/[meal]",
+          params: { dateKey: input.dateKey, meal: input.meal },
         });
       }),
   },
@@ -312,15 +320,21 @@ export const EditMealEntryMachine = Machine.make({
     },
     Deleted: {
       invoke: {
-        src: "replaceDay",
-        input: ({ root }) => root.data.dateKey,
+        src: "returnToMeal",
+        input: ({ root }) => ({
+          dateKey: root.data.dateKey,
+          meal: root.data.meal,
+        }),
         onDone: { stay: true },
       },
     },
     Saved: {
       invoke: {
-        src: "replaceDay",
-        input: ({ root }) => root.data.dateKey,
+        src: "returnToMeal",
+        input: ({ root }) => ({
+          dateKey: root.data.dateKey,
+          meal: root.data.meal,
+        }),
         onDone: { stay: true },
       },
     },

@@ -12,7 +12,7 @@ import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
 import * as NutritionViews from "@mai/nutrition/services/nutrition-views";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import { Array, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
+import { Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import type { Href } from "expo-router";
 
 import {
@@ -65,20 +65,7 @@ const _fixtures = Effect.gen(function* () {
     quantityAccuracy: "measured",
     updatedAt: 50,
   }).pipe(Effect.orDie);
-  const copiedEntry = yield* Schema.decodeEffect(Domain.CatalogMealEntry)({
-    createdAt: 200,
-    dateKey: _dateKey,
-    foodId: "44444444-4444-4444-8444-444444444444",
-    id: "66666666-6666-4666-8666-666666666666",
-    mealId: "breakfast",
-    nutritionMultiplier: 1,
-    quantity: { _tag: "MeasuredFoodQuantity", amount: 100, unit: "g" },
-    quantityAccuracy: "measured",
-    updatedAt: 200,
-  }).pipe(Effect.orDie);
-
   return {
-    copiedEntry,
     dailyLog,
     previousEntry,
     openedDay: new DailyLogs.OpenedDay({
@@ -97,7 +84,6 @@ const _fixtures = Effect.gen(function* () {
 });
 
 type _Calls = {
-  readonly copy: MealEntries.CopyMealEntriesInput[];
   readonly open: DailyLogs.OpenDayInput[];
   readonly remove: DailyLogs.RemoveDayInput[];
   readonly replace: Href[];
@@ -107,7 +93,6 @@ type _Calls = {
 };
 
 const _calls = (): _Calls => ({
-  copy: [],
   open: [],
   remove: [],
   replace: [],
@@ -119,7 +104,6 @@ const _calls = (): _Calls => ({
 const _servicesLayer = ({
   calls,
   open,
-  failCopy = false,
   failSetMode = false,
   changes = Stream.never,
 }: {
@@ -131,7 +115,6 @@ const _servicesLayer = ({
     DailyLogs.Day,
     DailyLogs.NoMealPlans | Store.NutritionStoreError
   >;
-  readonly failCopy?: boolean;
   readonly failSetMode?: boolean;
 }) =>
   Layer.provideMerge(
@@ -185,28 +168,7 @@ const _servicesLayer = ({
       }),
       Layer.mock(Foods.Foods, { getMany: () => Effect.succeed([]) }),
       Layer.mock(MealEntries.MealEntries, {
-        copyToMeal: ({ input }) =>
-          Effect.gen(function* () {
-            calls.copy.push(input);
-
-            if (failCopy) {
-              return yield* new Store.NutritionStoreError({ cause: "locked" });
-            }
-
-            const { copiedEntry } = yield* _fixtures;
-
-            return new MealEntries.CopiedMealEntries({
-              mealEntries: [copiedEntry],
-            });
-          }),
-        listForDay: () =>
-          Effect.gen(function* () {
-            const { copiedEntry } = yield* _fixtures;
-
-            return Array.isReadonlyArrayNonEmpty(calls.copy) && !failCopy
-              ? [copiedEntry]
-              : [];
-          }),
+        listForDay: () => Effect.succeed([]),
         listRepeatSuggestions: () =>
           Effect.gen(function* () {
             const { previousEntry } = yield* _fixtures;
@@ -275,11 +237,8 @@ describe("DailyLogRouteMachine", () => {
         "Ready.Deleting deleteDailyLog failure",
         "Ready.Idle DeleteDay",
         "Ready.Idle Reload",
-        "Ready.Idle RepeatMeal",
         "Ready.Idle SetDayMode",
         "Ready.Idle SetWaterServings",
-        "Ready.Repeating repeatMeal done",
-        "Ready.Repeating repeatMeal failure",
         "Ready.UpdatingMode setDailyLogMode done",
         "Ready.UpdatingMode setDailyLogMode failure",
         "Ready.UpdatingWater setWaterServings done",
@@ -309,10 +268,9 @@ describe("DailyLogRouteMachine", () => {
             ({ data }) => ({
               dailyLog: data.dailyLog,
               planId: data.plan.id,
-              repeats: data.repeats.length,
             })
           )
-        ).toEqual(Option.some({ dailyLog: null, planId: plan.id, repeats: 1 }));
+        ).toEqual(Option.some({ dailyLog: null, planId: plan.id }));
         expect(
           yield* Machine.can(
             DailyLogRouteMachine,
@@ -416,109 +374,6 @@ describe("DailyLogRouteMachine", () => {
         )
       );
     }).pipe(Effect.scoped);
-  });
-
-  it.live("repeats the previous meal into an empty meal in one tap", () => {
-    const calls = _calls();
-
-    return Effect.gen(function* () {
-      const { copiedEntry, previousEntry } = yield* _fixtures;
-      const route = yield* LocalMachine.start(DailyLogRouteMachine, {
-        dateKey: _dateKey,
-      });
-      yield* Machine.waitFor(route, ({ state }) =>
-        DailyLogRouteStates.matches(state, "Ready.Idle")
-      );
-
-      yield* route.send(
-        DailyLogRouteEvents.RepeatMeal({
-          mealId: Domain.MealId.make("breakfast"),
-        })
-      );
-      const repeated = yield* Machine.waitFor(
-        route,
-        ({ state }) =>
-          calls.copy.length === 1 &&
-          DailyLogRouteStates.matches(state, "Ready.Idle")
-      );
-
-      expect(calls.copy).toEqual([
-        {
-          dateKey: _dateKey,
-          mealEntryIds: [previousEntry.id],
-          mealId: "breakfast",
-        },
-      ]);
-      expect(
-        Option.map(
-          DailyLogRouteStates.get(repeated.state, "Ready"),
-          ({ data }) => data.mealEntries.map((entry) => entry.id)
-        )
-      ).toEqual(Option.some([copiedEntry.id]));
-      expect(
-        yield* Machine.can(
-          DailyLogRouteMachine,
-          repeated.state,
-          DailyLogRouteEvents.RepeatMeal({
-            mealId: Domain.MealId.make("breakfast"),
-          })
-        )
-      ).toBe(false);
-    }).pipe(
-      Effect.provide(
-        _servicesLayer({
-          calls,
-          open: () => Effect.map(_fixtures, ({ openedDay }) => openedDay),
-        })
-      ),
-      Effect.scoped
-    );
-  });
-
-  it.live("reports a failed repeat and keeps the day", () => {
-    const calls = _calls();
-
-    return Effect.gen(function* () {
-      const route = yield* LocalMachine.start(DailyLogRouteMachine, {
-        dateKey: _dateKey,
-      });
-      yield* Machine.waitFor(route, ({ state }) =>
-        DailyLogRouteStates.matches(state, "Ready.Idle")
-      );
-
-      yield* route.send(
-        DailyLogRouteEvents.RepeatMeal({
-          mealId: Domain.MealId.make("breakfast"),
-        })
-      );
-      const failed = yield* Machine.waitFor(
-        route,
-        ({ state }) =>
-          calls.copy.length === 1 &&
-          DailyLogRouteStates.matches(state, "Ready.Idle")
-      );
-
-      expect(
-        Option.map(
-          DailyLogRouteStates.get(failed.state, "Ready"),
-          ({ data, message }) => ({ entries: data.mealEntries.length, message })
-        )
-      ).toEqual(
-        Option.some({
-          entries: 0,
-          message: "Could not repeat this meal. Please try again.",
-        })
-      );
-    }).pipe(
-      Effect.provide(
-        _servicesLayer({
-          calls,
-          failCopy: true,
-          open: () => Effect.map(_fixtures, ({ openedDay }) => openedDay),
-        })
-      ),
-      Effect.scoped
-    );
   });
 
   it.live(

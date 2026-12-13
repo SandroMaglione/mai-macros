@@ -55,7 +55,7 @@ const nutrientRows = {
     unit: "g",
   },
   proteinGrams: {
-    color: color.nutritionEnergy,
+    color: color.nutritionProtein,
     emphasis: "primary",
     label: "Protein",
     unit: "g",

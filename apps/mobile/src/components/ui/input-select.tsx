@@ -178,10 +178,10 @@ const styles = StyleSheet.create({
   },
   selectorHeader: {
     minWidth: 70,
-    backgroundColor: "rgba(255,255,255,0.14)",
+    backgroundColor: color.pressedOverlay,
   },
   selectorHeaderPressed: {
-    backgroundColor: "rgba(255,255,255,0.24)",
+    backgroundColor: color.pressedOverlayStrong,
   },
   selectorDisabled: {
     opacity: 0.5,

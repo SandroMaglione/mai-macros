@@ -1,81 +1,55 @@
-import { BottomActionBar } from "@/components/ui/bottom-action-bar";
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { MaiMark } from "@/components/ui/mai-mark";
+import { TabBar } from "@/components/ui/tab-bar";
 import type * as Domain from "@mai/nutrition/domain";
 import { router } from "expo-router";
-import type { LucideIcon } from "lucide-react-native";
 import { Apple, CalendarCheck, Settings } from "lucide-react-native";
-import { Pressable, StyleSheet, Text } from "react-native";
 
 export function HomeTabBar({ dateKey }: { readonly dateKey: Domain.DateKey }) {
   return (
-    <BottomActionBar variant="tab">
-      <HomeTab
-        icon={CalendarCheck}
-        label="Events"
-        onPress={() => {
-          router.push({ pathname: "/events", params: { dateKey } });
-        }}
-      />
-      <HomeTab
-        icon={Apple}
-        label="Foods"
-        onPress={() => {
-          router.push({ pathname: "/foods", params: { dateKey } });
-        }}
-      />
-      <HomeTab
-        icon={Settings}
-        label="Settings"
-        onPress={() => {
-          router.push({ pathname: "/settings", params: { dateKey } });
-        }}
-      />
-    </BottomActionBar>
+    <TabBar
+      items={[
+        {
+          icon: ({ colorValue }) => (
+            <MaiMark colorValue={colorValue} size={20} />
+          ),
+          key: "home",
+          label: "Home",
+          onPress: () => {
+            router.replace("/");
+          },
+        },
+        {
+          icon: ({ colorValue }) => (
+            <CalendarCheck color={colorValue} size={21} strokeWidth={1.8} />
+          ),
+          key: "events",
+          label: "Events",
+          onPress: () => {
+            router.push({ pathname: "/events", params: { dateKey } });
+          },
+        },
+        {
+          icon: ({ colorValue }) => (
+            <Apple color={colorValue} size={21} strokeWidth={1.8} />
+          ),
+          key: "foods",
+          label: "Foods",
+          onPress: () => {
+            router.push({ pathname: "/foods", params: { dateKey } });
+          },
+        },
+        {
+          icon: ({ colorValue }) => (
+            <Settings color={colorValue} size={21} strokeWidth={1.8} />
+          ),
+          key: "settings",
+          label: "Settings",
+          onPress: () => {
+            router.push({ pathname: "/settings", params: { dateKey } });
+          },
+        },
+      ]}
+      selected="home"
+    />
   );
 }
-
-function HomeTab({
-  icon: Icon,
-  label,
-  onPress,
-}: {
-  readonly icon: LucideIcon;
-  readonly label: string;
-  readonly onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.tab, pressed ? styles.pressed : null]}
-    >
-      <Icon color={color.actionSheetText} size={20} strokeWidth={2.8} />
-      <Text numberOfLines={1} style={styles.label}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-const styles = StyleSheet.create({
-  tab: {
-    minHeight: 52,
-    minWidth: 0,
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 2,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: spacing.xs,
-  },
-  label: {
-    color: color.actionSheetText,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  pressed: {
-    opacity: 0.82,
-  },
-});

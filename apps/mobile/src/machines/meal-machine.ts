@@ -1,11 +1,10 @@
 import { FoodSearchMachine } from "@mai/machines";
-import { Domain, MealEntries, MealRepeats } from "@mai/nutrition";
+import { Domain, MealEntries } from "@mai/nutrition";
 import * as NutritionViews from "@mai/nutrition/services/nutrition-views";
 import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Array, Duration, Effect, Match, Order, Schema } from "effect";
 
-import { todayDateKey } from "../lib/date-keys.ts";
 import * as FoodMeasurements from "../lib/food-measurements.ts";
 import { formatLoggedFoodQuantity } from "../lib/format.ts";
 import { reloadOnDataChange } from "./services/data-changes.ts";
@@ -25,23 +24,23 @@ const MealFoodUsage = Schema.Struct({
   ),
 });
 
-export const AddMealFoodData = Schema.Struct({
-  dateKey: Domain.DateKey,
+const MealContents = Schema.Struct({
   foodUsage: Schema.Array(MealFoodUsage),
   foods: Schema.Array(Domain.Food),
+  mealEntries: Schema.Array(Domain.MealEntry),
+});
+
+export const MealData = Schema.Struct({
+  ...MealContents.fields,
+  dateKey: Domain.DateKey,
   initialFoodId: Schema.NullOr(Domain.FoodId),
   meal: Domain.MealId,
   mealLabel: Schema.NonEmptyString,
-  repeat: Schema.NullOr(MealRepeats.MealRepeatSuggestion),
 });
 
-export const RepeatMealSource = Schema.Literals(["previous", "usual"]);
+export type MealData = typeof MealData.Type;
 
-export type RepeatMealSource = typeof RepeatMealSource.Type;
-
-export type AddMealFoodData = typeof AddMealFoodData.Type;
-
-const AddMealFoodRoute = Schema.Struct({
+const MealRoute = Schema.Struct({
   dateKey: Domain.DateKey,
   foodId: Schema.NullOr(Domain.FoodId),
   meal: Domain.MealId,
@@ -71,31 +70,36 @@ export function findMealFoodUsage({
   );
 }
 
-export function repeatMealEntries({
-  repeat,
-  source,
+const _loadMeal = ({
+  dateKey,
+  meal,
 }: {
-  readonly repeat: MealRepeats.MealRepeatSuggestion | null;
-  readonly source: RepeatMealSource;
-}) {
-  return (
-    (source === "previous" ? repeat?.previous : repeat?.usual)?.entries ?? []
-  );
-}
-
-const _loadMealLogging = (dateKey: Domain.DateKey) =>
+  readonly dateKey: Domain.DateKey;
+  readonly meal: Domain.MealId;
+}) =>
   Effect.gen(function* () {
     const views = yield* NutritionViews.NutritionViews;
-    return yield* views.mealLogging({ input: { dateKey } });
-  });
+    const mealEntries = yield* MealEntries.MealEntries;
+    const { view, dayEntries } = yield* Effect.all(
+      {
+        view: views.mealLogging({ input: { dateKey } }),
+        dayEntries: mealEntries.listForDay({ input: { dateKey } }),
+      },
+      { concurrency: "unbounded" }
+    );
 
-const _repeatFor = ({
-  meal,
-  repeats,
-}: {
-  readonly meal: Domain.MealId;
-  readonly repeats: readonly MealRepeats.MealRepeatSuggestion[];
-}) => repeats.find((suggestion) => suggestion.mealId === meal) ?? null;
+    return {
+      day: view.day,
+      foodUsage: view.foodUsage,
+      foods: view.foods,
+      mealEntries: Array.sortBy(
+        Order.mapInput(
+          Order.Number,
+          (entry: Domain.MealEntry) => entry.createdAt.epochMilliseconds
+        )
+      )(dayEntries.filter((entry) => entry.mealId === meal)),
+    };
+  });
 
 const _searchOrder = ({
   foodUsage,
@@ -118,47 +122,47 @@ const _searchOrder = ({
     FoodSearchMachine.foodLowercaseNameOrder
   )(foods);
 
-export const AddMealFoodLoaderStates = Machine.state({
-  fields: AddMealFoodRoute.fields,
+export const MealLoaderStates = Machine.state({
+  fields: MealRoute.fields,
   states: {
     Loading: {},
     Failed: { fields: { message: Schema.String } },
-    Ready: { fields: { data: AddMealFoodData } },
+    Ready: { fields: { data: MealData } },
     Redirecting: { fields: { dateKey: Domain.DateKey } },
     Redirected: {},
   },
 });
 
-export const AddMealFoodLoaderMachine = Machine.make({
-  id: "AddMealFoodLoader",
-  root: AddMealFoodLoaderStates,
-  events: Machine.events({}),
-  input: AddMealFoodRoute,
+export const MealLoaderEvents = Machine.events({ Reload: {} });
+
+export const MealLoaderMachine = Machine.make({
+  id: "MealLoader",
+  root: MealLoaderStates,
+  events: MealLoaderEvents,
+  input: MealRoute,
   effects: {
-    load: ({ dateKey, foodId, meal }: typeof AddMealFoodRoute.Type) =>
-      Effect.gen(function* () {
-        const view = yield* _loadMealLogging(dateKey);
-        const planMeal = view.day.selectedPlan.meals.find(
-          (candidate) => candidate.id === meal
-        );
+    load: ({ dateKey, foodId, meal }: typeof MealRoute.Type) =>
+      _loadMeal({ dateKey, meal }).pipe(
+        Effect.map((loaded) => {
+          const planMeal = loaded.day.selectedPlan.meals.find(
+            (candidate) => candidate.id === meal
+          );
 
-        if (planMeal === undefined) {
-          return { _tag: "InvalidRoute" as const };
-        }
-
-        return {
-          _tag: "Ready" as const,
-          data: {
-            dateKey,
-            foodUsage: view.foodUsage,
-            foods: view.foods,
-            initialFoodId: foodId,
-            meal,
-            mealLabel: planMeal.name,
-            repeat: _repeatFor({ repeats: view.repeats, meal }),
-          },
-        };
-      }).pipe(
+          return planMeal === undefined
+            ? { _tag: "InvalidRoute" as const }
+            : {
+                _tag: "Ready" as const,
+                data: {
+                  dateKey,
+                  foodUsage: loaded.foodUsage,
+                  foods: loaded.foods,
+                  initialFoodId: foodId,
+                  meal,
+                  mealEntries: loaded.mealEntries,
+                  mealLabel: planMeal.name,
+                },
+              };
+        }),
         Effect.catchTag("NoMealPlans", (error) =>
           Effect.succeed({
             _tag: "NoMealPlans" as const,
@@ -222,7 +226,9 @@ export const AddMealFoodLoaderMachine = Machine.make({
         },
       },
     },
-    Failed: {},
+    Failed: {
+      on: { Reload: { target: "Loading" } },
+    },
     Ready: {},
     Redirecting: {
       invoke: {
@@ -235,7 +241,7 @@ export const AddMealFoodLoaderMachine = Machine.make({
   },
 });
 
-export const AddMealFoodStates = Machine.state({
+export const MealStates = Machine.state({
   fields: {
     addedFoodIds: Schema.Array(Domain.FoodId),
     confirmation: Schema.NullOr(Schema.String),
@@ -244,9 +250,9 @@ export const AddMealFoodStates = Machine.state({
     foods: Schema.Array(Domain.Food),
     initialFoodId: Schema.NullOr(Domain.FoodId),
     meal: Domain.MealId,
+    mealEntries: Schema.Array(Domain.MealEntry),
     mealLabel: Schema.NonEmptyString,
     notice: Schema.NullOr(Schema.String),
-    repeat: Schema.NullOr(MealRepeats.MealRepeatSuggestion),
     portionId: Schema.NullOr(Domain.FoodPortionId),
     quantityAccuracy: Domain.QuantityAccuracy,
     quantityAmount: Schema.String,
@@ -258,19 +264,11 @@ export const AddMealFoodStates = Machine.state({
         Starting: {},
         SelectingFood: {},
         QuickAdding: { fields: { food: Domain.Food } },
-        Repeating: {
-          fields: {
-            mealEntryIds: Schema.Array(Domain.MealEntryId),
-            source: RepeatMealSource,
-          },
-        },
-        Repeated: {},
         Quantity: {
           fields: { selectedFood: Domain.Food },
           states: {
             Entering: {},
             Submitting: {},
-            Submitted: {},
           },
         },
       },
@@ -278,13 +276,12 @@ export const AddMealFoodStates = Machine.state({
   },
 });
 
-export const AddMealFoodEvents = Machine.events({
+export const MealEvents = Machine.events({
   ChangeAccuracy: { accuracy: Domain.QuantityAccuracy },
   ChangeQuantity: { quantityAmount: Schema.String },
   ClearSelectedFood: {},
   SelectMeasurementUnit: { unit: Domain.MeasurementUnit },
   QuickAdd: { food: Domain.Food },
-  RepeatMeal: { source: RepeatMealSource },
   SelectPortion: { portionId: Domain.FoodPortionId },
   Submit: {},
 });
@@ -306,25 +303,40 @@ const _addMealEntryNotice = Match.type<{ readonly _tag: string }>().pipe(
   )
 );
 
-export const AddMealFoodMachine = Machine.make({
-  id: "AddMealFood",
-  root: AddMealFoodStates,
+const _emptyQuantity = {
+  portionId: null,
+  quantityAccuracy: "unspecified",
+  quantityAmount: "",
+  quantityUnit: "g",
+} as const;
+
+export const MealMachine = Machine.make({
+  id: "Meal",
+  root: MealStates,
   events: Machine.eventsFromSchemas(
-    AddMealFoodEvents,
+    MealEvents,
     FoodSearchMachine.FoodSearchParentEvents
   ),
-  input: AddMealFoodData,
+  input: MealData,
   children: { foodSearch: FoodSearchMachine.FoodSearchChild },
   streams: {
-    reloadMealLogging: (dateKey: Domain.DateKey) =>
-      reloadOnDataChange(_loadMealLogging(dateKey)),
+    reloadMeal: (input: {
+      readonly dateKey: Domain.DateKey;
+      readonly meal: Domain.MealId;
+    }) => reloadOnDataChange(_loadMeal(input)),
   },
   effects: {
     addMealEntry: (input: MealEntries.CreateMealEntryInput) =>
       Effect.gen(function* () {
         const mealEntries = yield* MealEntries.MealEntries;
+        const dateKey = yield* Schema.decodeEffect(Domain.DateKey)(
+          input.dateKey
+        );
+        const mealId = yield* Schema.decodeEffect(Domain.MealId)(input.mealId);
 
         yield* mealEntries.create({ input });
+
+        return yield* _loadMeal({ dateKey, meal: mealId });
       }).pipe(
         Effect.timed,
         Effect.tap(([duration]) =>
@@ -332,27 +344,10 @@ export const AddMealFoodMachine = Machine.make({
         ),
         Effect.map(([, saved]) => saved)
       ),
-    copyMealEntries: (input: MealEntries.CopyMealEntriesInput) =>
-      Effect.gen(function* () {
-        const mealEntries = yield* MealEntries.MealEntries;
-
-        yield* mealEntries.copyToMeal({ input });
-      }),
-    replaceAfterSubmit: (dateKey: Domain.DateKey) =>
-      Effect.gen(function* () {
-        const navigation = yield* Navigation;
-        const today = yield* Effect.sync(todayDateKey);
-
-        yield* dateKey === today
-          ? navigation.replace("/")
-          : navigation.replace({
-              pathname: "/days/[dateKey]",
-              params: { dateKey },
-            });
-      }),
   },
 }).handle({
   root: ({ input }) => ({
+    ..._emptyQuantity,
     addedFoodIds: [],
     confirmation: null,
     dateKey: input.dateKey,
@@ -360,13 +355,9 @@ export const AddMealFoodMachine = Machine.make({
     foods: input.foods,
     initialFoodId: input.initialFoodId,
     meal: input.meal,
+    mealEntries: input.mealEntries,
     mealLabel: input.mealLabel,
     notice: null,
-    repeat: input.repeat,
-    portionId: null,
-    quantityAccuracy: "unspecified",
-    quantityAmount: "",
-    quantityUnit: "g",
   }),
   initial: { target: "Logging" },
   states: {
@@ -374,18 +365,15 @@ export const AddMealFoodMachine = Machine.make({
       initial: { target: "Logging.Starting" },
       invoke: [
         {
-          src: "reloadMealLogging",
-          input: ({ root }) => root.dateKey,
+          src: "reloadMeal",
+          input: ({ root }) => ({ dateKey: root.dateKey, meal: root.meal }),
           onElement: {
             update: {
               root: ({ root, element }) => ({
                 ...root,
                 foodUsage: element.foodUsage,
                 foods: element.foods,
-                repeat: _repeatFor({
-                  repeats: element.repeats,
-                  meal: root.meal,
-                }),
+                mealEntries: element.mealEntries,
               }),
             },
             commands: ({ root, element }, enqueue) =>
@@ -476,7 +464,7 @@ export const AddMealFoodMachine = Machine.make({
             onDone: {
               target: "Logging.SelectingFood",
               update: {
-                root: ({ root, state }) => {
+                root: ({ output, root, state }) => {
                   const mealUsage = findMealFoodUsage({
                     foodId: state.food.id,
                     foodUsage: root.foodUsage,
@@ -490,6 +478,9 @@ export const AddMealFoodMachine = Machine.make({
                       mealUsage === undefined
                         ? `Added ${state.food.name}`
                         : `Added ${state.food.name}, ${formatLoggedFoodQuantity({ quantity: mealUsage.latestQuantity })}`,
+                    foodUsage: output.foodUsage,
+                    foods: output.foods,
+                    mealEntries: output.mealEntries,
                     notice: null,
                   };
                 },
@@ -505,37 +496,6 @@ export const AddMealFoodMachine = Machine.make({
                 }),
               },
             },
-          },
-        },
-        Repeating: {
-          invoke: {
-            src: "copyMealEntries",
-            input: ({ root, state }) => ({
-              dateKey: root.dateKey,
-              mealEntryIds: state.mealEntryIds,
-              mealId: root.meal,
-            }),
-            onDone: { target: "Logging.Repeated" },
-            onFailure: {
-              target: "Logging.SelectingFood",
-              update: {
-                root: ({ root, error }) => ({
-                  ...root,
-                  confirmation: null,
-                  notice: remoteFailureMessage({
-                    error,
-                    fallback: "Could not repeat this meal. Please try again.",
-                  }),
-                }),
-              },
-            },
-          },
-        },
-        Repeated: {
-          invoke: {
-            src: "replaceAfterSubmit",
-            input: ({ root }) => root.dateKey,
-            onDone: { stay: true },
           },
         },
         SelectingFood: {
@@ -556,30 +516,6 @@ export const AddMealFoodMachine = Machine.make({
                 }),
               },
               data: ({ event }) => ({ food: event.food }),
-            },
-            RepeatMeal: {
-              target: "Logging.Repeating",
-              guard: ({ root, event }) =>
-                Array.isReadonlyArrayNonEmpty(
-                  repeatMealEntries({
-                    repeat: root.repeat,
-                    source: event.source,
-                  })
-                ),
-              update: {
-                root: ({ root }) => ({
-                  ...root,
-                  confirmation: null,
-                  notice: null,
-                }),
-              },
-              data: ({ root, event }) => ({
-                mealEntryIds: repeatMealEntries({
-                  repeat: root.repeat,
-                  source: event.source,
-                }).map((entry) => entry.id),
-                source: event.source,
-              }),
             },
             FoodSearchSelected: {
               branches: [
@@ -665,15 +601,12 @@ export const AddMealFoodMachine = Machine.make({
                   },
                 },
                 ClearSelectedFood: {
-                  branches: [{ target: "Logging.SelectingFood" }],
-                  resolve: ({ select }, enqueue) => {
+                  target: "Logging.SelectingFood",
+                  commands: (_, enqueue) =>
                     enqueue.sendTo(
                       FoodSearchMachine.FoodSearchChild,
                       FoodSearchMachine.FoodSearchEvents.ClearSelectedFood()
-                    );
-
-                    return select.target("Logging.SelectingFood");
-                  },
+                    ),
                 },
                 Submit: {
                   target: "Logging.Quantity.Submitting",
@@ -696,7 +629,41 @@ export const AddMealFoodMachine = Machine.make({
                     }),
                   quantityAccuracy: root.quantityAccuracy,
                 }),
-                onDone: { target: "Logging.Quantity.Submitted" },
+                onDone: {
+                  target: "Logging.SelectingFood",
+                  update: {
+                    root: ({ ancestors, output, root }) => ({
+                      ...root,
+                      ..._emptyQuantity,
+                      addedFoodIds: [
+                        ...root.addedFoodIds,
+                        ancestors["Logging.Quantity"].selectedFood.id,
+                      ],
+                      confirmation: `Added ${ancestors["Logging.Quantity"].selectedFood.name}`,
+                      foodUsage: output.foodUsage,
+                      foods: output.foods,
+                      initialFoodId: null,
+                      mealEntries: output.mealEntries,
+                      notice: null,
+                    }),
+                  },
+                  commands: ({ output, root }, enqueue) => {
+                    enqueue.sendTo(
+                      FoodSearchMachine.FoodSearchChild,
+                      FoodSearchMachine.FoodSearchEvents.ClearSelectedFood()
+                    );
+                    enqueue.sendTo(
+                      FoodSearchMachine.FoodSearchChild,
+                      FoodSearchMachine.FoodSearchEvents.ChangeFoods({
+                        foods: _searchOrder({
+                          foodUsage: output.foodUsage,
+                          foods: output.foods,
+                          meal: root.meal,
+                        }),
+                      })
+                    );
+                  },
+                },
                 onFailure: {
                   target: "Logging.Quantity.Entering",
                   update: {
@@ -706,13 +673,6 @@ export const AddMealFoodMachine = Machine.make({
                     }),
                   },
                 },
-              },
-            },
-            Submitted: {
-              invoke: {
-                src: "replaceAfterSubmit",
-                input: ({ root }) => root.dateKey,
-                onDone: { stay: true },
               },
             },
           },

@@ -86,7 +86,7 @@ export const CreateFoodMachine = Machine.make({
 
         if (dateKey !== undefined && meal !== undefined) {
           yield* navigation.replace({
-            pathname: "/days/[dateKey]/meals/[meal]/add",
+            pathname: "/days/[dateKey]/meals/[meal]",
             params: { dateKey, foodId, meal },
           });
 

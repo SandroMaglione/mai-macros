@@ -1,46 +1,33 @@
+import { MealComparisons } from "@mai/nutrition";
 import * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
-import * as DailyLogs from "@mai/nutrition/services/daily-logs";
-import * as Foods from "@mai/nutrition/services/foods";
-import * as MealEntries from "@mai/nutrition/services/meal-entries";
+import * as NutritionViews from "@mai/nutrition/services/nutrition-views";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
-import { Effect, Match, Schema } from "effect";
+import { Effect, Match, Result, Schema, Stream } from "effect";
 
+import { reloadOnDataChange } from "./services/data-changes.ts";
 import { Navigation } from "./services/navigation.ts";
 
-const OpenedDay = Schema.TaggedStruct("OpenedDay", {
-  dailyLog: Domain.DailyLog,
-  plans: Schema.Array(Domain.Plan),
-  selectedPlan: Domain.Plan,
-});
-
-const MacroDetailsScope = Schema.Union([
-  Schema.TaggedStruct("Day", {}),
-  Schema.TaggedStruct("Meal", {
-    meal: Domain.MealId,
-  }),
-]);
-
 export const MacroDetailsRouteData = Schema.Struct({
+  comparison: Schema.NullOr(MealComparisons.Baseline),
   dateKey: Domain.DateKey,
-  day: OpenedDay,
   foods: Schema.Array(Domain.Food),
+  meal: Domain.MealId,
   mealEntries: Schema.Array(Domain.MealEntry),
-  scope: MacroDetailsScope,
+  mealLabel: Schema.NonEmptyString,
+  plan: Domain.Plan,
 });
 
 export type MacroDetailsRouteData = typeof MacroDetailsRouteData.Type;
 
 const MacroDetailsRouteInput = Schema.Struct({
   dateKey: Domain.DateKey,
-  meal: Schema.UndefinedOr(Domain.MealId),
+  meal: Domain.MealId,
 });
 
 export const MacroDetailsRouteStates = Machine.state({
-  fields: {
-    dateKey: Domain.DateKey,
-    meal: Schema.UndefinedOr(Domain.MealId),
-  },
+  fields: MacroDetailsRouteInput.fields,
   states: {
     Loading: {},
     Failed: { fields: { message: Schema.String } },
@@ -51,84 +38,50 @@ export const MacroDetailsRouteStates = Machine.state({
 
 export const MacroDetailsRouteEvents = Machine.events({ Reload: {} });
 
+const _loadMealDetails = (input: typeof MacroDetailsRouteInput.Type) =>
+  Effect.gen(function* () {
+    const views = yield* NutritionViews.NutritionViews;
+    const view = yield* views.day({ input: { dateKey: input.dateKey } });
+    const planMeal = view.day.selectedPlan.meals.find(
+      (candidate) => candidate.id === input.meal
+    );
+
+    if (planMeal === undefined) {
+      return { _tag: "InvalidRoute" as const };
+    }
+
+    return {
+      _tag: "Ready" as const,
+      data: {
+        comparison:
+          MealComparisons.buildBaselines({
+            dateKey: input.dateKey,
+            planId: view.day.selectedPlan.id,
+            report: view.comparisonReport,
+          }).find((baseline) => baseline.mealId === input.meal) ?? null,
+        dateKey: input.dateKey,
+        foods: view.foods,
+        meal: input.meal,
+        mealEntries: view.mealEntries.filter(
+          (mealEntry) => mealEntry.mealId === input.meal
+        ),
+        mealLabel: planMeal.name,
+        plan: view.day.selectedPlan,
+      },
+    };
+  }).pipe(
+    Effect.catchTag("NoMealPlans", ({ dateKey }) =>
+      Effect.succeed({ _tag: "NoMealPlans" as const, dateKey })
+    )
+  );
+
 export const MacroDetailsRouteMachine = Machine.make({
   id: "MacroDetailsRoute",
   root: MacroDetailsRouteStates,
   events: MacroDetailsRouteEvents,
   input: MacroDetailsRouteInput,
   effects: {
-    loadMacroDetails: (input: typeof MacroDetailsRouteInput.Type) =>
-      Effect.gen(function* () {
-        const dailyLogs = yield* DailyLogs.DailyLogs;
-        const foodsService = yield* Foods.Foods;
-        const mealEntriesService = yield* MealEntries.MealEntries;
-        const day = yield* dailyLogs.open({
-          input: { dateKey: input.dateKey },
-        });
-
-        if (day._tag === "UnrecordedDay") {
-          return {
-            _tag: "UnrecordedDay" as const,
-            dateKey: day.dateKey,
-          };
-        }
-
-        const selectedMeal =
-          input.meal === undefined
-            ? undefined
-            : day.selectedPlan.meals.find(
-                (planMeal) => planMeal.id === input.meal
-              );
-
-        if (input.meal !== undefined && selectedMeal === undefined) {
-          return {
-            _tag: "InvalidRoute" as const,
-          };
-        }
-
-        const dayMealEntries = yield* mealEntriesService.listForDay({
-          input: {
-            dateKey: day.dailyLog.dateKey,
-          },
-        });
-        const mealEntries =
-          input.meal === undefined
-            ? dayMealEntries
-            : dayMealEntries.filter(
-                (mealEntry) => mealEntry.mealId === input.meal
-              );
-        const foods = yield* foodsService.getMany({
-          input: {
-            foodIds: Domain.mealEntryFoodIds(mealEntries),
-          },
-        });
-
-        return {
-          _tag: "Ready" as const,
-          data: {
-            dateKey: day.dailyLog.dateKey,
-            day,
-            foods,
-            mealEntries,
-            scope:
-              input.meal === undefined
-                ? {
-                    _tag: "Day" as const,
-                  }
-                : {
-                    _tag: "Meal" as const,
-                    meal: input.meal,
-                  },
-          },
-        };
-      }).pipe(
-        Effect.catchTag("NoMealPlans", ({ dateKey }) =>
-          Effect.succeed({
-            _tag: "NoMealPlans" as const,
-            dateKey,
-          })
-        )
-      ),
+    loadMacroDetails: _loadMealDetails,
     redirectToNewPlan: (dateKey: Domain.DateKey) =>
       Effect.gen(function* () {
         const navigation = yield* Navigation;
@@ -138,6 +91,16 @@ export const MacroDetailsRouteMachine = Machine.make({
           params: { dateKey },
         });
       }),
+  },
+  streams: {
+    reloadMacroDetails: (input: typeof MacroDetailsRouteInput.Type) =>
+      reloadOnDataChange(_loadMealDetails(input)).pipe(
+        Stream.filterMap((loaded) =>
+          loaded._tag === "Ready"
+            ? Result.succeed(loaded.data)
+            : Result.failVoid
+        )
+      ),
   },
 }).handle({
   root: ({ input }) => ({ dateKey: input.dateKey, meal: input.meal }),
@@ -163,19 +126,17 @@ export const MacroDetailsRouteMachine = Machine.make({
                 NoMealPlans: ({ dateKey }) =>
                   select.target("Redirected", { data: { dateKey } }),
                 Ready: ({ data }) => select.target("Ready", { data: { data } }),
-                UnrecordedDay: () =>
-                  select.target("Failed", {
-                    data: {
-                      message:
-                        "Log food or water on this day to see its details.",
-                    },
-                  }),
               })
             ),
         },
         onFailure: {
           target: "Failed",
-          data: { message: "Could not load nutrition details." },
+          data: ({ error }) => ({
+            message: remoteFailureMessage({
+              error,
+              fallback: "Could not load nutrition details.",
+            }),
+          }),
         },
       },
     },
@@ -184,6 +145,16 @@ export const MacroDetailsRouteMachine = Machine.make({
     },
     Ready: {
       on: { Reload: { target: "Loading" } },
+      invoke: {
+        src: "reloadMacroDetails",
+        input: ({ root }) => ({ dateKey: root.dateKey, meal: root.meal }),
+        onElement: {
+          update: {
+            Ready: ({ element, state }) => ({ ...state, data: element }),
+          },
+        },
+        onDone: { stay: true },
+      },
     },
     Redirected: {
       invoke: {

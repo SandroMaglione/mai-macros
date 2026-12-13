@@ -1579,7 +1579,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: spacing.lg,
-    backgroundColor: "rgba(0,0,0,0.72)",
+    backgroundColor: color.scrim,
   },
   eventDialog: {
     width: "100%",

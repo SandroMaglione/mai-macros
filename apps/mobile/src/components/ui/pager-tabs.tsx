@@ -156,8 +156,8 @@ const styles = StyleSheet.create({
     ...shadow.card,
   },
   headerTabs: {
-    borderColor: "rgba(255,255,255,0.28)",
-    backgroundColor: "rgba(255,255,255,0.14)",
+    borderColor: color.glassBorder,
+    backgroundColor: color.pressedOverlay,
     shadowOpacity: 0,
     elevation: 0,
   },
