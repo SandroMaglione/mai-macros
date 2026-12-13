@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { MealPlanFormMachine } from "@mai/machines";
 import { Domain, MealPlans, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Queue, Schema } from "effect";
 import type { Href } from "expo-router";
@@ -114,7 +114,7 @@ describe("NewPlanMachine", () => {
       });
 
       yield* Effect.gen(function* () {
-        const machine = yield* Machine.start(NewPlanMachine, {
+        const machine = yield* LocalMachine.start(NewPlanMachine, {
           search: { _tag: "Valid", dateKey: Domain.DateKey.make("2020-01-01") },
         });
         const ready = yield* Machine.waitFor(machine, ({ state }) =>
@@ -159,7 +159,7 @@ describe("NewPlanMachine", () => {
       });
 
       yield* Effect.gen(function* () {
-        const machine = yield* Machine.start(NewPlanMachine, {
+        const machine = yield* LocalMachine.start(NewPlanMachine, {
           search: { _tag: "Valid" },
         });
 
@@ -198,7 +198,7 @@ describe("NewPlanMachine", () => {
       });
 
       yield* Effect.gen(function* () {
-        const machine = yield* Machine.start(NewPlanMachine, {
+        const machine = yield* LocalMachine.start(NewPlanMachine, {
           search: {
             _tag: "Valid",
             returnDateKey: Domain.DateKey.make("2020-01-02"),
@@ -231,7 +231,7 @@ describe("NewPlanMachine", () => {
       });
 
       yield* Effect.gen(function* () {
-        const machine = yield* Machine.start(NewPlanMachine, {
+        const machine = yield* LocalMachine.start(NewPlanMachine, {
           search: { _tag: "Valid", source: "settings" },
         });
 
@@ -258,7 +258,7 @@ describe("NewPlanMachine", () => {
       });
 
       yield* Effect.gen(function* () {
-        const machine = yield* Machine.start(NewPlanMachine, {
+        const machine = yield* LocalMachine.start(NewPlanMachine, {
           search: { _tag: "Valid" },
         });
         const failed = yield* Machine.waitFor(machine, ({ state }) =>

@@ -189,7 +189,7 @@ export const NewPlanMachine = Machine.make({
               invoke: {
                 src: "navigateToCreatedPlanDay",
                 input: ({ root }) => _planReturn(root),
-                onDone: { none: true },
+                onDone: { stay: true },
               },
             },
           },

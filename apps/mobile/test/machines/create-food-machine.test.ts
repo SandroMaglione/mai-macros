@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { FoodFormMachine } from "@mai/machines";
 import { Domain, Foods, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schema } from "effect";
 import type { Href } from "expo-router";
@@ -148,7 +148,7 @@ describe("CreateFoodMachine", () => {
     Effect.gen(function* () {
       const calls: _NavigationCall[] = [];
       const alerts: string[] = [];
-      const ref = yield* Machine.start(CreateFoodMachine, {
+      const ref = yield* LocalMachine.start(CreateFoodMachine, {
         dateKey: Domain.DateKey.make("2026-11-01"),
         initialNotice: null,
         mode: "screen",
@@ -192,7 +192,7 @@ describe("CreateFoodMachine", () => {
         _navigationLayer({ calls, canGoBack: true }),
         _dialogsLayer({ alerts })
       );
-      const back = yield* Machine.start(CreateFoodMachine, {
+      const back = yield* LocalMachine.start(CreateFoodMachine, {
         dateKey: undefined,
         initialNotice: null,
         mode: "screen",
@@ -208,7 +208,7 @@ describe("CreateFoodMachine", () => {
       );
       yield* Machine.waitFor(back, () => calls.length === 1);
 
-      const today = yield* Machine.start(CreateFoodMachine, {
+      const today = yield* LocalMachine.start(CreateFoodMachine, {
         dateKey: Domain.DateKey.make(todayDateKey()),
         initialNotice: null,
         mode: "screen",
@@ -224,7 +224,7 @@ describe("CreateFoodMachine", () => {
       );
       yield* Machine.waitFor(today, () => calls.length === 2);
 
-      const pastDay = yield* Machine.start(CreateFoodMachine, {
+      const pastDay = yield* LocalMachine.start(CreateFoodMachine, {
         dateKey: Domain.DateKey.make("2020-01-02"),
         initialNotice: null,
         mode: "screen",
@@ -255,7 +255,7 @@ describe("CreateFoodMachine", () => {
 
   it.live("resets the embedded form after creating a food", () =>
     Effect.gen(function* () {
-      const ref = yield* Machine.start(CreateFoodMachine, {
+      const ref = yield* LocalMachine.start(CreateFoodMachine, {
         dateKey: undefined,
         initialNotice: null,
         mode: "embedded",
@@ -295,7 +295,7 @@ describe("CreateFoodMachine", () => {
     Effect.gen(function* () {
       const alerts: string[] = [];
       const attempts: number[] = [];
-      const ref = yield* Machine.start(CreateFoodMachine, {
+      const ref = yield* LocalMachine.start(CreateFoodMachine, {
         dateKey: undefined,
         initialNotice: null,
         mode: "embedded",

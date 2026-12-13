@@ -188,10 +188,6 @@ export const BodyWeightEditorMachine = Machine.make({
         )
       ),
   },
-  branches: {
-    deleted: { idle: { target: "Idle" } },
-    saved: { idle: { target: "Idle", update: "root" } },
-  },
 }).handle({
   root: ({ input }) => ({
     dateKey: input.dateKey,
@@ -211,16 +207,17 @@ export const BodyWeightEditorMachine = Machine.make({
     Idle: {
       on: {
         ChangeWeight: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            message: null,
-            weightInput: event.value,
-          }),
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              message: null,
+              weightInput: event.value,
+            }),
+          },
         },
         Close: {
-          none: true,
-          resolve: ({ parent }, enqueue) => {
+          stay: true,
+          commands: ({ parent }, enqueue) => {
             if (parent !== undefined) {
               enqueue.sendTo(parent, BodyWeightRouteChildEvents.EditorClosed());
             }
@@ -241,12 +238,12 @@ export const BodyWeightEditorMachine = Machine.make({
           weightInput: root.weightInput,
         }),
         onDone: {
-          branches: "saved",
+          branches: [{ target: "Idle", update: "root" }],
           resolve: ({ output, root, parent, select }, enqueue) => {
             if (output._tag === "ValidationFailure") {
-              return select.idle({
+              return select.target("Idle", {
                 update: {
-                  data: {
+                  root: {
                     ...root,
                     message: "Enter a positive weight in kilograms.",
                   },
@@ -258,18 +255,19 @@ export const BodyWeightEditorMachine = Machine.make({
               enqueue.sendTo(parent, BodyWeightRouteChildEvents.EditorSaved());
             }
 
-            return select.idle({
-              update: { data: { ...root, message: null } },
+            return select.target("Idle", {
+              update: { root: { ...root, message: null } },
             });
           },
         },
         onFailure: {
           target: "Idle",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, message: "Could not save this weight." },
-          }),
+          update: {
+            root: ({ root }) => ({
+              ...root,
+              message: "Could not save this weight.",
+            }),
+          },
         },
       },
     },
@@ -278,7 +276,7 @@ export const BodyWeightEditorMachine = Machine.make({
         src: "deleteBodyWeight",
         input: ({ root }) => root.dateKey,
         onDone: {
-          branches: "deleted",
+          branches: [{ target: "Idle" }],
           resolve: ({ parent, select }, enqueue) => {
             if (parent !== undefined) {
               enqueue.sendTo(
@@ -287,16 +285,17 @@ export const BodyWeightEditorMachine = Machine.make({
               );
             }
 
-            return select.idle();
+            return select.target("Idle");
           },
         },
         onFailure: {
           target: "Idle",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, message: "Could not delete this weight." },
-          }),
+          update: {
+            root: ({ root }) => ({
+              ...root,
+              message: "Could not delete this weight.",
+            }),
+          },
         },
       },
     },
@@ -372,9 +371,6 @@ export const BodyWeightImporterMachine = Machine.make({
         )
       ),
   },
-  branches: {
-    imported: { idle: { target: "Idle", update: "root" } },
-  },
 }).handle({
   root: () => ({ input: "", message: null }),
   initial: { target: "Idle" },
@@ -382,12 +378,13 @@ export const BodyWeightImporterMachine = Machine.make({
     Idle: {
       on: {
         ChangeImportInput: {
-          update: "root",
-          data: ({ event }) => ({ input: event.value, message: null }),
+          update: {
+            root: ({ event }) => ({ input: event.value, message: null }),
+          },
         },
         Close: {
-          none: true,
-          resolve: ({ parent }, enqueue) => {
+          stay: true,
+          commands: ({ parent }, enqueue) => {
             if (parent !== undefined) {
               enqueue.sendTo(parent, BodyWeightRouteChildEvents.ImportClosed());
             }
@@ -401,11 +398,11 @@ export const BodyWeightImporterMachine = Machine.make({
         src: "importBodyWeights",
         input: ({ root }) => root.input,
         onDone: {
-          branches: "imported",
+          branches: [{ target: "Idle", update: "root" }],
           resolve: ({ output, root, parent, select }, enqueue) => {
             if (output._tag === "ValidationFailure") {
-              return select.idle({
-                update: { data: { ...root, message: output.message } },
+              return select.target("Idle", {
+                update: { root: { ...root, message: output.message } },
               });
             }
 
@@ -416,18 +413,19 @@ export const BodyWeightImporterMachine = Machine.make({
               );
             }
 
-            return select.idle({
-              update: { data: { ...root, message: null } },
+            return select.target("Idle", {
+              update: { root: { ...root, message: null } },
             });
           },
         },
         onFailure: {
           target: "Idle",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, message: "Could not import these weights." },
-          }),
+          update: {
+            root: ({ root }) => ({
+              ...root,
+              message: "Could not import these weights.",
+            }),
+          },
         },
       },
     },
@@ -479,7 +477,7 @@ export const BodyWeightRouteEvents = Machine.events({
 });
 
 function _clearMessage({ root }: { readonly root: BodyWeightRouteFields }) {
-  return { target: undefined, update: { ...root, message: null } };
+  return { ...root, message: null };
 }
 
 function _shiftMonth({
@@ -490,16 +488,13 @@ function _shiftMonth({
   readonly root: BodyWeightRouteFields;
 }) {
   return {
-    target: undefined,
-    update: {
-      ...root,
-      dateKey: BodyWeightCalendarDates.shiftDateKey({
-        dateKey: root.dateKey,
-        months,
-      }),
-      message: null,
-      monthEntries: [],
-    },
+    ...root,
+    dateKey: BodyWeightCalendarDates.shiftDateKey({
+      dateKey: root.dateKey,
+      months,
+    }),
+    message: null,
+    monthEntries: [],
   };
 }
 
@@ -576,23 +571,22 @@ export const BodyWeightRouteMachine = Machine.make({
         }),
         onDone: {
           target: "Ready",
-          update: "root",
-          data: ({ output, root }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ output, root }) => ({
               ...root,
               monthEntries: output.monthEntries,
               report: output.report,
-            },
-          }),
+            }),
+          },
         },
         onFailure: {
           target: "Failed",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, message: "Could not load weight data." },
-          }),
+          update: {
+            root: ({ root }) => ({
+              ...root,
+              message: "Could not load weight data.",
+            }),
+          },
         },
       },
     },
@@ -600,15 +594,13 @@ export const BodyWeightRouteMachine = Machine.make({
       on: {
         NextMonth: {
           target: "Loading",
-          update: "root",
-          data: ({ root }) => _shiftMonth({ months: 1, root }),
+          update: { root: ({ root }) => _shiftMonth({ months: 1, root }) },
         },
         PreviousMonth: {
           target: "Loading",
-          update: "root",
-          data: ({ root }) => _shiftMonth({ months: -1, root }),
+          update: { root: ({ root }) => _shiftMonth({ months: -1, root }) },
         },
-        Reload: { target: "Loading", update: "root", data: _clearMessage },
+        Reload: { target: "Loading", update: { root: _clearMessage } },
       },
     },
     Ready: {
@@ -616,15 +608,13 @@ export const BodyWeightRouteMachine = Machine.make({
       on: {
         NextMonth: {
           target: "Ready.LoadingMonth",
-          update: "root",
-          data: ({ root }) => _shiftMonth({ months: 1, root }),
+          update: { root: ({ root }) => _shiftMonth({ months: 1, root }) },
         },
         PreviousMonth: {
           target: "Ready.LoadingMonth",
-          update: "root",
-          data: ({ root }) => _shiftMonth({ months: -1, root }),
+          update: { root: ({ root }) => _shiftMonth({ months: -1, root }) },
         },
-        Reload: { target: "Loading", update: "root", data: _clearMessage },
+        Reload: { target: "Loading", update: { root: _clearMessage } },
       },
       states: {
         LoadingMonth: {
@@ -633,22 +623,22 @@ export const BodyWeightRouteMachine = Machine.make({
             input: ({ root }) => root.dateKey,
             onDone: {
               target: "Ready.Closed",
-              update: "root",
-              data: ({ output, root }) => ({
-                target: undefined,
-                update: { ...root, message: null, monthEntries: output },
-              }),
+              update: {
+                root: ({ output, root }) => ({
+                  ...root,
+                  message: null,
+                  monthEntries: output,
+                }),
+              },
             },
             onFailure: {
               target: "Ready.Closed",
-              update: "root",
-              data: ({ root }) => ({
-                target: undefined,
-                update: {
+              update: {
+                root: ({ root }) => ({
                   ...root,
                   message: "Could not load this month's weights. Try again.",
-                },
-              }),
+                }),
+              },
             },
           },
         },
@@ -656,16 +646,17 @@ export const BodyWeightRouteMachine = Machine.make({
           on: {
             OpenImport: {
               target: "Ready.ImportingForm",
-              update: "root",
-              data: _clearMessage,
+              update: { root: _clearMessage },
             },
             SelectDate: {
               target: "Ready.Editing",
-              update: "root",
-              data: ({ event, root }) => ({
-                target: undefined,
-                update: { ...root, dateKey: event.dateKey, message: null },
-              }),
+              update: {
+                root: ({ event, root }) => ({
+                  ...root,
+                  dateKey: event.dateKey,
+                  message: null,
+                }),
+              },
             },
           },
         },
@@ -683,18 +674,15 @@ export const BodyWeightRouteMachine = Machine.make({
           on: {
             EditorClosed: {
               target: "Ready.Closed",
-              update: "root",
-              data: _clearMessage,
+              update: { root: _clearMessage },
             },
             EditorDeleted: {
               target: "Loading",
-              update: "root",
-              data: _clearMessage,
+              update: { root: _clearMessage },
             },
             EditorSaved: {
               target: "Loading",
-              update: "root",
-              data: _clearMessage,
+              update: { root: _clearMessage },
             },
           },
         },
@@ -703,13 +691,11 @@ export const BodyWeightRouteMachine = Machine.make({
           on: {
             ImportClosed: {
               target: "Ready.Closed",
-              update: "root",
-              data: _clearMessage,
+              update: { root: _clearMessage },
             },
             WeightsImported: {
               target: "Loading",
-              update: "root",
-              data: _clearMessage,
+              update: { root: _clearMessage },
             },
           },
         },

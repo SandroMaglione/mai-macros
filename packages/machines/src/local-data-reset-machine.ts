@@ -64,10 +64,11 @@ export const LocalDataResetMachine = Machine.make({
           on: {
             Cancel: { target: "Idle" },
             ChangeConfirmationText: {
-              update: "Confirming",
-              data: ({ event }) => ({
-                confirmationText: event.confirmationText,
-              }),
+              update: {
+                Confirming: ({ event }) => ({
+                  confirmationText: event.confirmationText,
+                }),
+              },
             },
             Reset: {
               target: "Confirming.Resetting",

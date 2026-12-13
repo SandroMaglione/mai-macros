@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { DailyLogs, Domain, MealEntries, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Ref } from "effect";
 import type { Href } from "expo-router";
@@ -95,7 +95,10 @@ describe("OneOffEntryMachine", () => {
         const day = yield* _openedDay;
         const navigation = _navigation();
         const created: MealEntries.CreateOneOffEntryInput[] = [];
-        const machine = yield* Machine.start(OneOffEntryMachine, newRoute).pipe(
+        const machine = yield* LocalMachine.start(
+          OneOffEntryMachine,
+          newRoute
+        ).pipe(
           Effect.provide(
             Layer.mergeAll(
               navigation.layer,
@@ -198,7 +201,10 @@ describe("OneOffEntryMachine", () => {
   it.live("parses quick input and reports invalid saves", () =>
     Effect.gen(function* () {
       const day = yield* _openedDay;
-      const machine = yield* Machine.start(OneOffEntryMachine, newRoute).pipe(
+      const machine = yield* LocalMachine.start(
+        OneOffEntryMachine,
+        newRoute
+      ).pipe(
         Effect.provide(
           Layer.mergeAll(
             _navigation().layer,
@@ -253,7 +259,10 @@ describe("OneOffEntryMachine", () => {
       const unrecorded = yield* Effect.orDie(makeUnrecordedDay(pastDateKey));
       const opens = yield* Ref.make(0);
       const historyLoads = yield* Ref.make(0);
-      const machine = yield* Machine.start(OneOffEntryMachine, newRoute).pipe(
+      const machine = yield* LocalMachine.start(
+        OneOffEntryMachine,
+        newRoute
+      ).pipe(
         Effect.provide(
           Layer.mergeAll(
             _navigation().layer,
@@ -335,7 +344,7 @@ describe("OneOffEntryMachine", () => {
       const day = yield* _openedDay;
       const navigation = _navigation();
       const deleted: MealEntries.DeleteMealEntryInput[] = [];
-      const machine = yield* Machine.start(OneOffEntryMachine, {
+      const machine = yield* LocalMachine.start(OneOffEntryMachine, {
         ...newRoute,
         mealEntryId: noodlesId,
       }).pipe(

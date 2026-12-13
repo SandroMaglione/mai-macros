@@ -3,9 +3,10 @@ import * as Domain from "@mai/nutrition/domain";
 import * as BodyWeightReports from "@mai/nutrition/services/body-weight-reports";
 import * as BodyWeights from "@mai/nutrition/services/body-weights";
 import * as Store from "@mai/nutrition/services/store";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import { Effect, Layer, Option, Schedule, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
+import { TestClock } from "effect/testing";
 
 import {
   BodyWeightCalendarDates,
@@ -23,6 +24,10 @@ import {
 } from "@/machines/body-weight-panel-machine";
 
 const _dateKey = Domain.DateKey.make("2026-11-08");
+
+const _setTodayToNovember8InEveryZone = TestClock.setTime(
+  new Date(2026, 10, 8, 12).getTime()
+);
 
 const _entry = ({
   dateKey,
@@ -77,9 +82,12 @@ const _routeLayer = ({
     })
   );
 
-const _activeChild = <A, E>(child: Effect.Effect<Option.Option<A>, E>) =>
+const _activeChildWithoutSleeping = <A, E>(
+  child: Effect.Effect<Option.Option<A>, E>
+) =>
   Effect.flatMap(child, Effect.fromOption).pipe(
-    Effect.retry({ schedule: Schedule.spaced("2 millis"), times: 100 })
+    Effect.tapError(() => Effect.yieldNow),
+    Effect.retry({ times: 100 })
   );
 
 const _routeInput = {
@@ -164,7 +172,7 @@ describe("BodyWeightEditorMachine", () => {
         dateKey: _dateKey,
         weightKilograms: 81.2,
       });
-      const editor = yield* Machine.start(BodyWeightEditorMachine, {
+      const editor = yield* LocalMachine.start(BodyWeightEditorMachine, {
         dateKey: _dateKey,
         selectedEntry: entry,
       }).pipe(
@@ -226,7 +234,9 @@ describe("BodyWeightImporterMachine", () => {
 
   it.live("explains invalid import rows", () =>
     Effect.gen(function* () {
-      const importer = yield* Machine.start(BodyWeightImporterMachine).pipe(
+      const importer = yield* LocalMachine.start(
+        BodyWeightImporterMachine
+      ).pipe(
         Effect.provide(
           Layer.mock(BodyWeights.BodyWeights, {
             importBatch: ({ input }) =>
@@ -304,15 +314,16 @@ describe("BodyWeightRouteMachine", () => {
     })
   );
 
-  it.live("loads the report, saves through the editor and reloads", () =>
+  it.effect("loads the report, saves through the editor and reloads", () =>
     Effect.gen(function* () {
+      yield* _setTodayToNovember8InEveryZone;
       const entry = yield* _entry({
         dateKey: "2026-11-03",
         weightKilograms: 80.4,
       });
       const ranges: BodyWeights.BodyWeightRangeInput[] = [];
       const saved: BodyWeights.SaveBodyWeightInput[] = [];
-      const route = yield* Machine.start(
+      const route = yield* LocalMachine.start(
         BodyWeightRouteMachine,
         _routeInput
       ).pipe(
@@ -356,7 +367,9 @@ describe("BodyWeightRouteMachine", () => {
       yield* Machine.waitFor(route, ({ state }) =>
         BodyWeightRouteStates.matches(state, "Ready.Editing")
       );
-      const editor = yield* _activeChild(route.child(BodyWeightEditorChild));
+      const editor = yield* _activeChildWithoutSleeping(
+        route.child(BodyWeightEditorChild)
+      );
       const editorState = yield* editor.state;
 
       expect(editorState.value).toMatchObject({
@@ -384,7 +397,7 @@ describe("BodyWeightRouteMachine", () => {
     Effect.gen(function* () {
       const imported: BodyWeights.ImportBodyWeightsInput[] = [];
       const reports: BodyWeightReports.GetBodyWeightReportRangeInput[] = [];
-      const route = yield* Machine.start(
+      const route = yield* LocalMachine.start(
         BodyWeightRouteMachine,
         _routeInput
       ).pipe(
@@ -419,7 +432,9 @@ describe("BodyWeightRouteMachine", () => {
       yield* Machine.waitFor(route, ({ state }) =>
         BodyWeightRouteStates.matches(state, "Ready.Editing")
       );
-      const editor = yield* _activeChild(route.child(BodyWeightEditorChild));
+      const editor = yield* _activeChildWithoutSleeping(
+        route.child(BodyWeightEditorChild)
+      );
 
       expect((yield* editor.state).value.selectedEntry).toBeNull();
 
@@ -432,7 +447,7 @@ describe("BodyWeightRouteMachine", () => {
       yield* Machine.waitFor(route, ({ state }) =>
         BodyWeightRouteStates.matches(state, "Ready.ImportingForm")
       );
-      const importer = yield* _activeChild(
+      const importer = yield* _activeChildWithoutSleeping(
         route.child(BodyWeightImporterChild)
       );
 
@@ -445,7 +460,7 @@ describe("BodyWeightRouteMachine", () => {
       yield* Machine.waitFor(route, ({ state }) =>
         BodyWeightRouteStates.matches(state, "Ready.ImportingForm")
       );
-      const nextImporter = yield* _activeChild(
+      const nextImporter = yield* _activeChildWithoutSleeping(
         route.child(BodyWeightImporterChild)
       );
 
@@ -467,7 +482,7 @@ describe("BodyWeightRouteMachine", () => {
   it.live("navigates months and reports month load failures", () =>
     Effect.gen(function* () {
       const ranges: BodyWeights.BodyWeightRangeInput[] = [];
-      const route = yield* Machine.start(
+      const route = yield* LocalMachine.start(
         BodyWeightRouteMachine,
         _routeInput
       ).pipe(
@@ -526,10 +541,11 @@ describe("BodyWeightRouteMachine", () => {
     }).pipe(Effect.scoped)
   );
 
-  it.live("shows a load failure and recovers on reload", () =>
+  it.effect("shows a load failure and recovers on reload", () =>
     Effect.gen(function* () {
+      yield* _setTodayToNovember8InEveryZone;
       const attempts: number[] = [];
-      const route = yield* Machine.start(BodyWeightRouteMachine, {
+      const route = yield* LocalMachine.start(BodyWeightRouteMachine, {
         ..._routeInput,
         reportDayCount: 7,
       }).pipe(

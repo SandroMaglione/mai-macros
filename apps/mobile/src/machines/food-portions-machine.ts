@@ -228,33 +228,6 @@ export const FoodPortionsMachine = Machine.make({
         return yield* foods.removeUnusedFoodPortion({ input });
       }),
   },
-  branches: {
-    createFromPortion: {
-      copy: { target: "Loaded.CreatingFromPortion", update: "Loaded" },
-    },
-    editPortion: {
-      warn: {
-        target: "Loaded.Edit",
-        update: "Loaded",
-        title: "Portion is used by meal entries",
-      },
-      edit: {
-        target: "Loaded.Edit",
-        update: "Loaded",
-        title: "Portion is unused",
-      },
-    },
-    removePortion: {
-      remove: { target: "Loaded.Removing", update: "Loaded" },
-    },
-    submitEdit: {
-      preview: {
-        target: "Loaded.Edit.Previewing",
-        title: "Portion is used by meal entries",
-      },
-      save: { target: "Loaded.Edit.Saving", title: "Portion is unused" },
-    },
-  },
 }).handle({
   root: ({ input }) => ({ foodId: input.food.id }),
   initial: {
@@ -272,18 +245,19 @@ export const FoodPortionsMachine = Machine.make({
       initial: { target: "Loaded.Listing" },
       on: {
         ChangeForm: {
-          update: "Loaded",
-          data: ({ state, event }) => ({
-            ...state,
-            form:
-              event.field === "unit"
-                ? {
-                    ...state.form,
-                    unit:
-                      measurementUnitByValue[event.value] ?? state.form.unit,
-                  }
-                : { ...state.form, [event.field]: event.value },
-          }),
+          update: {
+            Loaded: ({ state, event }) => ({
+              ...state,
+              form:
+                event.field === "unit"
+                  ? {
+                      ...state.form,
+                      unit:
+                        measurementUnitByValue[event.value] ?? state.form.unit,
+                    }
+                  : { ...state.form, [event.field]: event.value },
+            }),
+          },
         },
       },
       states: {
@@ -291,30 +265,31 @@ export const FoodPortionsMachine = Machine.make({
           on: {
             Add: {
               target: "Loaded.Adding",
-              update: "Loaded",
-              data: ({ containingState }) => ({
-                target: { portionId: null },
-                update: {
+              update: {
+                Loaded: ({ containingState }) => ({
                   ...containingState,
                   form: _emptyForm(),
                   message: null,
-                },
-              }),
+                }),
+              },
+              data: () => ({ portionId: null }),
             },
             CreateFromPortion: {
-              branches: "createFromPortion",
-              declinable: true,
-              resolve: ({ containingState, event, select, decline }) => {
+              branches: [
+                { target: "Loaded.CreatingFromPortion", update: "Loaded" },
+                { decline: true },
+              ],
+              resolve: ({ containingState, event, select }) => {
                 const portion = containingState.food.portions.find(
                   (candidate) => candidate.id === event.portionId
                 );
 
                 return portion === undefined
-                  ? decline()
-                  : select.copy({
+                  ? select.decline()
+                  : select.target("Loaded.CreatingFromPortion", {
                       data: { portionId: portion.id },
                       update: {
-                        data: {
+                        Loaded: {
                           ...containingState,
                           form: {
                             amount: `${portion.size.amount}`,
@@ -328,9 +303,11 @@ export const FoodPortionsMachine = Machine.make({
               },
             },
             EditPortion: {
-              branches: "editPortion",
-              declinable: true,
-              resolve: ({ containingState, event, select, decline }) => {
+              branches: [
+                { target: "Loaded.Edit", update: "Loaded" },
+                { decline: true },
+              ],
+              resolve: ({ containingState, event, select }) => {
                 const portion = containingState.food.portions.find(
                   (candidate) => candidate.id === event.portionId
                 );
@@ -339,11 +316,11 @@ export const FoodPortionsMachine = Machine.make({
                 );
 
                 if (portion === undefined || portionUsage === undefined) {
-                  return decline();
+                  return select.decline();
                 }
 
                 const update = {
-                  data: {
+                  Loaded: {
                     ...containingState,
                     form: {
                       amount: `${portion.size.amount}`,
@@ -355,12 +332,12 @@ export const FoodPortionsMachine = Machine.make({
                 };
 
                 return portionUsage.mealEntryCount > 0
-                  ? select.warn({
+                  ? select.target("Loaded.Edit", {
                       data: { portionId: portion.id },
                       states: { Warning: {} },
                       update,
                     })
-                  : select.edit({
+                  : select.target("Loaded.Edit", {
                       data: { portionId: portion.id },
                       states: { Form: {} },
                       update,
@@ -368,9 +345,11 @@ export const FoodPortionsMachine = Machine.make({
               },
             },
             RemovePortion: {
-              branches: "removePortion",
-              declinable: true,
-              resolve: ({ containingState, event, select, decline }) => {
+              branches: [
+                { target: "Loaded.Removing", update: "Loaded" },
+                { decline: true },
+              ],
+              resolve: ({ containingState, event, select }) => {
                 const portion = containingState.food.portions.find(
                   (candidate) => candidate.id === event.portionId
                 );
@@ -381,11 +360,11 @@ export const FoodPortionsMachine = Machine.make({
                 return portion === undefined ||
                   portionUsage === undefined ||
                   portionUsage.mealEntryCount > 0
-                  ? decline()
-                  : select.remove({
+                  ? select.decline()
+                  : select.target("Loaded.Removing", {
                       data: { portionId: portion.id },
                       update: {
-                        data: {
+                        Loaded: {
                           ...containingState,
                           form: {
                             amount: `${portion.size.amount}`,
@@ -404,11 +383,12 @@ export const FoodPortionsMachine = Machine.make({
           on: {
             Cancel: {
               target: "Loaded.Listing",
-              update: "Loaded",
-              data: ({ containingState }) => ({
-                target: undefined,
-                update: { ...containingState, message: null },
-              }),
+              update: {
+                Loaded: ({ containingState }) => ({
+                  ...containingState,
+                  message: null,
+                }),
+              },
             },
             Submit: {
               target: "Loaded.SavingNew",
@@ -420,11 +400,12 @@ export const FoodPortionsMachine = Machine.make({
           on: {
             Cancel: {
               target: "Loaded.Listing",
-              update: "Loaded",
-              data: ({ containingState }) => ({
-                target: undefined,
-                update: { ...containingState, message: null },
-              }),
+              update: {
+                Loaded: ({ containingState }) => ({
+                  ...containingState,
+                  message: null,
+                }),
+              },
             },
             Submit: {
               target: "Loaded.SavingNew",
@@ -448,14 +429,13 @@ export const FoodPortionsMachine = Machine.make({
             },
             onFailure: {
               target: "Loaded.Adding",
-              update: "Loaded",
-              data: ({ containingState, state, error }) => ({
-                target: { portionId: state.portionId },
-                update: {
+              update: {
+                Loaded: ({ containingState, error }) => ({
                   ...containingState,
                   message: _mutationErrorMessage(error),
-                },
-              }),
+                }),
+              },
+              data: ({ state }) => ({ portionId: state.portionId }),
             },
           },
         },
@@ -475,15 +455,13 @@ export const FoodPortionsMachine = Machine.make({
             },
             onFailure: {
               target: "Loaded.Listing",
-              update: "Loaded",
-              data: ({ containingState, error }) => ({
-                target: undefined,
-                update: {
+              update: {
+                Loaded: ({ containingState, error }) => ({
                   ...containingState,
                   message: _mutationErrorMessage(error),
                   messageTone: "danger",
-                },
-              }),
+                }),
+              },
             },
           },
         },
@@ -500,14 +478,18 @@ export const FoodPortionsMachine = Machine.make({
               on: {
                 Cancel: {
                   target: "Loaded.Listing",
-                  update: "Loaded",
-                  data: ({ ancestors }) => ({
-                    target: undefined,
-                    update: { ...ancestors.Loaded, message: null },
-                  }),
+                  update: {
+                    Loaded: ({ ancestors }) => ({
+                      ...ancestors.Loaded,
+                      message: null,
+                    }),
+                  },
                 },
                 Submit: {
-                  branches: "submitEdit",
+                  branches: [
+                    { target: "Loaded.Edit.Previewing" },
+                    { target: "Loaded.Edit.Saving" },
+                  ],
                   resolve: ({ ancestors, select }) => {
                     const portionUsage = ancestors.Loaded.usage.portions.find(
                       (candidate) =>
@@ -516,8 +498,8 @@ export const FoodPortionsMachine = Machine.make({
                     );
 
                     return (portionUsage?.mealEntryCount ?? 0) > 0
-                      ? select.preview()
-                      : select.save();
+                      ? select.target("Loaded.Edit.Previewing")
+                      : select.target("Loaded.Edit.Saving");
                   },
                 },
               },
@@ -532,22 +514,21 @@ export const FoodPortionsMachine = Machine.make({
                 }),
                 onDone: {
                   target: "Loaded.Edit.Reviewing",
-                  update: "Loaded",
-                  data: ({ ancestors }) => ({
-                    target: undefined,
-                    update: { ...ancestors.Loaded, message: null },
-                  }),
+                  update: {
+                    Loaded: ({ ancestors }) => ({
+                      ...ancestors.Loaded,
+                      message: null,
+                    }),
+                  },
                 },
                 onFailure: {
                   target: "Loaded.Edit.Form",
-                  update: "Loaded",
-                  data: ({ ancestors, error }) => ({
-                    target: undefined,
-                    update: {
+                  update: {
+                    Loaded: ({ ancestors, error }) => ({
                       ...ancestors.Loaded,
                       message: _mutationErrorMessage(error),
-                    },
-                  }),
+                    }),
+                  },
                 },
               },
             },
@@ -577,14 +558,12 @@ export const FoodPortionsMachine = Machine.make({
                 },
                 onFailure: {
                   target: "Loaded.Edit.Form",
-                  update: "Loaded",
-                  data: ({ ancestors, error }) => ({
-                    target: undefined,
-                    update: {
+                  update: {
+                    Loaded: ({ ancestors, error }) => ({
                       ...ancestors.Loaded,
                       message: _mutationErrorMessage(error),
-                    },
-                  }),
+                    }),
+                  },
                 },
               },
             },

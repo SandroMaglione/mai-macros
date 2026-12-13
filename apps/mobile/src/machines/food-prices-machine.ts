@@ -157,9 +157,6 @@ export const FoodPricesMachine = Machine.make({
         return yield* foods.selectCurrentFoodPrice({ input });
       }),
   },
-  branches: {
-    edit: { editing: { target: "Editing", update: "root" } },
-  },
 }).handle({
   root: ({ input }) => ({
     food: input.food,
@@ -170,25 +167,28 @@ export const FoodPricesMachine = Machine.make({
   initial: { target: "Listing" },
   on: {
     ChangePrice: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        form: { ...root.form, price: event.value },
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          form: { ...root.form, price: event.value },
+        }),
+      },
     },
     ChangeQuantityAmount: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        form: { ...root.form, quantityAmount: event.value },
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          form: { ...root.form, quantityAmount: event.value },
+        }),
+      },
     },
     ChangeQuantityUnit: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        form: { ...root.form, quantityUnit: event.unit },
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          form: { ...root.form, quantityUnit: event.unit },
+        }),
+      },
     },
   },
   states: {
@@ -196,30 +196,31 @@ export const FoodPricesMachine = Machine.make({
       on: {
         Add: {
           target: "Adding",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, form: _emptyForm(), message: null },
-          }),
+          update: {
+            root: ({ root }) => ({
+              ...root,
+              form: _emptyForm(),
+              message: null,
+            }),
+          },
         },
         ClearCurrent: {
           target: "Selecting",
           data: { priceId: null },
         },
         Edit: {
-          branches: "edit",
-          declinable: true,
-          resolve: ({ root, event, select, decline }) => {
+          branches: [{ target: "Editing", update: "root" }, { decline: true }],
+          resolve: ({ root, event, select }) => {
             const price = root.food.prices.find(
               (candidate) => candidate.id === event.priceId
             );
 
             return price === undefined
-              ? decline()
-              : select.editing({
+              ? select.decline()
+              : select.target("Editing", {
                   data: { priceId: price.id },
                   update: {
-                    data: {
+                    root: {
                       ...root,
                       form: {
                         price: `${price.priceMinor / 10 ** (price.currency === "JPY" ? 0 : 2)}`,
@@ -249,11 +250,7 @@ export const FoodPricesMachine = Machine.make({
           on: {
             Cancel: {
               target: "Listing",
-              update: "root",
-              data: ({ root }) => ({
-                target: undefined,
-                update: { ...root, message: null },
-              }),
+              update: { root: ({ root }) => ({ ...root, message: null }) },
             },
             Submit: { target: "Adding.Saving" },
           },
@@ -264,10 +261,8 @@ export const FoodPricesMachine = Machine.make({
             input: ({ root }) => ({ foodId: root.food.id, form: root.form }),
             onDone: {
               target: "Listing",
-              update: "root",
-              data: ({ root, output }) => ({
-                target: undefined,
-                update: {
+              update: {
+                root: ({ root, output }) => ({
                   ...root,
                   food: output.food,
                   message:
@@ -275,16 +270,17 @@ export const FoodPricesMachine = Machine.make({
                       ? "Price added and selected as current."
                       : "Price added.",
                   messageTone: "success",
-                },
-              }),
+                }),
+              },
             },
             onFailure: {
               target: "Adding.Form",
-              update: "root",
-              data: ({ root }) => ({
-                target: undefined,
-                update: { ...root, message: "Could not add this price." },
-              }),
+              update: {
+                root: ({ root }) => ({
+                  ...root,
+                  message: "Could not add this price.",
+                }),
+              },
             },
           },
         },
@@ -297,11 +293,7 @@ export const FoodPricesMachine = Machine.make({
           on: {
             Cancel: {
               target: "Listing",
-              update: "root",
-              data: ({ root }) => ({
-                target: undefined,
-                update: { ...root, message: null },
-              }),
+              update: { root: ({ root }) => ({ ...root, message: null }) },
             },
             Submit: { target: "Editing.Saving" },
           },
@@ -316,24 +308,23 @@ export const FoodPricesMachine = Machine.make({
             }),
             onDone: {
               target: "Listing",
-              update: "root",
-              data: ({ root, output }) => ({
-                target: undefined,
-                update: {
+              update: {
+                root: ({ root, output }) => ({
                   ...root,
                   food: output.food,
                   message: "Price updated.",
                   messageTone: "success",
-                },
-              }),
+                }),
+              },
             },
             onFailure: {
               target: "Editing.Form",
-              update: "root",
-              data: ({ root }) => ({
-                target: undefined,
-                update: { ...root, message: "Could not update this price." },
-              }),
+              update: {
+                root: ({ root }) => ({
+                  ...root,
+                  message: "Could not update this price.",
+                }),
+              },
             },
           },
         },
@@ -348,28 +339,24 @@ export const FoodPricesMachine = Machine.make({
         }),
         onDone: {
           target: "Listing",
-          update: "root",
-          data: ({ root, output }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, output }) => ({
               ...root,
               food: output.food,
               message: "Price deleted.",
               messageTone: "success",
-            },
-          }),
+            }),
+          },
         },
         onFailure: {
           target: "Listing",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root }) => ({
               ...root,
               message: "Could not delete this price.",
               messageTone: "danger",
-            },
-          }),
+            }),
+          },
         },
       },
     },
@@ -382,10 +369,8 @@ export const FoodPricesMachine = Machine.make({
         }),
         onDone: {
           target: "Listing",
-          update: "root",
-          data: ({ root, output }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, output }) => ({
               ...root,
               food: output.food,
               message:
@@ -394,20 +379,18 @@ export const FoodPricesMachine = Machine.make({
                   ? "No current price selected."
                   : null,
               messageTone: "success",
-            },
-          }),
+            }),
+          },
         },
         onFailure: {
           target: "Listing",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root }) => ({
               ...root,
               message: "Could not change the current price.",
               messageTone: "danger",
-            },
-          }),
+            }),
+          },
         },
       },
     },

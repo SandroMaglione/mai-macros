@@ -29,19 +29,22 @@ export const DailyNutritionSummaryMachine = Machine.make({
   root: { mode: "consumed", nutrient: "energyKcal", pinned: false },
   on: {
     SelectNutrient: {
-      update: "root",
-      data: ({ root, event }) => ({ ...root, nutrient: event.nutrient }),
+      update: {
+        root: ({ root, event }) => ({ ...root, nutrient: event.nutrient }),
+      },
     },
     SetPinned: {
-      update: "root",
-      data: ({ root, event }) => ({ ...root, pinned: event.pinned }),
+      update: {
+        root: ({ root, event }) => ({ ...root, pinned: event.pinned }),
+      },
     },
     Toggle: {
-      update: "root",
-      data: ({ root }) => ({
-        ...root,
-        mode: root.mode === "consumed" ? "remaining" : "consumed",
-      }),
+      update: {
+        root: ({ root }) => ({
+          ...root,
+          mode: root.mode === "consumed" ? "remaining" : "consumed",
+        }),
+      },
     },
   },
 });

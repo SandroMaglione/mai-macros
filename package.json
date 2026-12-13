@@ -19,13 +19,13 @@
     "@effect/language-service": "^0.87.5",
     "@mai/oxc": "workspace:^",
     "@mai/typed-lint": "workspace:^",
-    "@typeonce/effect-machine-devtools": "0.46.0",
-    "@typeonce/oxlint-plugin-effect-machine": "0.46.0",
+    "@typeonce/effect-machine-devtools": "0.48.0",
+    "@typeonce/oxlint-plugin-effect-machine": "0.48.0",
     "@types/node": "latest",
-    "@typescript/native-preview": "beta",
-    "oxfmt": "^0.75.0",
-    "oxlint": "^1.90.0",
-    "typescript": "^6.0.3"
+    "@typescript/typescript6": "^6.0.2",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "typescript": "^7.0.2"
   },
   "packageManager": "pnpm@11.7.0"
 }

@@ -37,8 +37,7 @@ export const NutritionTrendMetricMachine = Machine.make({
   root: { nutrientName: "energyKcal" },
   on: {
     SelectMetric: {
-      update: "root",
-      data: ({ event }) => ({ nutrientName: event.nutrientName }),
+      update: { root: ({ event }) => ({ nutrientName: event.nutrientName }) },
     },
   },
 });
@@ -177,11 +176,8 @@ const _monthNavigation = ({
   };
   readonly months: number;
 }) => ({
-  target: { loadEndDateKey: null, loadStartDateKey: null },
-  update: {
-    dateKey: NutritionCalendarMonth.shift({ dateKey: root.dateKey, months }),
-    days: [],
-  },
+  dateKey: NutritionCalendarMonth.shift({ dateKey: root.dateKey, months }),
+  days: [],
 });
 
 export const NutritionCalendarMachine = Machine.make({
@@ -213,12 +209,6 @@ export const NutritionCalendarMachine = Machine.make({
         return [...days, ...NutritionCalendarMonth.daysFromReport({ report })];
       }),
   },
-  branches: {
-    initialLoad: {
-      load: { target: "Loading", title: "Month data missing" },
-      ready: { target: "Ready", title: "Month data provided" },
-    },
-  },
 }).handle({
   root: ({ input }) => ({ dateKey: input.dateKey, days: input.days }),
   initial: {
@@ -232,16 +222,16 @@ export const NutritionCalendarMachine = Machine.make({
   states: {
     Initial: {
       always: {
-        branches: "initialLoad",
+        branches: [{ target: "Loading" }, { target: "Ready" }],
         resolve: ({ state, select }) =>
           state.shouldLoad
-            ? select.load({
+            ? select.target("Loading", {
                 data: {
                   loadEndDateKey: state.loadEndDateKey,
                   loadStartDateKey: state.loadStartDateKey,
                 },
               })
-            : select.ready(),
+            : select.target("Ready"),
       },
     },
     Loading: {
@@ -255,11 +245,7 @@ export const NutritionCalendarMachine = Machine.make({
         }),
         onDone: {
           target: "Ready",
-          update: "root",
-          data: ({ root, output }) => ({
-            target: undefined,
-            update: { ...root, days: output },
-          }),
+          update: { root: ({ root, output }) => ({ ...root, days: output }) },
         },
         onFailure: {
           target: "Failed",
@@ -275,13 +261,15 @@ export const NutritionCalendarMachine = Machine.make({
       on: {
         NextMonth: {
           target: "Loading",
-          update: "root",
-          data: ({ root }) => _monthNavigation({ root, months: 1 }),
+          data: { loadEndDateKey: null, loadStartDateKey: null },
+          update: { root: ({ root }) => _monthNavigation({ root, months: 1 }) },
         },
         PreviousMonth: {
           target: "Loading",
-          update: "root",
-          data: ({ root }) => _monthNavigation({ root, months: -1 }),
+          data: { loadEndDateKey: null, loadStartDateKey: null },
+          update: {
+            root: ({ root }) => _monthNavigation({ root, months: -1 }),
+          },
         },
       },
     },
@@ -289,13 +277,15 @@ export const NutritionCalendarMachine = Machine.make({
       on: {
         NextMonth: {
           target: "Loading",
-          update: "root",
-          data: ({ root }) => _monthNavigation({ root, months: 1 }),
+          data: { loadEndDateKey: null, loadStartDateKey: null },
+          update: { root: ({ root }) => _monthNavigation({ root, months: 1 }) },
         },
         PreviousMonth: {
           target: "Loading",
-          update: "root",
-          data: ({ root }) => _monthNavigation({ root, months: -1 }),
+          data: { loadEndDateKey: null, loadStartDateKey: null },
+          update: {
+            root: ({ root }) => _monthNavigation({ root, months: -1 }),
+          },
         },
         Retry: {
           target: "Loading",

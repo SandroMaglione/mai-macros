@@ -106,13 +106,6 @@ export const CreateFoodMachine = Machine.make({
         });
       }),
   },
-  branches: {
-    submitted: {
-      navigate: { target: "Form.Created" },
-      reset: { target: "Form.Idle" },
-      invalid: { target: "Form.Failure" },
-    },
-  },
 }).handle({
   root: ({ input }) => ({
     dateKey: input.dateKey,
@@ -147,16 +140,20 @@ export const CreateFoodMachine = Machine.make({
             src: "submitFood",
             input: ({ state }) => state.input,
             onDone: {
-              branches: "submitted",
+              branches: [
+                { target: "Form.Created" },
+                { target: "Form.Idle" },
+                { target: "Form.Failure" },
+              ],
               resolve: ({ output, root, select }, enqueue) => {
                 if (output._tag === "SchemaError") {
-                  return select.invalid({
+                  return select.target("Form.Failure", {
                     data: { notice: createFoodValidationNotice },
                   });
                 }
 
                 if (root.mode === "screen") {
-                  return select.navigate();
+                  return select.target("Form.Created");
                 }
 
                 enqueue.sendTo(
@@ -164,7 +161,7 @@ export const CreateFoodMachine = Machine.make({
                   FoodFormMachine.FoodFormEvents.Reset()
                 );
 
-                return select.reset({
+                return select.target("Form.Idle", {
                   data: { notice: createFoodCreatedNotice },
                 });
               },
@@ -179,7 +176,7 @@ export const CreateFoodMachine = Machine.make({
           invoke: {
             src: "alertFailure",
             input: ({ state }) => state.notice,
-            onDone: { none: true },
+            onDone: { stay: true },
           },
           on: {
             FoodFormSubmitted: {
@@ -195,7 +192,7 @@ export const CreateFoodMachine = Machine.make({
               dateKey: root.dateKey,
               returnToFoods: root.returnToFoods,
             }),
-            onDone: { none: true },
+            onDone: { stay: true },
           },
         },
       },

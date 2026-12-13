@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Domain } from "@mai/nutrition";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schema } from "effect";
 
@@ -169,7 +169,7 @@ describe("NutritionCalendarMachine", () => {
   it.live("loads the missing part of the initial month", () =>
     Effect.gen(function* () {
       const requests: NutritionReports.GetNutritionReportRangeInput[] = [];
-      const calendar = yield* Machine.start(
+      const calendar = yield* LocalMachine.start(
         NutritionCalendarMachine,
         _input({ shouldLoad: true })
       ).pipe(Effect.provide(_reportsLayer({ requests, failures: 0 })));
@@ -187,7 +187,7 @@ describe("NutritionCalendarMachine", () => {
   it.live("retries a failed month and loads the full next month", () =>
     Effect.gen(function* () {
       const requests: NutritionReports.GetNutritionReportRangeInput[] = [];
-      const calendar = yield* Machine.start(
+      const calendar = yield* LocalMachine.start(
         NutritionCalendarMachine,
         _input({ shouldLoad: true })
       ).pipe(Effect.provide(_reportsLayer({ requests, failures: 1 })));

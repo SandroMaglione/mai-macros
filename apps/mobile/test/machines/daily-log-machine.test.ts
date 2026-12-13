@@ -8,7 +8,7 @@ import {
 } from "@mai/nutrition";
 import * as DailyLogs from "@mai/nutrition/services/daily-logs";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schema } from "effect";
 import type { Href } from "expo-router";
@@ -243,7 +243,7 @@ describe("DailyLogRouteMachine", () => {
 
       return Effect.gen(function* () {
         const { otherPlan } = yield* _fixtures;
-        const route = yield* Machine.start(DailyLogRouteMachine, {
+        const route = yield* LocalMachine.start(DailyLogRouteMachine, {
           dateKey: _dateKey,
         });
         yield* Machine.waitFor(route, ({ state }) =>
@@ -323,7 +323,7 @@ describe("DailyLogRouteMachine", () => {
       const calls = _calls();
 
       return Effect.gen(function* () {
-        const route = yield* Machine.start(DailyLogRouteMachine, {
+        const route = yield* LocalMachine.start(DailyLogRouteMachine, {
           dateKey: _dateKey,
         });
         yield* Machine.waitFor(route, ({ state }) =>
@@ -353,7 +353,7 @@ describe("DailyLogRouteMachine", () => {
     const calls = _calls();
 
     return Effect.gen(function* () {
-      const route = yield* Machine.start(DailyLogRouteMachine, {
+      const route = yield* LocalMachine.start(DailyLogRouteMachine, {
         dateKey: _dateKey,
       });
       yield* Machine.waitFor(route, ({ state }) =>
@@ -403,7 +403,7 @@ describe("DailyLogRouteMachine", () => {
     const calls = _calls();
 
     return Effect.gen(function* () {
-      const route = yield* Machine.start(DailyLogRouteMachine, {
+      const route = yield* LocalMachine.start(DailyLogRouteMachine, {
         dateKey: _dateKey,
       });
       yield* Machine.waitFor(route, ({ state }) =>
@@ -446,7 +446,7 @@ describe("DailyLogRouteMachine", () => {
     const calls = _calls();
 
     return Effect.gen(function* () {
-      const route = yield* Machine.start(DailyLogRouteMachine, {
+      const route = yield* LocalMachine.start(DailyLogRouteMachine, {
         dateKey: _dateKey,
       });
       yield* Machine.waitFor(route, ({ state }) =>
@@ -482,7 +482,7 @@ describe("DailyLogRouteMachine", () => {
     const calls = _calls();
 
     return Effect.gen(function* () {
-      const route = yield* Machine.start(DailyLogRouteMachine, {
+      const route = yield* LocalMachine.start(DailyLogRouteMachine, {
         dateKey: _dateKey,
       });
       yield* Machine.waitFor(route, ({ state }) =>
@@ -520,7 +520,7 @@ describe("DailyLogRouteMachine", () => {
     const calls = _calls();
 
     return Effect.gen(function* () {
-      const route = yield* Machine.start(DailyLogRouteMachine, {
+      const route = yield* LocalMachine.start(DailyLogRouteMachine, {
         dateKey: _dateKey,
       });
       yield* Machine.waitFor(
@@ -550,7 +550,7 @@ describe("DailyLogRouteMachine", () => {
     const failure = new Store.NutritionStoreError({ cause: "unavailable" });
 
     return Effect.gen(function* () {
-      const route = yield* Machine.start(DailyLogRouteMachine, {
+      const route = yield* LocalMachine.start(DailyLogRouteMachine, {
         dateKey: _dateKey,
       });
       const failed = yield* Machine.waitFor(route, ({ state }) =>

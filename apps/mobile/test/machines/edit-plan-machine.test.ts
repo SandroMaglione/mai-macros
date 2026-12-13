@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { MealPlanFormMachine } from "@mai/machines";
 import { Domain, MealPlans, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Queue, Schema } from "effect";
 import type { Href } from "expo-router";
@@ -59,7 +59,7 @@ const _harness = ({
   });
 
 const _startReady = Effect.gen(function* () {
-  const machine = yield* Machine.start(EditPlanMachine, {
+  const machine = yield* LocalMachine.start(EditPlanMachine, {
     routeParams: { _tag: "Valid", dateKey: _dateKey, planId: _planId },
   });
 
@@ -107,7 +107,7 @@ describe("EditPlanMachine", () => {
       });
 
       yield* Effect.gen(function* () {
-        const machine = yield* Machine.start(EditPlanMachine, {
+        const machine = yield* LocalMachine.start(EditPlanMachine, {
           routeParams: { _tag: "Invalid" },
         });
 
@@ -229,7 +229,7 @@ describe("EditPlanMachine", () => {
       });
 
       yield* Effect.gen(function* () {
-        yield* Machine.start(EditPlanMachine, {
+        yield* LocalMachine.start(EditPlanMachine, {
           routeParams: { _tag: "Valid", planId: _planId },
         });
 
@@ -250,7 +250,7 @@ describe("EditPlanMachine", () => {
       });
 
       yield* Effect.gen(function* () {
-        const machine = yield* Machine.start(EditPlanMachine, {
+        const machine = yield* LocalMachine.start(EditPlanMachine, {
           routeParams: { _tag: "Valid", planId: _planId },
         });
         const failed = yield* Machine.waitFor(machine, ({ state }) =>

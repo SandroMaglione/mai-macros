@@ -129,16 +129,6 @@ export const EditPlanMachine = Machine.make({
       yield* navigation.replace("/");
     }),
   },
-  branches: {
-    loaded: {
-      invalidRoute: { target: "Screen.InvalidRoute" },
-      ready: { target: "Screen.Form" },
-    },
-    revisionFailed: {
-      invalidRoute: { target: "Screen.InvalidRoute" },
-      rejected: { target: "Screen.Form.Ready" },
-    },
-  },
 }).handle({
   root: ({ input }) =>
     input.routeParams._tag === "Valid"
@@ -161,11 +151,14 @@ export const EditPlanMachine = Machine.make({
             src: "loadMealPlan",
             input: ({ root }) => root.planId,
             onDone: {
-              branches: "loaded",
+              branches: [
+                { target: "Screen.InvalidRoute" },
+                { target: "Screen.Form" },
+              ],
               resolve: ({ output, select }) =>
                 output === null
-                  ? select.invalidRoute()
-                  : select.ready({ data: { plan: output } }),
+                  ? select.target("Screen.InvalidRoute")
+                  : select.target("Screen.Form", { data: { plan: output } }),
             },
             onFailure: {
               target: "Screen.Failed",
@@ -176,7 +169,7 @@ export const EditPlanMachine = Machine.make({
           },
         },
         InvalidRoute: {
-          invoke: { src: "replaceHome", onDone: { none: true } },
+          invoke: { src: "replaceHome", onDone: { stay: true } },
         },
         Failed: {},
         Form: {
@@ -206,11 +199,14 @@ export const EditPlanMachine = Machine.make({
                   data: ({ output }) => ({ dateKey: output }),
                 },
                 onFailure: {
-                  branches: "revisionFailed",
+                  branches: [
+                    { target: "Screen.InvalidRoute" },
+                    { target: "Screen.Form.Ready" },
+                  ],
                   resolve: ({ error, select }) =>
                     error._tag === "PlanNotFound"
-                      ? select.invalidRoute()
-                      : select.rejected({
+                      ? select.target("Screen.InvalidRoute")
+                      : select.target("Screen.Form.Ready", {
                           data: { errorMessage: error.message },
                         }),
                 },
@@ -220,7 +216,7 @@ export const EditPlanMachine = Machine.make({
               invoke: {
                 src: "navigateToRevisedPlanDay",
                 input: ({ state }) => state.dateKey,
-                onDone: { none: true },
+                onDone: { stay: true },
               },
             },
           },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Domain, Foods, MealEntries, Store } from "@mai/nutrition";
 import * as DailyLogs from "@mai/nutrition/services/daily-logs";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schema } from "effect";
 import type { Href } from "expo-router";
@@ -100,7 +100,7 @@ describe("MacroDetailsRouteMachine", () => {
 
   it.live("loads the details of a meal", () =>
     Effect.gen(function* () {
-      const route = yield* Machine.start(MacroDetailsRouteMachine, {
+      const route = yield* LocalMachine.start(MacroDetailsRouteMachine, {
         dateKey: _dateKey,
         meal: Domain.MealId.make("breakfast"),
       });
@@ -132,7 +132,7 @@ describe("MacroDetailsRouteMachine", () => {
 
   it.live("rejects a meal that is not part of the day plan", () =>
     Effect.gen(function* () {
-      const route = yield* Machine.start(MacroDetailsRouteMachine, {
+      const route = yield* LocalMachine.start(MacroDetailsRouteMachine, {
         dateKey: _dateKey,
         meal: Domain.MealId.make("dinner"),
       });
@@ -154,7 +154,7 @@ describe("MacroDetailsRouteMachine", () => {
 
   it.live("asks to create an unrecorded day first", () =>
     Effect.gen(function* () {
-      const route = yield* Machine.start(MacroDetailsRouteMachine, {
+      const route = yield* LocalMachine.start(MacroDetailsRouteMachine, {
         dateKey: _dateKey,
         meal: undefined,
       });
@@ -191,7 +191,7 @@ describe("MacroDetailsRouteMachine", () => {
     const replaced: Href[] = [];
 
     return Effect.gen(function* () {
-      const route = yield* Machine.start(MacroDetailsRouteMachine, {
+      const route = yield* LocalMachine.start(MacroDetailsRouteMachine, {
         dateKey: _dateKey,
         meal: undefined,
       });
@@ -219,7 +219,7 @@ describe("MacroDetailsRouteMachine", () => {
 
   it.live("shows a retryable failure when details cannot load", () =>
     Effect.gen(function* () {
-      const route = yield* Machine.start(MacroDetailsRouteMachine, {
+      const route = yield* LocalMachine.start(MacroDetailsRouteMachine, {
         dateKey: _dateKey,
         meal: undefined,
       });

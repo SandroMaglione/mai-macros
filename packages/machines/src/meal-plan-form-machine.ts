@@ -104,24 +104,27 @@ export const MealPlanMealsMachine = Machine.make({
   }),
   on: {
     AddMeal: {
-      update: "root",
-      data: ({ root }) => ({ meals: [...root.meals, { name: "" }] }),
+      update: {
+        root: ({ root }) => ({ meals: [...root.meals, { name: "" }] }),
+      },
     },
     ChangeMealName: {
-      update: "root",
-      data: ({ root, event }) => ({
-        meals: root.meals.map((meal, index) =>
-          index === event.index ? { ...meal, name: event.value } : meal
-        ),
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          meals: root.meals.map((meal, index) =>
+            index === event.index ? { ...meal, name: event.value } : meal
+          ),
+        }),
+      },
     },
     RemoveMeal: {
-      update: "root",
-      data: ({ root, event }) => ({
-        meals: root.meals.flatMap((meal, index) =>
-          index === event.index ? [] : [meal]
-        ),
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          meals: root.meals.flatMap((meal, index) =>
+            index === event.index ? [] : [meal]
+          ),
+        }),
+      },
     },
   },
 });
@@ -199,22 +202,24 @@ export const MealPlanFormMachine = Machine.make({
   },
   on: {
     ChangeTargetRule: {
-      update: "root",
-      data: ({ root, event }) => ({
-        values: {
-          ...root.values,
-          targetRules: {
-            ...root.values.targetRules,
-            [event.nutrient]: event.rule,
+      update: {
+        root: ({ root, event }) => ({
+          values: {
+            ...root.values,
+            targetRules: {
+              ...root.values.targetRules,
+              [event.nutrient]: event.rule,
+            },
           },
-        },
-      }),
+        }),
+      },
     },
     ChangeField: {
-      update: "root",
-      data: ({ root, event }) => ({
-        values: { ...root.values, [event.name]: event.value },
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          values: { ...root.values, [event.name]: event.value },
+        }),
+      },
     },
   },
   states: {

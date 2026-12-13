@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Domain, Foods, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schema } from "effect";
 
@@ -53,7 +53,7 @@ describe("FoodPricesLoaderMachine", () => {
   it.live("loads the food and retries after a failure", () =>
     Effect.gen(function* () {
       const attempts: string[] = [];
-      const loader = yield* Machine.start(FoodPricesLoaderMachine, {
+      const loader = yield* LocalMachine.start(FoodPricesLoaderMachine, {
         foodId,
       }).pipe(
         Effect.provide(
@@ -208,7 +208,7 @@ describe("FoodPricesMachine", () => {
       const withPrice = yield* _food([_encodedPrice(true)]);
       const withoutCurrent = yield* _food([_encodedPrice(false)]);
       const calls: unknown[] = [];
-      const editor = yield* Machine.start(FoodPricesMachine, {
+      const editor = yield* LocalMachine.start(FoodPricesMachine, {
         food: yield* _food([]),
       }).pipe(
         Effect.provide(

@@ -174,11 +174,6 @@ export const OneOffEntryMachine = Machine.make({
         });
       }),
   },
-  branches: {
-    deleteEntry: {
-      deleting: { target: "Deleting", update: "root" },
-    },
-  },
 }).handle({
   root: ({ input }) => ({
     route: input,
@@ -196,10 +191,8 @@ export const OneOffEntryMachine = Machine.make({
         input: ({ root }) => root.route,
         onDone: {
           target: "Ready",
-          update: "root",
-          data: ({ root, output }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, output }) => ({
               ...root,
               ...oneOffEntryQuickInputFromValues({
                 values: oneOffEntryFormValues(output.entry),
@@ -209,19 +202,17 @@ export const OneOffEntryMachine = Machine.make({
                 history: output.history,
                 query: root.historyQuery,
               }),
-            },
-          }),
+            }),
+          },
         },
         onFailure: {
           target: "Failure",
-          update: "root",
-          data: ({ root, error }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, error }) => ({
               ...root,
               notice: oneOffEntryErrorMessage({ error, action: "open" }),
-            },
-          }),
+            }),
+          },
         },
       },
     },
@@ -231,35 +222,24 @@ export const OneOffEntryMachine = Machine.make({
       on: {
         ShowForm: {
           target: "Ready",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, notice: null },
-          }),
+          update: { root: ({ root }) => ({ ...root, notice: null }) },
         },
         SearchHistory: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            historyQuery: event.query,
-            matchingHistory: _matchingHistory({
-              history: root.history,
-              query: event.query,
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              historyQuery: event.query,
+              matchingHistory: _matchingHistory({
+                history: root.history,
+                query: event.query,
+              }),
             }),
-          }),
+          },
         },
         Reuse: {
           target: "Ready",
-          update: "root",
-          guard: ({ root, event }) =>
-            root.route.mealEntryId === null &&
-            _historyEntry({
-              history: root.history,
-              mealEntryId: event.mealEntryId,
-            }) !== undefined,
-          data: ({ root, event }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, event }) => ({
               ...root,
               ...oneOffEntryQuickInputFromValues({
                 values: oneOffEntryFormValues(
@@ -270,8 +250,14 @@ export const OneOffEntryMachine = Machine.make({
                 ),
               }),
               notice: null,
-            },
-          }),
+            }),
+          },
+          guard: ({ root, event }) =>
+            root.route.mealEntryId === null &&
+            _historyEntry({
+              history: root.history,
+              mealEntryId: event.mealEntryId,
+            }) !== undefined,
         },
       },
       states: {
@@ -280,26 +266,25 @@ export const OneOffEntryMachine = Machine.make({
             src: "loadHistory",
             onDone: {
               target: "History.Ready",
-              update: "root",
-              data: ({ root, output }) => ({
-                target: undefined,
-                update: {
+              update: {
+                root: ({ root, output }) => ({
                   ...root,
                   history: output,
                   matchingHistory: _matchingHistory({
                     history: output,
                     query: root.historyQuery,
                   }),
-                },
-              }),
+                }),
+              },
             },
             onFailure: {
               target: "History.Failure",
-              update: "root",
-              data: ({ root }) => ({
-                target: undefined,
-                update: { ...root, notice: "Unable to load past entries" },
-              }),
+              update: {
+                root: ({ root }) => ({
+                  ...root,
+                  notice: "Unable to load past entries",
+                }),
+              },
             },
           },
         },
@@ -307,12 +292,8 @@ export const OneOffEntryMachine = Machine.make({
           on: {
             Retry: {
               target: "History.Loading",
-              update: "root",
+              update: { root: ({ root }) => ({ ...root, notice: null }) },
               guard: ({ root }) => root.history === null,
-              data: ({ root }) => ({
-                target: undefined,
-                update: { ...root, notice: null },
-              }),
             },
           },
         },
@@ -320,11 +301,7 @@ export const OneOffEntryMachine = Machine.make({
           on: {
             Retry: {
               target: "History.Loading",
-              update: "root",
-              data: ({ root }) => ({
-                target: undefined,
-                update: { ...root, notice: null },
-              }),
+              update: { root: ({ root }) => ({ ...root, notice: null }) },
             },
           },
         },
@@ -334,97 +311,93 @@ export const OneOffEntryMachine = Machine.make({
       on: {
         ShowHistory: {
           target: "History",
-          update: "root",
+          update: { root: ({ root }) => ({ ...root, notice: null }) },
           guard: ({ root }) => root.route.mealEntryId === null,
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, notice: null },
-          }),
         },
         ChangeQuickInput: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            ...Effect.runSync(
-              applyOneOffEntryQuickInput({
-                input: event.input,
-                values: root.values,
-              })
-            ),
-          }),
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              ...Effect.runSync(
+                applyOneOffEntryQuickInput({
+                  input: event.input,
+                  values: root.values,
+                })
+              ),
+            }),
+          },
         },
         Text: {
-          update: "root",
-          data: ({ root, event }) => {
-            const values = { ...root.values, [event.field]: event.value };
-            return event.field === "note"
-              ? { ...root, values }
-              : { ...root, ...oneOffEntryQuickInputFromValues({ values }) };
+          update: {
+            root: ({ root, event }) => {
+              const values = { ...root.values, [event.field]: event.value };
+              return event.field === "note"
+                ? { ...root, values }
+                : { ...root, ...oneOffEntryQuickInputFromValues({ values }) };
+            },
           },
         },
         Nutrient: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            ...oneOffEntryQuickInputFromValues({
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              ...oneOffEntryQuickInputFromValues({
+                values: {
+                  ...root.values,
+                  nutrients: {
+                    ...root.values.nutrients,
+                    [event.field]: {
+                      ...root.values.nutrients[event.field],
+                      value: event.value,
+                    },
+                  },
+                },
+              }),
+            }),
+          },
+        },
+        Source: {
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
               values: {
                 ...root.values,
                 nutrients: {
                   ...root.values.nutrients,
                   [event.field]: {
                     ...root.values.nutrients[event.field],
-                    value: event.value,
+                    source: event.source,
                   },
                 },
               },
             }),
-          }),
-        },
-        Source: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            values: {
-              ...root.values,
-              nutrients: {
-                ...root.values.nutrients,
-                [event.field]: {
-                  ...root.values.nutrients[event.field],
-                  source: event.source,
-                },
-              },
-            },
-          }),
+          },
         },
         AllSources: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            values: setAllOneOffNutrientSources({
-              values: root.values,
-              source: event.source,
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              values: setAllOneOffNutrientSources({
+                values: root.values,
+                source: event.source,
+              }),
             }),
-          }),
+          },
         },
         Save: {
           target: "Saving",
-          update: "root",
+          update: { root: ({ root }) => ({ ...root, notice: null }) },
           guard: ({ root }) =>
             !Array.isReadonlyArrayNonEmpty(root.quickInputIssues),
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, notice: null },
-          }),
         },
         Delete: {
-          branches: "deleteEntry",
-          declinable: true,
-          resolve: ({ root, select, decline }) =>
+          branches: [{ target: "Deleting", update: "root" }, { decline: true }],
+          resolve: ({ root, select }) =>
             root.route.mealEntryId === null
-              ? decline()
-              : select.deleting({
+              ? select.decline()
+              : select.target("Deleting", {
                   data: { mealEntryId: root.route.mealEntryId },
-                  update: { data: { ...root, notice: null } },
+                  update: { root: { ...root, notice: null } },
                 }),
         },
       },
@@ -436,14 +409,12 @@ export const OneOffEntryMachine = Machine.make({
         onDone: { target: "Done" },
         onFailure: {
           target: "Ready",
-          update: "root",
-          data: ({ root, error }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, error }) => ({
               ...root,
               notice: oneOffEntryErrorMessage({ error, action: "save" }),
-            },
-          }),
+            }),
+          },
         },
       },
     },
@@ -454,14 +425,12 @@ export const OneOffEntryMachine = Machine.make({
         onDone: { target: "Done" },
         onFailure: {
           target: "Ready",
-          update: "root",
-          data: ({ root, error }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, error }) => ({
               ...root,
               notice: oneOffEntryErrorMessage({ error, action: "delete" }),
-            },
-          }),
+            }),
+          },
         },
       },
     },
@@ -469,7 +438,7 @@ export const OneOffEntryMachine = Machine.make({
       invoke: {
         src: "replaceDay",
         input: ({ root }) => root.route.dateKey,
-        onDone: { none: true },
+        onDone: { stay: true },
       },
     },
   },

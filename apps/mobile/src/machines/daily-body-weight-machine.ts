@@ -94,39 +94,36 @@ export const DailyBodyWeightMachine = Machine.make({
         input: ({ root }) => root.dateKey,
         onDone: {
           target: "Idle",
-          update: "root",
-          data: ({ output, root }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ output, root }) => ({
               dateKey: root.dateKey,
               entry: output,
               message: null,
               weightInput: _entryInput({ entry: output }),
-            },
-          }),
+            }),
+          },
         },
         onFailure: {
           target: "Failed",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root }) => ({
               ...root,
               message: "Could not load the weight for this day.",
-            },
-          }),
+            }),
+          },
         },
       },
     },
     Idle: {
       on: {
         ChangeWeight: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            message: null,
-            weightInput: event.value,
-          }),
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              message: null,
+              weightInput: event.value,
+            }),
+          },
         },
         DeleteWeight: {
           target: "Deleting",
@@ -144,10 +141,8 @@ export const DailyBodyWeightMachine = Machine.make({
         }),
         onDone: {
           target: "Idle",
-          update: "root",
-          data: ({ output, root }) => ({
-            target: undefined,
-            update:
+          update: {
+            root: ({ output, root }) =>
               output._tag === "Saved"
                 ? {
                     dateKey: root.dateKey,
@@ -159,15 +154,16 @@ export const DailyBodyWeightMachine = Machine.make({
                     ...root,
                     message: "Enter a positive weight in kilograms.",
                   },
-          }),
+          },
         },
         onFailure: {
           target: "Idle",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, message: "Could not save this weight." },
-          }),
+          update: {
+            root: ({ root }) => ({
+              ...root,
+              message: "Could not save this weight.",
+            }),
+          },
         },
       },
     },
@@ -177,24 +173,23 @@ export const DailyBodyWeightMachine = Machine.make({
         input: ({ root }) => root.dateKey,
         onDone: {
           target: "Idle",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root }) => ({
               dateKey: root.dateKey,
               entry: null,
               message: null,
               weightInput: "",
-            },
-          }),
+            }),
+          },
         },
         onFailure: {
           target: "Idle",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, message: "Could not delete this weight." },
-          }),
+          update: {
+            root: ({ root }) => ({
+              ...root,
+              message: "Could not delete this weight.",
+            }),
+          },
         },
       },
     },
@@ -202,11 +197,7 @@ export const DailyBodyWeightMachine = Machine.make({
       on: {
         Retry: {
           target: "Loading",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, message: null },
-          }),
+          update: { root: ({ root }) => ({ ...root, message: null }) },
         },
       },
     },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { FoodFormMachine } from "@mai/machines";
 import { Domain, Foods, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schema } from "effect";
 
@@ -87,7 +87,7 @@ describe("FoodEditorMachine", () => {
       const food = yield* _decodeFood({ name: "Eggs", origin: "app-default" });
       const copy = yield* _decodeFood({ name: "My eggs", origin: "user" });
       const copied: string[] = [];
-      const editor = yield* Machine.start(FoodEditorMachine, {
+      const editor = yield* LocalMachine.start(FoodEditorMachine, {
         foodId: _foodId,
       }).pipe(
         Effect.provide(
@@ -185,7 +185,7 @@ describe("FoodEditorMachine", () => {
       const food = yield* _decodeFood({ name: "Eggs", origin: "user" });
       const usage = yield* _usage({ mealEntryCount: 1 });
       const previews: string[] = [];
-      const editor = yield* Machine.start(FoodEditorMachine, {
+      const editor = yield* LocalMachine.start(FoodEditorMachine, {
         foodId: _foodId,
       }).pipe(
         Effect.provide(
@@ -300,7 +300,7 @@ describe("FoodEditorMachine", () => {
       const food = yield* _decodeFood({ name: "Eggs", origin: "user" });
       const deletions: string[] = [];
       const loads: number[] = [];
-      const editor = yield* Machine.start(FoodEditorMachine, {
+      const editor = yield* LocalMachine.start(FoodEditorMachine, {
         foodId: _foodId,
       }).pipe(
         Effect.provide(
@@ -362,7 +362,7 @@ describe("FoodEditorMachine", () => {
     Effect.gen(function* () {
       const food = yield* _decodeFood({ name: "Eggs", origin: "user" });
       const attempts: number[] = [];
-      const editor = yield* Machine.start(FoodEditorMachine, {
+      const editor = yield* LocalMachine.start(FoodEditorMachine, {
         foodId: _foodId,
       }).pipe(
         Effect.provide(

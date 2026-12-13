@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 import type { RuleDiagnostic, TypedRule } from "./rule.ts";
 import preferEffectArrayMatch from "./rules/prefer-effect-array-match.ts";

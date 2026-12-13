@@ -534,14 +534,6 @@ export const EventTrackerMachine = Machine.make({
       })
     ),
   },
-  branches: {
-    saveRecordableEvent: {
-      saving: {
-        target: "Loaded.SavingRecordableEvent",
-        update: "Loaded",
-      },
-    },
-  },
 }).handle({
   root: ({ input }) => ({ todayDateKey: input.todayDateKey }),
   initial: { target: "Loading" },
@@ -580,186 +572,210 @@ export const EventTrackerMachine = Machine.make({
           invoke: {
             src: "trackToday",
             onElement: {
-              update: "root",
-              data: ({ element }) => ({ todayDateKey: element }),
+              update: { root: ({ element }) => ({ todayDateKey: element }) },
             },
-            onDone: { none: true },
+            onDone: { stay: true },
           },
           on: {
             ArchiveRecordableEvent: {
               target: "Loaded.TogglingRecordableEvent",
-              update: "Loaded",
-              data: ({ event, ancestors }) => ({
-                target: {
-                  action: "archive" as const,
-                  recordableEventId: event.recordableEventId,
-                },
-                update: { ...ancestors.Loaded, notice: null },
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  notice: null,
+                }),
+              },
+              data: ({ event }) => ({
+                action: "archive" as const,
+                recordableEventId: event.recordableEventId,
               }),
             },
             BeginCreate: {
-              update: "Loaded",
-              data: ({ ancestors }) => ({
-                ...ancestors.Loaded,
-                editingRecordableEventId: null,
-                emojiInput: "",
-                nameInput: "",
-                notice: null,
-              }),
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  editingRecordableEventId: null,
+                  emojiInput: "",
+                  nameInput: "",
+                  notice: null,
+                }),
+              },
             },
             CancelEdit: {
-              update: "Loaded",
-              data: ({ ancestors }) => ({
-                ...ancestors.Loaded,
-                editingRecordableEventId: null,
-                emojiInput: "",
-                nameInput: "",
-              }),
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  editingRecordableEventId: null,
+                  emojiInput: "",
+                  nameInput: "",
+                }),
+              },
             },
             ChangeEmoji: {
-              update: "Loaded",
-              data: ({ ancestors, event }) => ({
-                ...ancestors.Loaded,
-                emojiInput: event.value,
-              }),
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  emojiInput: event.value,
+                }),
+              },
             },
             ChangeName: {
-              update: "Loaded",
-              data: ({ ancestors, event }) => ({
-                ...ancestors.Loaded,
-                nameInput: event.value,
-              }),
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  nameInput: event.value,
+                }),
+              },
             },
             CloseDayEditor: {
-              update: "Loaded",
-              data: ({ ancestors }) => ({
-                ...ancestors.Loaded,
-                editingDateKey: null,
-                pastEventSelections: [],
-              }),
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  editingDateKey: null,
+                  pastEventSelections: [],
+                }),
+              },
             },
             CloseEventDetails: {
-              update: "Loaded",
-              data: ({ ancestors }) => ({
-                ...ancestors.Loaded,
-                detailDateKey: null,
-                detailRecordableEventId: null,
-              }),
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  detailDateKey: null,
+                  detailRecordableEventId: null,
+                }),
+              },
             },
             DecrementPastEvent: {
-              update: "Loaded",
-              data: ({ ancestors, event }) => ({
-                ...ancestors.Loaded,
-                pastEventSelections:
-                  ancestors.Loaded.pastEventSelections.flatMap((selection) =>
-                    selection.recordableEventId !== event.recordableEventId
-                      ? [selection]
-                      : selection.count <= 1
-                        ? []
-                        : [{ ...selection, count: selection.count - 1 }]
-                  ),
-              }),
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  pastEventSelections:
+                    ancestors.Loaded.pastEventSelections.flatMap((selection) =>
+                      selection.recordableEventId !== event.recordableEventId
+                        ? [selection]
+                        : selection.count <= 1
+                          ? []
+                          : [{ ...selection, count: selection.count - 1 }]
+                    ),
+                }),
+              },
             },
             DeleteRecordedEvent: {
               target: "Loaded.DeletingRecordedEvent",
-              update: "Loaded",
-              data: ({ event, ancestors }) => ({
-                target: { recordedEventId: event.recordedEventId },
-                update: { ...ancestors.Loaded, notice: null },
-              }),
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  notice: null,
+                }),
+              },
+              data: ({ event }) => ({ recordedEventId: event.recordedEventId }),
             },
             EditRecordableEvent: {
-              update: "Loaded",
-              data: ({ ancestors, event }) =>
-                Array.findFirst(
-                  ancestors.Loaded.data.recordableEvents,
-                  (candidate) => candidate.id === event.recordableEventId
-                ).pipe(
-                  Option.match({
-                    onNone: () => ({
-                      ...ancestors.Loaded,
-                      notice: _danger("This event no longer exists."),
-                    }),
-                    onSome: (recordableEvent) => ({
-                      ...ancestors.Loaded,
-                      editingRecordableEventId: recordableEvent.id,
-                      emojiInput: recordableEvent.emoji,
-                      nameInput: recordableEvent.name,
-                      notice: null,
-                    }),
-                  })
-                ),
+              update: {
+                Loaded: ({ ancestors, event }) =>
+                  Array.findFirst(
+                    ancestors.Loaded.data.recordableEvents,
+                    (candidate) => candidate.id === event.recordableEventId
+                  ).pipe(
+                    Option.match({
+                      onNone: () => ({
+                        ...ancestors.Loaded,
+                        notice: _danger("This event no longer exists."),
+                      }),
+                      onSome: (recordableEvent) => ({
+                        ...ancestors.Loaded,
+                        editingRecordableEventId: recordableEvent.id,
+                        emojiInput: recordableEvent.emoji,
+                        nameInput: recordableEvent.name,
+                        notice: null,
+                      }),
+                    })
+                  ),
+              },
             },
             IncrementPastEvent: {
-              update: "Loaded",
-              data: ({ ancestors, event }) => ({
-                ...ancestors.Loaded,
-                pastEventSelections: ancestors.Loaded.pastEventSelections.some(
-                  (selection) =>
-                    selection.recordableEventId === event.recordableEventId
-                )
-                  ? ancestors.Loaded.pastEventSelections.map((selection) =>
-                      selection.recordableEventId === event.recordableEventId
-                        ? { ...selection, count: selection.count + 1 }
-                        : selection
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  pastEventSelections:
+                    ancestors.Loaded.pastEventSelections.some(
+                      (selection) =>
+                        selection.recordableEventId === event.recordableEventId
                     )
-                  : [
-                      ...ancestors.Loaded.pastEventSelections,
-                      { count: 1, recordableEventId: event.recordableEventId },
-                    ],
-              }),
+                      ? ancestors.Loaded.pastEventSelections.map((selection) =>
+                          selection.recordableEventId ===
+                          event.recordableEventId
+                            ? { ...selection, count: selection.count + 1 }
+                            : selection
+                        )
+                      : [
+                          ...ancestors.Loaded.pastEventSelections,
+                          {
+                            count: 1,
+                            recordableEventId: event.recordableEventId,
+                          },
+                        ],
+                }),
+              },
             },
             LoadOlder: { target: "Loaded.LoadingOlder" },
             OpenDayEditor: {
-              update: "Loaded",
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  editingDateKey: event.dateKey,
+                  pastEventSelections: [],
+                }),
+              },
               guard: ({ event, root }) => event.dateKey < root.todayDateKey,
-              data: ({ ancestors, event }) => ({
-                ...ancestors.Loaded,
-                editingDateKey: event.dateKey,
-                pastEventSelections: [],
-              }),
             },
             OpenEventDetails: {
-              update: "Loaded",
-              data: ({ ancestors, event }) => ({
-                ...ancestors.Loaded,
-                detailDateKey: event.dateKey,
-                detailRecordableEventId: event.recordableEventId,
-              }),
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  detailDateKey: event.dateKey,
+                  detailRecordableEventId: event.recordableEventId,
+                }),
+              },
             },
             RecordNow: {
               target: "Loaded.RecordingNow",
-              update: "Loaded",
-              data: ({ event, ancestors }) => ({
-                target: { recordableEventId: event.recordableEventId },
-                update: { ...ancestors.Loaded, notice: null },
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  notice: null,
+                }),
+              },
+              data: ({ event }) => ({
+                recordableEventId: event.recordableEventId,
               }),
             },
             RecordPastEvents: {
               target: "Loaded.RecordingPastEvents",
-              update: "Loaded",
-              data: ({ event, ancestors }) => ({
-                target: {
-                  dateKey: event.dateKey,
-                  recordableEventIds: event.recordableEventIds,
-                },
-                update: {
+              update: {
+                Loaded: ({ ancestors }) => ({
                   ...ancestors.Loaded,
                   editingDateKey: null,
                   notice: null,
                   pastEventSelections: [],
-                },
+                }),
+              },
+              data: ({ event }) => ({
+                dateKey: event.dateKey,
+                recordableEventIds: event.recordableEventIds,
               }),
             },
             SaveRecordableEvent: {
-              branches: "saveRecordableEvent",
-              declinable: true,
-              resolve: ({ ancestors, decline, select }) => {
+              branches: [
+                { target: "Loaded.SavingRecordableEvent", update: "Loaded" },
+                { decline: true },
+              ],
+              resolve: ({ ancestors, select }) => {
                 const loaded = ancestors.Loaded;
-                const update = { data: { ...loaded, notice: null } };
+                const update = { Loaded: { ...loaded, notice: null } };
 
                 if (loaded.editingRecordableEventId === null) {
-                  return select.saving({
+                  return select.target("Loaded.SavingRecordableEvent", {
                     data: {
                       input: {
                         _tag: "Create",
@@ -777,9 +793,9 @@ export const EventTrackerMachine = Machine.make({
                     candidate.id === loaded.editingRecordableEventId
                 ).pipe(
                   Option.match({
-                    onNone: () => decline(),
+                    onNone: () => select.decline(),
                     onSome: (recordableEvent) =>
-                      select.saving({
+                      select.target("Loaded.SavingRecordableEvent", {
                         data: {
                           input: {
                             _tag: "Update",
@@ -797,13 +813,15 @@ export const EventTrackerMachine = Machine.make({
             },
             UnarchiveRecordableEvent: {
               target: "Loaded.TogglingRecordableEvent",
-              update: "Loaded",
-              data: ({ event, ancestors }) => ({
-                target: {
-                  action: "unarchive" as const,
-                  recordableEventId: event.recordableEventId,
-                },
-                update: { ...ancestors.Loaded, notice: null },
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  notice: null,
+                }),
+              },
+              data: ({ event }) => ({
+                action: "unarchive" as const,
+                recordableEventId: event.recordableEventId,
               }),
             },
           },
@@ -814,10 +832,8 @@ export const EventTrackerMachine = Machine.make({
             input: ({ ancestors }) => ancestors.Loaded.data.loadedStartDateKey,
             onDone: {
               target: "Loaded.Ready",
-              update: "Loaded",
-              data: ({ ancestors, output }) => ({
-                target: undefined,
-                update: {
+              update: {
+                Loaded: ({ ancestors, output }) => ({
                   ...ancestors.Loaded,
                   data: {
                     ...ancestors.Loaded.data,
@@ -827,21 +843,19 @@ export const EventTrackerMachine = Machine.make({
                       incoming: output.recordedEvents,
                     }),
                   },
-                },
-              }),
+                }),
+              },
             },
             onFailure: {
               target: "Loaded.Ready",
-              update: "Loaded",
-              data: ({ ancestors }) => ({
-                target: undefined,
-                update: {
+              update: {
+                Loaded: ({ ancestors }) => ({
                   ...ancestors.Loaded,
                   notice: _danger(
                     "Could not load older days. Scroll down to try again."
                   ),
-                },
-              }),
+                }),
+              },
             },
           },
         },
@@ -853,10 +867,8 @@ export const EventTrackerMachine = Machine.make({
             }),
             onDone: {
               target: "Loaded.Ready",
-              update: "Loaded",
-              data: ({ ancestors, output }) => ({
-                target: undefined,
-                update:
+              update: {
+                Loaded: ({ ancestors, output }) =>
                   output._tag === "Failed"
                     ? { ...ancestors.Loaded, notice: _danger(output.message) }
                     : {
@@ -870,7 +882,7 @@ export const EventTrackerMachine = Machine.make({
                         },
                         notice: null,
                       },
-              }),
+              },
             },
           },
         },
@@ -883,10 +895,8 @@ export const EventTrackerMachine = Machine.make({
             }),
             onDone: {
               target: "Loaded.Ready",
-              update: "Loaded",
-              data: ({ ancestors, output }) => ({
-                target: undefined,
-                update:
+              update: {
+                Loaded: ({ ancestors, output }) =>
                   output._tag === "Failed"
                     ? { ...ancestors.Loaded, notice: _danger(output.message) }
                     : {
@@ -900,7 +910,7 @@ export const EventTrackerMachine = Machine.make({
                         },
                         notice: null,
                       },
-              }),
+              },
             },
           },
         },
@@ -910,10 +920,8 @@ export const EventTrackerMachine = Machine.make({
             input: ({ state }) => ({ recordedEventId: state.recordedEventId }),
             onDone: {
               target: "Loaded.Ready",
-              update: "Loaded",
-              data: ({ ancestors, output }) => ({
-                target: undefined,
-                update:
+              update: {
+                Loaded: ({ ancestors, output }) =>
                   output._tag === "Failed"
                     ? { ...ancestors.Loaded, notice: _danger(output.message) }
                     : {
@@ -928,7 +936,7 @@ export const EventTrackerMachine = Machine.make({
                         },
                         notice: null,
                       },
-              }),
+              },
             },
           },
         },
@@ -938,10 +946,8 @@ export const EventTrackerMachine = Machine.make({
             input: ({ state }) => state.input,
             onDone: {
               target: "Loaded.Ready",
-              update: "Loaded",
-              data: ({ ancestors, output }) => ({
-                target: undefined,
-                update:
+              update: {
+                Loaded: ({ ancestors, output }) =>
                   output._tag === "Failed"
                     ? { ...ancestors.Loaded, notice: _danger(output.message) }
                     : {
@@ -955,7 +961,7 @@ export const EventTrackerMachine = Machine.make({
                         nameInput: "",
                         notice: null,
                       },
-              }),
+              },
             },
           },
         },
@@ -968,10 +974,8 @@ export const EventTrackerMachine = Machine.make({
             }),
             onDone: {
               target: "Loaded.Ready",
-              update: "Loaded",
-              data: ({ ancestors, output }) => ({
-                target: undefined,
-                update:
+              update: {
+                Loaded: ({ ancestors, output }) =>
                   output._tag === "Failed"
                     ? { ...ancestors.Loaded, notice: _danger(output.message) }
                     : {
@@ -985,7 +989,7 @@ export const EventTrackerMachine = Machine.make({
                         nameInput: "",
                         notice: null,
                       },
-              }),
+              },
             },
           },
         },

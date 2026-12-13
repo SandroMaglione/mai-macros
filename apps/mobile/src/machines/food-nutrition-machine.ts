@@ -149,9 +149,6 @@ export const FoodNutritionMachine = Machine.make({
         return yield* foods.setNutritionCorrections({ input });
       }),
   },
-  branches: {
-    save: { saving: { target: "Saving", update: "root" } },
-  },
 }).handle({
   root: ({ input }) => ({
     food: input.food,
@@ -164,33 +161,36 @@ export const FoodNutritionMachine = Machine.make({
     Editing: {
       on: {
         Change: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            draft: { ...root.draft, [event.field]: event.value },
-            message: null,
-          }),
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              draft: { ...root.draft, [event.field]: event.value },
+              message: null,
+            }),
+          },
         },
         Save: {
-          branches: "save",
-          declinable: true,
-          resolve: ({ root, select, decline }) =>
+          branches: [{ target: "Saving", update: "root" }, { decline: true }],
+          resolve: ({ root, select }) =>
             Option.match(nutritionCorrections(root.draft), {
-              onNone: () => decline(),
+              onNone: () => select.decline(),
               onSome: (corrections) =>
-                select.saving({
+                select.target("Saving", {
                   data: { corrections },
-                  update: { data: { ...root, message: null } },
+                  update: { root: { ...root, message: null } },
                 }),
             }),
         },
         Reset: {
           target: "Saving",
-          update: "root",
-          data: ({ root }) => ({
-            target: { corrections: {} },
-            update: { ...root, draft: nutritionDraft({}), message: null },
-          }),
+          update: {
+            root: ({ root }) => ({
+              ...root,
+              draft: nutritionDraft({}),
+              message: null,
+            }),
+          },
+          data: () => ({ corrections: {} }),
         },
       },
     },
@@ -203,28 +203,24 @@ export const FoodNutritionMachine = Machine.make({
         }),
         onDone: {
           target: "Editing",
-          update: "root",
-          data: ({ root, output }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, output }) => ({
               ...root,
               food: output,
               draft: nutritionDraft(output.nutritionCorrections),
               message: "Saved for all past and future entries.",
-            },
-          }),
+            }),
+          },
         },
         onFailure: {
           target: "Editing",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root }) => ({
               ...root,
               message:
                 "Could not save. Your catalog values are unchanged. Try again.",
-            },
-          }),
+            }),
+          },
         },
       },
     },

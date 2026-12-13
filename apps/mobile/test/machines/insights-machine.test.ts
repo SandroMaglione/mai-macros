@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { InsightDateRange } from "@mai/machines/insight-range";
 import * as Domain from "@mai/nutrition/domain";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Ref, Schema } from "effect";
 
@@ -112,7 +112,7 @@ describe("NutritionInsightsMachine", () => {
     Effect.gen(function* () {
       const dateRange = yield* _dateRange;
       const requested: NutritionReports.GetNutritionReportRangeInput[] = [];
-      const machine = yield* Machine.start(NutritionInsightsMachine, {
+      const machine = yield* LocalMachine.start(NutritionInsightsMachine, {
         dateRange,
         rangeDayCount: 7,
       }).pipe(
@@ -148,7 +148,7 @@ describe("NutritionInsightsMachine", () => {
   it.live("loads the trailing day count ending today", () =>
     Effect.gen(function* () {
       const requested: NutritionReports.GetNutritionReportRangeInput[] = [];
-      const machine = yield* Machine.start(NutritionInsightsMachine, {
+      const machine = yield* LocalMachine.start(NutritionInsightsMachine, {
         dateRange: null,
         rangeDayCount: 7,
       }).pipe(
@@ -178,7 +178,7 @@ describe("NutritionInsightsMachine", () => {
 
   it.live("asks for a meal plan when no plans exist", () =>
     Effect.gen(function* () {
-      const machine = yield* Machine.start(NutritionInsightsMachine, {
+      const machine = yield* LocalMachine.start(NutritionInsightsMachine, {
         dateRange: null,
         rangeDayCount: 30,
       }).pipe(
@@ -208,7 +208,7 @@ describe("NutritionInsightsMachine", () => {
     Effect.gen(function* () {
       const dateRange = yield* _dateRange;
       const attempts = yield* Ref.make(0);
-      const machine = yield* Machine.start(NutritionInsightsMachine, {
+      const machine = yield* LocalMachine.start(NutritionInsightsMachine, {
         dateRange,
         rangeDayCount: 7,
       }).pipe(

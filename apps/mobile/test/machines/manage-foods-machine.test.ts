@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { FoodSearchMachine } from "@mai/machines";
 import { Domain, Foods, MealEntries, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schema } from "effect";
 import type { Href } from "expo-router";
@@ -46,7 +46,7 @@ describe("ManageFoodsLoaderMachine", () => {
   it.live("loads the food library and reloads it on refresh", () =>
     Effect.gen(function* () {
       const food = yield* _food;
-      const loader = yield* Machine.start(ManageFoodsLoaderMachine, {
+      const loader = yield* LocalMachine.start(ManageFoodsLoaderMachine, {
         dateKey: undefined,
       });
       const ready = yield* Machine.waitFor(loader, ({ state }) =>
@@ -76,7 +76,7 @@ describe("ManageFoodsLoaderMachine", () => {
 
   it.live("shows a retryable failure when the library cannot load", () =>
     Effect.gen(function* () {
-      const loader = yield* Machine.start(ManageFoodsLoaderMachine, {
+      const loader = yield* LocalMachine.start(ManageFoodsLoaderMachine, {
         dateKey: undefined,
       });
       const failed = yield* Machine.waitFor(loader, ({ state }) =>
@@ -107,7 +107,7 @@ describe("ManageFoodsMachine", () => {
     Effect.gen(function* () {
       const food = yield* _food;
       const pushed: Href[] = [];
-      const machine = yield* Machine.start(ManageFoodsMachine, {
+      const machine = yield* LocalMachine.start(ManageFoodsMachine, {
         dateKey: Domain.DateKey.make("2026-11-08"),
         foods: [food],
         foodUsage: [],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Domain, Foods, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schema } from "effect";
 
@@ -80,7 +80,7 @@ describe("FoodPortionsLoaderMachine", () => {
   it.live("loads the food and retries after a failure", () =>
     Effect.gen(function* () {
       const attempts: string[] = [];
-      const loader = yield* Machine.start(FoodPortionsLoaderMachine, {
+      const loader = yield* LocalMachine.start(FoodPortionsLoaderMachine, {
         foodId,
       }).pipe(
         Effect.provide(
@@ -280,7 +280,7 @@ describe("FoodPortionsMachine", () => {
     Effect.gen(function* () {
       const { food, usage } = yield* _data;
       const added: unknown[] = [];
-      const editor = yield* Machine.start(FoodPortionsMachine, {
+      const editor = yield* LocalMachine.start(FoodPortionsMachine, {
         food,
         usage,
       }).pipe(
@@ -329,7 +329,7 @@ describe("FoodPortionsMachine", () => {
     Effect.gen(function* () {
       const { food, usage } = yield* _data;
       const calls: unknown[] = [];
-      const editor = yield* Machine.start(FoodPortionsMachine, {
+      const editor = yield* LocalMachine.start(FoodPortionsMachine, {
         food,
         usage,
       }).pipe(
@@ -409,7 +409,7 @@ describe("FoodPortionsMachine", () => {
     Effect.gen(function* () {
       const { food, usage } = yield* _data;
       const loads: string[] = [];
-      const editor = yield* Machine.start(FoodPortionsMachine, {
+      const editor = yield* LocalMachine.start(FoodPortionsMachine, {
         food,
         usage,
       }).pipe(
