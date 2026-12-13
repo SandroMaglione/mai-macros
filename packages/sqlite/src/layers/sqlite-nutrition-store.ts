@@ -857,6 +857,29 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
       `,
   });
 
+  const RecentMealEntryDaysRequest = Schema.Struct({
+    beforeDateKey: Domain.DateKey,
+    dayLimit: Schema.Int,
+  });
+
+  const findMealEntriesForRecentDaysRows = SqlSchema.findAll({
+    Request: RecentMealEntryDaysRequest,
+    Result: MealEntryRow,
+    execute: ({ beforeDateKey, dayLimit }) =>
+      sql`
+        SELECT ${sql.literal(selectMealEntryColumns)}
+        FROM meal_entries
+        WHERE date_key IN (
+          SELECT DISTINCT date_key
+          FROM meal_entries
+          WHERE date_key < ${beforeDateKey}
+          ORDER BY date_key DESC
+          LIMIT ${dayLimit}
+        )
+        ORDER BY date_key DESC, created_at ASC, rowid ASC
+      `,
+  });
+
   const findMealEntriesForFoodUsageRows = SqlSchema.findAll({
     Request: EmptyRequest,
     Result: MealEntryRow,
@@ -1647,6 +1670,13 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
         )
       ),
 
+    findMealEntriesForRecentDays: (input) =>
+      _mapStoreError(
+        findMealEntriesForRecentDaysRows(input).pipe(
+          Effect.flatMap((rows) => Effect.forEach(rows, decodeMealEntryRow))
+        )
+      ),
+
     findMealEntriesForFoodUsage: _mapStoreError(
       findMealEntriesForFoodUsageRows({}).pipe(
         Effect.flatMap((rows) => Effect.forEach(rows, decodeMealEntryRow)),
@@ -1686,6 +1716,13 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
     insertFood: (food) => _mapStoreError(upsertFood(food)),
 
     insertMealEntry: (mealEntry) => _mapStoreError(upsertMealEntry(mealEntry)),
+
+    insertMealEntries: (mealEntries) =>
+      _mapStoreError(
+        sql.withTransaction(
+          Effect.forEach(mealEntries, upsertMealEntry, { discard: true })
+        )
+      ),
 
     insertPlan: (plan) => _mapStoreError(upsertPlan(plan)),
 

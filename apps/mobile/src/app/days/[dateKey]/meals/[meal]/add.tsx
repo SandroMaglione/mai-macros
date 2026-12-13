@@ -13,9 +13,17 @@ import { InputSelect } from "@/components/ui/input-select";
 import { LoadingView } from "@/components/ui/loading-view";
 import { AppHeader } from "@/components/ui/mai-header";
 import { Notice } from "@/components/ui/notice";
-import { useMachine } from "@/hooks/use-machine";
+import { PillButton } from "@/components/ui/pill-button";
+import { useChildMachine, useMachine } from "@/hooks/use-machine";
 import * as FoodMeasurements from "@/lib/food-measurements";
 import { formatLoggedFoodQuantity, formatNumber } from "@/lib/format";
+import {
+  itemCountLabel,
+  mealEntriesEnergyLabel,
+  previousMealTitle,
+  usualMealFrequency,
+  usualMealTitle,
+} from "@/lib/meal-repeat-labels";
 import { MachineAtoms } from "@/lib/machine-runtime";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import {
@@ -24,19 +32,22 @@ import {
   AddMealFoodMachine,
   AddMealFoodStates,
   findFoodUsage,
+  findMealFoodUsage,
   type AddMealFoodData,
+  type RepeatMealSource,
 } from "@/machines/add-meal-food-machine";
-import { color, spacing } from "@/theme/tokens";
-import { Domain } from "@mai/nutrition";
+import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { Domain, type MealRepeats } from "@mai/nutrition";
 import { FoodSearchMachine } from "@mai/machines";
-import { Option, Schema } from "effect";
+import { Array, Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import { Check, ChevronLeft, Plus } from "lucide-react-native";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Check, ChevronLeft, PenLine, Plus } from "lucide-react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 
 const AddMealFoodRouteParams = Schema.Struct({
   dateKey: Domain.DateKey,
+  foodId: Schema.optionalKey(Domain.FoodId),
   meal: Domain.MealId,
 });
 
@@ -50,6 +61,7 @@ export default function AddMealFoodRoute() {
   return (
     <AddMealFoodRouteLoader
       dateKey={routeParams.value.dateKey}
+      foodId={routeParams.value.foodId ?? null}
       meal={routeParams.value.meal}
     />
   );
@@ -57,13 +69,15 @@ export default function AddMealFoodRoute() {
 
 function AddMealFoodRouteLoader({
   dateKey,
+  foodId,
   meal,
 }: {
   readonly dateKey: Domain.DateKey;
+  readonly foodId: Domain.FoodId | null;
   readonly meal: Domain.MealId;
 }) {
   const [snapshot] = useMachine(() =>
-    MachineAtoms.make(AddMealFoodLoaderMachine, { dateKey, meal })
+    MachineAtoms.make(AddMealFoodLoaderMachine, { dateKey, foodId, meal })
   );
   const state = snapshot.state;
 
@@ -103,11 +117,15 @@ function ReadyAddMealFoodRoute({ data }: { readonly data: AddMealFoodData }) {
     MachineAtoms.make(AddMealFoodMachine, data)
   );
   const {
+    addedFoodIds,
+    confirmation,
     dateKey,
+    foods,
     foodUsage,
     meal,
     mealLabel,
     notice,
+    repeat,
     portionId,
     quantityAccuracy,
     quantityAmount,
@@ -120,7 +138,24 @@ function ReadyAddMealFoodRoute({ data }: { readonly data: AddMealFoodData }) {
   );
   const disabled =
     AddMealFoodStates.matches(snapshot, "Logging.Quantity.Submitting") ||
-    AddMealFoodStates.matches(snapshot, "Logging.Quantity.Submitted");
+    AddMealFoodStates.matches(snapshot, "Logging.Quantity.Submitted") ||
+    AddMealFoodStates.matches(snapshot, "Logging.QuickAdding") ||
+    AddMealFoodStates.matches(snapshot, "Logging.Repeating") ||
+    AddMealFoodStates.matches(snapshot, "Logging.Repeated");
+  const quickAddingFoodId = AddMealFoodStates.get(
+    snapshot,
+    "Logging.QuickAdding"
+  ).pipe(
+    Option.map((state) => state.food.id),
+    Option.getOrNull
+  );
+  const repeatingSource = AddMealFoodStates.get(
+    snapshot,
+    "Logging.Repeating"
+  ).pipe(
+    Option.map((state) => state.source),
+    Option.getOrNull
+  );
   const canClearSelectedFood = AddMealFoodStates.matches(
     snapshot,
     "Logging.Quantity.Entering"
@@ -196,23 +231,9 @@ function ReadyAddMealFoodRoute({ data }: { readonly data: AddMealFoodData }) {
           }
           shadow
           style={selectedFood === null ? styles.searchHeader : undefined}
-          title={mealLabel}
+          title={selectedFood === null ? `Add to ${mealLabel}` : mealLabel}
           trailing={
-            selectedFood === null ? (
-              <IconButton
-                accessibilityLabel="Create food"
-                icon={Plus}
-                onPress={() => {
-                  router.push({
-                    pathname: "/foods/new",
-                    params: {
-                      dateKey,
-                    },
-                  });
-                }}
-                variant="ghost"
-              />
-            ) : (
+            selectedFood === null ? undefined : (
               <IconButton
                 accessibilityLabel={`Add food to ${mealLabel}`}
                 disabled={submitDisabled}
@@ -224,11 +245,7 @@ function ReadyAddMealFoodRoute({ data }: { readonly data: AddMealFoodData }) {
               />
             )
           }
-        >
-          {selectedFood === null ? (
-            <FoodSearchField foodSearch={foodSearch} disabled={disabled} />
-          ) : null}
-        </AppHeader>
+        />
 
         {notice === null ? null : (
           <Notice message={notice} tone="danger" style={styles.notice} />
@@ -238,35 +255,39 @@ function ReadyAddMealFoodRoute({ data }: { readonly data: AddMealFoodData }) {
           <View style={styles.searchBody}>
             <FoodSearchResults
               header={
-                <View style={styles.entryOptions}>
-                  <Button
-                    icon={Plus}
-                    variant="secondary"
-                    onPress={() =>
-                      router.push({
-                        pathname: "/days/[dateKey]/meals/[meal]/one-off",
-                        params: { dateKey, meal },
-                      })
-                    }
-                  >
-                    Add one-off entry
-                  </Button>
-                </View>
+                <AddFoodListHeader
+                  addedFoodIds={addedFoodIds}
+                  confirmation={confirmation}
+                  dateKey={dateKey}
+                  disabled={disabled}
+                  foodSearch={foodSearch}
+                  foodUsage={foodUsage}
+                  foods={foods}
+                  meal={meal}
+                  mealLabel={mealLabel}
+                  onQuickAdd={(food) => {
+                    send(AddMealFoodEvents.QuickAdd({ food }));
+                  }}
+                  onRepeat={(source) => {
+                    send(AddMealFoodEvents.RepeatMeal({ source }));
+                  }}
+                  quickAddingFoodId={quickAddingFoodId}
+                  repeat={repeat}
+                  repeatingSource={repeatingSource}
+                />
               }
               foodSearch={foodSearch}
               disabled={disabled}
               emptyFoodsText="Create a food before logging this meal."
               emptySearchText="No foods found."
               getPrimaryLabel={(food) => {
-                const foodHistory = findFoodUsage({
+                const mealHistory = findMealFoodUsage({
                   foodId: food.id,
                   foodUsage,
+                  meal,
                 });
-                const mealHistory = foodHistory?.meals.find(
-                  (usage) => usage.mealId === meal
-                );
                 const nutrients =
-                  foodHistory === undefined || mealHistory === undefined
+                  mealHistory === undefined
                     ? undefined
                     : FoodMeasurements.nutrientsFromLoggedQuantity({
                         food,
@@ -281,21 +302,49 @@ function ReadyAddMealFoodRoute({ data }: { readonly data: AddMealFoodData }) {
                     })} kcal`;
               }}
               getSecondaryLabel={(food) => {
-                const foodHistory = findFoodUsage({
+                const mealHistory = findMealFoodUsage({
                   foodId: food.id,
                   foodUsage,
+                  meal,
                 });
-                const mealHistory = foodHistory?.meals.find(
-                  (usage) => usage.mealId === meal
-                );
 
-                return foodHistory === undefined || mealHistory === undefined
+                return mealHistory === undefined
                   ? undefined
                   : formatLoggedFoodQuantity({
                       quantity: mealHistory.latestQuantity,
                     });
               }}
             />
+            <BottomActionBar style={styles.entryActions}>
+              <Button
+                disabled={disabled}
+                icon={PenLine}
+                onPress={() => {
+                  router.push({
+                    pathname: "/days/[dateKey]/meals/[meal]/one-off",
+                    params: { dateKey, meal },
+                  });
+                }}
+                style={styles.entryAction}
+                variant="secondary"
+              >
+                One-off entry
+              </Button>
+              <Button
+                disabled={disabled}
+                icon={Plus}
+                onPress={() => {
+                  router.replace({
+                    pathname: "/foods/new",
+                    params: { dateKey, meal },
+                  });
+                }}
+                style={styles.entryAction}
+                variant="secondary"
+              >
+                New food
+              </Button>
+            </BottomActionBar>
           </View>
         ) : (
           <QuantityEntry
@@ -332,6 +381,192 @@ function ReadyAddMealFoodRoute({ data }: { readonly data: AddMealFoodData }) {
         )}
       </AppScreen>
     </KeyboardAvoidingView>
+  );
+}
+
+function AddFoodListHeader({
+  addedFoodIds,
+  confirmation,
+  dateKey,
+  disabled,
+  foodSearch,
+  foodUsage,
+  foods,
+  meal,
+  mealLabel,
+  onQuickAdd,
+  onRepeat,
+  quickAddingFoodId,
+  repeat,
+  repeatingSource,
+}: {
+  readonly addedFoodIds: readonly Domain.FoodId[];
+  readonly confirmation: string | null;
+  readonly dateKey: Domain.DateKey;
+  readonly disabled: boolean;
+  readonly foodSearch: Parameters<typeof FoodSearchField>[0]["foodSearch"];
+  readonly foodUsage: AddMealFoodData["foodUsage"];
+  readonly foods: readonly Domain.Food[];
+  readonly meal: Domain.MealId;
+  readonly mealLabel: string;
+  readonly onQuickAdd: (food: Domain.Food) => void;
+  readonly onRepeat: (source: RepeatMealSource) => void;
+  readonly quickAddingFoodId: Domain.FoodId | null;
+  readonly repeat: MealRepeats.MealRepeatSuggestion | null;
+  readonly repeatingSource: RepeatMealSource | null;
+}) {
+  const [search, sendSearch] = useChildMachine(foodSearch);
+  const searching = Option.match(search, {
+    onNone: () => false,
+    onSome: (current) => current.value.query.trim() !== "",
+  });
+  const recentFoods = foods
+    .flatMap((food) => {
+      const usage = findMealFoodUsage({ foodId: food.id, foodUsage, meal });
+
+      return usage === undefined ? [] : [{ food, usage }];
+    })
+    .sort(
+      (left, right) =>
+        right.usage.latestUsedAt.epochMilliseconds -
+        left.usage.latestUsedAt.epochMilliseconds
+    )
+    .slice(0, recentFoodLimit);
+  const previous = repeat?.previous ?? null;
+  const usual =
+    repeat?.usual === null ||
+    repeat?.usual === undefined ||
+    repeat.usual.sameAsPrevious
+      ? null
+      : repeat.usual;
+
+  return (
+    <View style={styles.listHeader}>
+      {confirmation === null ? null : (
+        <Notice message={confirmation} tone="success" />
+      )}
+      {previous === null && usual === null ? null : (
+        <View style={styles.card}>
+          <Text style={styles.cardLabel}>Repeat</Text>
+          {previous === null ? null : (
+            <View style={styles.cardRow}>
+              <View style={styles.cardRowCopy}>
+                <Text numberOfLines={1} style={styles.rowTitle}>
+                  {previousMealTitle({
+                    mealLabel,
+                    previous,
+                    targetDateKey: dateKey,
+                  })}
+                </Text>
+                <Text numberOfLines={1} style={styles.rowDetail}>
+                  {itemCountLabel({ count: previous.entries.length })} ·{" "}
+                  {mealEntriesEnergyLabel({
+                    foods,
+                    mealEntries: previous.entries,
+                  })}
+                </Text>
+              </View>
+              <PillButton
+                accessibilityLabel={`Add all from ${previousMealTitle({ mealLabel, previous, targetDateKey: dateKey })}`}
+                disabled={disabled}
+                label="Add all"
+                loading={repeatingSource === "previous"}
+                onPress={() => {
+                  onRepeat("previous");
+                }}
+                variant="primary"
+              />
+            </View>
+          )}
+          {usual === null ? null : (
+            <View style={styles.cardRow}>
+              <View style={styles.cardRowCopy}>
+                <Text numberOfLines={1} style={styles.rowTitle}>
+                  {usualMealTitle({ mealLabel })}
+                </Text>
+                <Text numberOfLines={1} style={styles.rowDetail}>
+                  {usualMealFrequency({ usual })} ·{" "}
+                  {itemCountLabel({ count: usual.entries.length })} ·{" "}
+                  {mealEntriesEnergyLabel({
+                    foods,
+                    mealEntries: usual.entries,
+                  })}
+                </Text>
+              </View>
+              <PillButton
+                accessibilityLabel={`Add all from ${usualMealTitle({ mealLabel })}`}
+                disabled={disabled}
+                label="Add all"
+                loading={repeatingSource === "usual"}
+                onPress={() => {
+                  onRepeat("usual");
+                }}
+                variant={previous === null ? "primary" : "secondary"}
+              />
+            </View>
+          )}
+        </View>
+      )}
+      <FoodSearchField foodSearch={foodSearch} disabled={disabled} />
+      {searching || !Array.isReadonlyArrayNonEmpty(recentFoods) ? null : (
+        <View style={styles.card}>
+          <Text style={styles.cardLabel}>Recent in {mealLabel}</Text>
+          {recentFoods.map(({ food, usage }) => {
+            const added = addedFoodIds.includes(food.id);
+            const nutrients = FoodMeasurements.nutrientsFromLoggedQuantity({
+              food,
+              quantity: usage.latestQuantity,
+            });
+            const amountLabel = `${usage.latestQuantityAccuracy === "estimated" ? "≈ " : ""}${formatLoggedFoodQuantity({ quantity: usage.latestQuantity })}`;
+
+            return (
+              <View key={food.id} style={styles.cardRow}>
+                <Pressable
+                  accessibilityHint="Opens the amount"
+                  accessibilityLabel={`${food.name}, ${amountLabel}`}
+                  accessibilityRole="button"
+                  disabled={disabled}
+                  onPress={() => {
+                    sendSearch(
+                      FoodSearchMachine.FoodSearchEvents.SelectFood({
+                        foodId: food.id,
+                      })
+                    );
+                  }}
+                  style={({ pressed }) => [
+                    styles.cardRowCopy,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Text numberOfLines={1} style={styles.rowTitle}>
+                    {food.name}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.rowDetail}>
+                    {amountLabel}
+                    {nutrients === undefined
+                      ? ""
+                      : ` · ${formatNumber({ maximumFractionDigits: 0, value: nutrients.energyKcal })} kcal`}
+                  </Text>
+                </Pressable>
+                <PillButton
+                  accessibilityLabel={`Add ${food.name}, ${amountLabel}`}
+                  disabled={disabled}
+                  icon={added ? Check : Plus}
+                  loading={quickAddingFoodId === food.id}
+                  onPress={() => {
+                    onQuickAdd(food);
+                  }}
+                  variant={added ? "primary" : "secondary"}
+                />
+              </View>
+            );
+          })}
+        </View>
+      )}
+      <Text style={styles.listLabel}>
+        {searching ? "Results" : "All foods"}
+      </Text>
+    </View>
   );
 }
 
@@ -471,10 +706,74 @@ function _replacePath(path: Parameters<typeof router.replace>[0]) {
   router.replace(path);
 }
 
+const recentFoodLimit = 8;
+
 const styles = StyleSheet.create({
-  entryOptions: {
+  listHeader: {
+    gap: spacing.md,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
+  },
+  card: {
+    borderRadius: radius.lg,
+    backgroundColor: color.surface,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+  },
+  cardLabel: {
+    color: color.textMuted,
+    fontSize: tokens.type.size.xs,
+    fontWeight: tokens.type.weight.semibold,
+    letterSpacing: 0.7,
+    lineHeight: tokens.type.lineHeight.xs,
+    paddingBottom: spacing.sm,
+    textTransform: "uppercase",
+  },
+  cardRow: {
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    borderTopColor: color.hairline,
+    borderTopWidth: 1,
+    paddingVertical: spacing.sm,
+  },
+  cardRowCopy: {
+    minWidth: 0,
+    flex: 1,
+    gap: spacing.xxs,
+  },
+  rowTitle: {
+    color: color.text,
+    fontSize: tokens.type.size.md,
+    fontWeight: tokens.type.weight.semibold,
+    lineHeight: tokens.type.lineHeight.sm,
+  },
+  rowDetail: {
+    color: color.textMuted,
+    fontSize: tokens.type.size.xs,
+    lineHeight: tokens.type.lineHeight.xs,
+    fontVariant: ["tabular-nums"],
+  },
+  listLabel: {
+    color: color.textMuted,
+    fontSize: tokens.type.size.xs,
+    fontWeight: tokens.type.weight.semibold,
+    letterSpacing: 0.7,
+    lineHeight: tokens.type.lineHeight.xs,
+    paddingTop: spacing.sm,
+    textTransform: "uppercase",
+  },
+  pressed: {
+    opacity: 0.82,
+  },
+  entryActions: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  entryAction: {
+    flex: 1,
   },
   screen: {
     flex: 1,

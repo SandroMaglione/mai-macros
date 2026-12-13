@@ -1,4 +1,4 @@
-import { MealComparisons } from "@mai/nutrition";
+import { MealComparisons, MealRepeats } from "@mai/nutrition";
 import * as Domain from "@mai/nutrition/domain";
 import * as DailyLogs from "@mai/nutrition/services/daily-logs";
 import * as Foods from "@mai/nutrition/services/foods";
@@ -7,44 +7,35 @@ import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
 import { Machine } from "@typeonce/effect-machine";
 import { Array, Effect, Match, Schema } from "effect";
 
-import { shiftDateKey, todayDateKey } from "../lib/date-keys.ts";
+import { shiftDateKey } from "../lib/date-keys.ts";
 import { Navigation } from "./services/navigation.ts";
 
-const OpenedDay = Schema.TaggedStruct("OpenedDay", {
-  dailyLog: Domain.DailyLog,
-  plans: Schema.Array(Domain.Plan),
-  selectedPlan: Domain.Plan,
-});
-
-const UnrecordedDay = Schema.TaggedStruct("UnrecordedDay", {
+export const DailyLogViewData = Schema.Struct({
+  comparisons: Schema.Array(MealComparisons.Baseline),
+  dailyLog: Schema.NullOr(Domain.DailyLog),
   dateKey: Domain.DateKey,
-  plans: Schema.Array(Domain.Plan),
-  selectedPlan: Domain.Plan,
-});
-
-export const RecordedDailyLogViewData = Schema.TaggedStruct("RecordedDay", {
-  day: OpenedDay,
   foods: Schema.Array(Domain.Food),
   mealEntries: Schema.Array(Domain.MealEntry),
-  comparisons: Schema.Array(MealComparisons.Baseline),
+  plan: Domain.Plan,
+  repeats: Schema.Array(MealRepeats.MealRepeatSuggestion),
 });
-
-export type RecordedDailyLogViewData = typeof RecordedDailyLogViewData.Type;
-
-export const UnrecordedDailyLogViewData = Schema.TaggedStruct("UnrecordedDay", {
-  day: UnrecordedDay,
-});
-
-export type UnrecordedDailyLogViewData = typeof UnrecordedDailyLogViewData.Type;
-
-export const DailyLogViewData = Schema.Union([
-  RecordedDailyLogViewData,
-  UnrecordedDailyLogViewData,
-]);
 
 export type DailyLogViewData = typeof DailyLogViewData.Type;
 
 const DayNotice = Schema.NullOr(Schema.String);
+
+export function previousMealFor({
+  data,
+  mealId,
+}: {
+  readonly data: DailyLogViewData;
+  readonly mealId: Domain.MealId;
+}) {
+  return (
+    data.repeats.find((suggestion) => suggestion.mealId === mealId)?.previous ??
+    null
+  );
+}
 
 export const DailyLogRouteStates = Machine.state({
   fields: { dateKey: Domain.DateKey },
@@ -52,37 +43,87 @@ export const DailyLogRouteStates = Machine.state({
     Loading: {},
     Failed: { fields: { message: Schema.String } },
     Redirected: { fields: { dateKey: Domain.DateKey } },
-    Recorded: {
-      fields: { data: RecordedDailyLogViewData, message: DayNotice },
+    Ready: {
+      fields: { data: DailyLogViewData, message: DayNotice },
       states: {
-        Ready: {},
+        Idle: {},
         Deleting: {},
+        Repeating: {
+          fields: {
+            mealEntryIds: Schema.Array(Domain.MealEntryId),
+            mealId: Domain.MealId,
+          },
+        },
         UpdatingMode: { fields: { mode: Domain.DailyLogMode } },
         UpdatingWater: {
           fields: { waterServings: Schema.NullOr(Domain.WaterServingCount) },
         },
       },
     },
-    Unrecorded: {
-      fields: { data: UnrecordedDailyLogViewData, message: DayNotice },
-      states: {
-        Ready: {},
-        Creating: {},
-      },
-    },
   },
 });
 
 export const DailyLogRouteEvents = Machine.events({
-  CreateDay: {},
   DeleteDay: {},
   Reload: {},
-  SelectPlan: { plan: Domain.Plan },
+  RepeatMeal: { mealId: Domain.MealId },
   SetDayMode: { mode: Domain.DailyLogMode },
   SetWaterServings: {
     waterServings: Schema.NullOr(Domain.WaterServingCount),
   },
 });
+
+const _loadDay = ({ dateKey }: { readonly dateKey: Domain.DateKey }) =>
+  Effect.gen(function* () {
+    const dailyLogs = yield* DailyLogs.DailyLogs;
+    const foodsService = yield* Foods.Foods;
+    const mealEntriesService = yield* MealEntries.MealEntries;
+    const reports = yield* NutritionReports.NutritionReports;
+    const day = yield* dailyLogs.open({ input: { dateKey } });
+    const mealEntries =
+      day._tag === "OpenedDay"
+        ? yield* mealEntriesService.listForDay({ input: { dateKey } })
+        : [];
+    const repeats = yield* mealEntriesService.listRepeatSuggestions({
+      input: { dateKey, planId: day.selectedPlan.id },
+    });
+    const foods = yield* foodsService.getMany({
+      input: {
+        foodIds: Array.dedupe(
+          Domain.mealEntryFoodIds([
+            ...mealEntries,
+            ...repeats.flatMap((suggestion) => [
+              ...(suggestion.previous?.entries ?? []),
+              ...(suggestion.usual?.entries ?? []),
+            ]),
+          ])
+        ),
+      },
+    });
+    const report = yield* reports.getRange({
+      input: {
+        startDateKey: shiftDateKey({
+          dateKey,
+          days: -MealComparisons.LOOKBACK_DAYS,
+        }),
+        endDateKey: shiftDateKey({ dateKey, days: -1 }),
+      },
+    });
+
+    return {
+      comparisons: MealComparisons.buildBaselines({
+        report,
+        dateKey,
+        planId: day.selectedPlan.id,
+      }),
+      dailyLog: day._tag === "OpenedDay" ? day.dailyLog : null,
+      dateKey,
+      foods,
+      mealEntries,
+      plan: day.selectedPlan,
+      repeats,
+    };
+  });
 
 export const DailyLogRouteMachine = Machine.make({
   id: "DailyLogRoute",
@@ -91,59 +132,8 @@ export const DailyLogRouteMachine = Machine.make({
   input: Schema.Struct({ dateKey: Domain.DateKey }),
   effects: {
     loadDailyLog: (dateKey: Domain.DateKey) =>
-      Effect.gen(function* () {
-        const dailyLogs = yield* DailyLogs.DailyLogs;
-        const foodsService = yield* Foods.Foods;
-        const mealEntriesService = yield* MealEntries.MealEntries;
-        const day = yield* dateKey === todayDateKey()
-          ? dailyLogs.openOrCreate({ input: { dateKey } })
-          : dailyLogs.open({ input: { dateKey } });
-
-        if (day._tag === "UnrecordedDay") {
-          return {
-            _tag: "Unrecorded" as const,
-            data: { _tag: "UnrecordedDay" as const, day },
-          };
-        }
-
-        const mealEntries = yield* mealEntriesService.listForDay({
-          input: {
-            dateKey: day.dailyLog.dateKey,
-          },
-        });
-        const foods = yield* foodsService.getMany({
-          input: {
-            foodIds: Domain.mealEntryFoodIds(mealEntries),
-          },
-        });
-
-        const reports = yield* NutritionReports.NutritionReports;
-        const report = yield* reports.getRange({
-          input: {
-            startDateKey: shiftDateKey({
-              dateKey,
-              days: -MealComparisons.LOOKBACK_DAYS,
-            }),
-            endDateKey: shiftDateKey({ dateKey, days: -1 }),
-          },
-        });
-        const comparisons = MealComparisons.buildBaselines({
-          report,
-          dateKey,
-          planId: day.selectedPlan.id,
-        });
-
-        return {
-          _tag: "Recorded" as const,
-          data: {
-            _tag: "RecordedDay" as const,
-            day,
-            foods,
-            mealEntries,
-            comparisons,
-          },
-        };
-      }).pipe(
+      _loadDay({ dateKey }).pipe(
+        Effect.map((data) => ({ _tag: "Ready" as const, data })),
         Effect.catchTag("NoMealPlans", ({ dateKey: noPlanDateKey }) =>
           Effect.succeed({
             _tag: "NoMealPlans" as const,
@@ -151,31 +141,22 @@ export const DailyLogRouteMachine = Machine.make({
           })
         )
       ),
-    createDailyLog: (input: {
-      readonly dateKey: Domain.DateKey;
-      readonly planId: Domain.PlanId;
-    }) =>
+    repeatMeal: (input: MealEntries.CopyMealEntriesInput) =>
       Effect.gen(function* () {
-        const dailyLogs = yield* DailyLogs.DailyLogs;
-        const day = yield* dailyLogs.create({ input });
+        const mealEntries = yield* MealEntries.MealEntries;
+        const dateKey = yield* Schema.decodeEffect(Domain.DateKey)(
+          input.dateKey
+        );
 
-        return {
-          _tag: "RecordedDay" as const,
-          day,
-          foods: [],
-          mealEntries: [],
-          comparisons: [],
-        };
+        yield* mealEntries.copyToMeal({ input });
+
+        return yield* _loadDay({ dateKey });
       }),
     deleteDailyLog: (dateKey: Domain.DateKey) =>
       Effect.gen(function* () {
         const dailyLogs = yield* DailyLogs.DailyLogs;
-        const removedDay = yield* dailyLogs.remove({ input: { dateKey } });
 
-        return {
-          _tag: "UnrecordedDay" as const,
-          day: removedDay.day,
-        };
+        yield* dailyLogs.remove({ input: { dateKey } });
       }),
     setDailyLogMode: (input: {
       readonly dateKey: Domain.DateKey;
@@ -216,22 +197,14 @@ export const DailyLogRouteMachine = Machine.make({
         src: "loadDailyLog",
         input: ({ root }) => root.dateKey,
         onDone: {
-          branches: [
-            { target: "Redirected" },
-            { target: "Recorded" },
-            { target: "Unrecorded" },
-          ],
+          branches: [{ target: "Redirected" }, { target: "Ready" }],
           resolve: ({ output, select }) =>
             Match.value(output).pipe(
               Match.tagsExhaustive({
                 NoMealPlans: ({ dateKey }) =>
                   select.target("Redirected", { data: { dateKey } }),
-                Recorded: ({ data }) =>
-                  select.target("Recorded", { data: { data, message: null } }),
-                Unrecorded: ({ data }) =>
-                  select.target("Unrecorded", {
-                    data: { data, message: null },
-                  }),
+                Ready: ({ data }) =>
+                  select.target("Ready", { data: { data, message: null } }),
               })
             ),
         },
@@ -251,41 +224,67 @@ export const DailyLogRouteMachine = Machine.make({
         onDone: { stay: true },
       },
     },
-    Recorded: {
-      initial: { target: "Recorded.Ready" },
+    Ready: {
+      initial: { target: "Ready.Idle" },
       states: {
-        Ready: {
+        Idle: {
           on: {
             DeleteDay: {
               guard: ({ ancestors }) =>
+                ancestors.Ready.data.dailyLog !== null &&
+                ancestors.Ready.data.dailyLog.waterServings === null &&
                 !Array.isReadonlyArrayNonEmpty(
-                  ancestors.Recorded.data.mealEntries
-                ) &&
-                ancestors.Recorded.data.day.dailyLog.waterServings === null,
-              target: "Recorded.Deleting",
+                  ancestors.Ready.data.mealEntries
+                ),
+              target: "Ready.Deleting",
               update: {
-                Recorded: ({ ancestors }) => ({
-                  ...ancestors.Recorded,
+                Ready: ({ ancestors }) => ({
+                  ...ancestors.Ready,
                   message: null,
                 }),
               },
             },
             Reload: { target: "Loading" },
-            SetDayMode: {
-              target: "Recorded.UpdatingMode",
+            RepeatMeal: {
+              guard: ({ ancestors, event }) =>
+                previousMealFor({
+                  data: ancestors.Ready.data,
+                  mealId: event.mealId,
+                }) !== null &&
+                !ancestors.Ready.data.mealEntries.some(
+                  (entry) => entry.mealId === event.mealId
+                ),
+              target: "Ready.Repeating",
               update: {
-                Recorded: ({ ancestors }) => ({
-                  ...ancestors.Recorded,
+                Ready: ({ ancestors }) => ({
+                  ...ancestors.Ready,
+                  message: null,
+                }),
+              },
+              data: ({ ancestors, event }) => ({
+                mealEntryIds:
+                  previousMealFor({
+                    data: ancestors.Ready.data,
+                    mealId: event.mealId,
+                  })?.entries.map((entry) => entry.id) ?? [],
+                mealId: event.mealId,
+              }),
+            },
+            SetDayMode: {
+              target: "Ready.UpdatingMode",
+              update: {
+                Ready: ({ ancestors }) => ({
+                  ...ancestors.Ready,
                   message: null,
                 }),
               },
               data: ({ event }) => ({ mode: event.mode }),
             },
             SetWaterServings: {
-              target: "Recorded.UpdatingWater",
+              target: "Ready.UpdatingWater",
               update: {
-                Recorded: ({ ancestors }) => ({
-                  ...ancestors.Recorded,
+                Ready: ({ ancestors }) => ({
+                  ...ancestors.Ready,
                   message: null,
                 }),
               },
@@ -296,18 +295,47 @@ export const DailyLogRouteMachine = Machine.make({
         Deleting: {
           invoke: {
             src: "deleteDailyLog",
-            input: ({ ancestors }) =>
-              ancestors.Recorded.data.day.dailyLog.dateKey,
+            input: ({ ancestors }) => ancestors.Ready.data.dateKey,
             onDone: {
-              target: "Unrecorded",
-              data: ({ output }) => ({ data: output, message: null }),
+              target: "Ready.Idle",
+              update: {
+                Ready: ({ ancestors }) => ({
+                  data: { ...ancestors.Ready.data, dailyLog: null },
+                  message: null,
+                }),
+              },
             },
             onFailure: {
-              target: "Recorded.Ready",
+              target: "Ready.Idle",
               update: {
-                Recorded: ({ ancestors }) => ({
-                  ...ancestors.Recorded,
+                Ready: ({ ancestors }) => ({
+                  ...ancestors.Ready,
                   message: "Could not delete this day. Please try again.",
+                }),
+              },
+            },
+          },
+        },
+        Repeating: {
+          invoke: {
+            src: "repeatMeal",
+            input: ({ ancestors, state }) => ({
+              dateKey: ancestors.Ready.data.dateKey,
+              mealEntryIds: state.mealEntryIds,
+              mealId: state.mealId,
+            }),
+            onDone: {
+              target: "Ready.Idle",
+              update: {
+                Ready: ({ output }) => ({ data: output, message: null }),
+              },
+            },
+            onFailure: {
+              target: "Ready.Idle",
+              update: {
+                Ready: ({ ancestors }) => ({
+                  ...ancestors.Ready,
+                  message: "Could not repeat this meal. Please try again.",
                 }),
               },
             },
@@ -317,26 +345,23 @@ export const DailyLogRouteMachine = Machine.make({
           invoke: {
             src: "setDailyLogMode",
             input: ({ ancestors, state }) => ({
-              dateKey: ancestors.Recorded.data.day.dailyLog.dateKey,
+              dateKey: ancestors.Ready.data.dateKey,
               mode: state.mode,
             }),
             onDone: {
-              target: "Recorded.Ready",
+              target: "Ready.Idle",
               update: {
-                Recorded: ({ ancestors, output }) => ({
-                  data: {
-                    ...ancestors.Recorded.data,
-                    day: { ...ancestors.Recorded.data.day, dailyLog: output },
-                  },
+                Ready: ({ ancestors, output }) => ({
+                  data: { ...ancestors.Ready.data, dailyLog: output },
                   message: null,
                 }),
               },
             },
             onFailure: {
-              target: "Recorded.Ready",
+              target: "Ready.Idle",
               update: {
-                Recorded: ({ ancestors }) => ({
-                  ...ancestors.Recorded,
+                Ready: ({ ancestors }) => ({
+                  ...ancestors.Ready,
                   message: "Could not change this day mode. Please try again.",
                 }),
               },
@@ -347,26 +372,23 @@ export const DailyLogRouteMachine = Machine.make({
           invoke: {
             src: "setWaterServings",
             input: ({ ancestors, state }) => ({
-              dateKey: ancestors.Recorded.data.day.dailyLog.dateKey,
+              dateKey: ancestors.Ready.data.dateKey,
               waterServings: state.waterServings,
             }),
             onDone: {
-              target: "Recorded.Ready",
+              target: "Ready.Idle",
               update: {
-                Recorded: ({ ancestors, output }) => ({
-                  data: {
-                    ...ancestors.Recorded.data,
-                    day: { ...ancestors.Recorded.data.day, dailyLog: output },
-                  },
+                Ready: ({ ancestors, output }) => ({
+                  data: { ...ancestors.Ready.data, dailyLog: output },
                   message: null,
                 }),
               },
             },
             onFailure: {
-              target: "Recorded.Ready",
+              target: "Ready.Idle",
               update: {
-                Recorded: ({ ancestors }) => ({
-                  ...ancestors.Recorded,
+                Ready: ({ ancestors }) => ({
+                  ...ancestors.Ready,
                   message: "Could not update daily water. Please try again.",
                 }),
               },
@@ -375,72 +397,5 @@ export const DailyLogRouteMachine = Machine.make({
         },
       },
     },
-    Unrecorded: {
-      initial: { target: "Unrecorded.Ready" },
-      states: {
-        Ready: {
-          on: {
-            CreateDay: { target: "Unrecorded.Creating" },
-            Reload: { target: "Loading" },
-            SelectPlan: {
-              update: {
-                Unrecorded: ({ ancestors, event }) => ({
-                  data: {
-                    _tag: "UnrecordedDay" as const,
-                    day: {
-                      _tag: "UnrecordedDay" as const,
-                      dateKey: ancestors.Unrecorded.data.day.dateKey,
-                      plans: ancestors.Unrecorded.data.day.plans,
-                      selectedPlan: event.plan,
-                    },
-                  },
-                  message: null,
-                }),
-              },
-            },
-          },
-        },
-        Creating: {
-          invoke: {
-            src: "createDailyLog",
-            input: ({ ancestors }) => ({
-              dateKey: ancestors.Unrecorded.data.day.dateKey,
-              planId: ancestors.Unrecorded.data.day.selectedPlan.id,
-            }),
-            onDone: {
-              target: "Recorded",
-              data: ({ output }) => ({ data: output, message: null }),
-            },
-            onFailure: {
-              target: "Unrecorded.Ready",
-              update: {
-                Unrecorded: ({ ancestors }) => ({
-                  ...ancestors.Unrecorded,
-                  message: "Could not create this day. Please try again.",
-                }),
-              },
-            },
-          },
-        },
-      },
-    },
-  },
-});
-
-export const WaterTrackerDisclosureStates = Machine.state({
-  states: { Collapsed: {}, Expanded: {} },
-});
-
-export const WaterTrackerDisclosureEvents = Machine.events({ Toggle: {} });
-
-export const WaterTrackerDisclosureMachine = Machine.make({
-  id: "WaterTrackerDisclosure",
-  root: WaterTrackerDisclosureStates,
-  events: WaterTrackerDisclosureEvents,
-}).handle({
-  initial: { target: "Collapsed" },
-  states: {
-    Collapsed: { on: { Toggle: { target: "Expanded" } } },
-    Expanded: { on: { Toggle: { target: "Collapsed" } } },
   },
 });

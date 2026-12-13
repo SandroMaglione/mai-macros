@@ -369,6 +369,8 @@ function _getRange({
               Effect.succeed(stores.plans.filter((plan) => plan.name === name)),
             insertFood: () => Effect.void,
             insertMealEntry: () => Effect.void,
+            insertMealEntries: () => Effect.void,
+            findMealEntriesForRecentDays: () => Effect.succeed([]),
             insertPlan: () => Effect.void,
             listDailyLogs: Effect.die(
               "NutritionReports must use a bounded daily-log query."

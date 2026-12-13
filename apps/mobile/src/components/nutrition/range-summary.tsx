@@ -47,7 +47,7 @@ import {
 import {
   getNutritionTargetTrend,
   type NutritionTargetTrend,
-} from "@/lib/nutrition-target-trend";
+} from "@mai/nutrition/target-margin";
 
 type FoodContributor = {
   readonly costMinor: number;

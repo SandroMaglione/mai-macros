@@ -255,8 +255,11 @@ describe("OneOffEntryMachine", () => {
   it.live("retries opening and loading past entries", () =>
     Effect.gen(function* () {
       const history = yield* _history;
-      const day = yield* _openedDay;
       const unrecorded = yield* Effect.orDie(makeUnrecordedDay(pastDateKey));
+      const withoutMeal = new DailyLogs.UnrecordedDay({
+        ...unrecorded,
+        selectedPlan: { ...unrecorded.selectedPlan, meals: [] },
+      });
       const opens = yield* Ref.make(0);
       const historyLoads = yield* Ref.make(0);
       const machine = yield* LocalMachine.start(
@@ -270,7 +273,7 @@ describe("OneOffEntryMachine", () => {
               open: () =>
                 Effect.map(
                   Ref.getAndUpdate(opens, (count) => count + 1),
-                  (count) => (count === 0 ? unrecorded : day)
+                  (count) => (count === 0 ? withoutMeal : unrecorded)
                 ),
             }),
             Layer.mock(MealEntries.MealEntries, {

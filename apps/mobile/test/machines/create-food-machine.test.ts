@@ -87,6 +87,7 @@ describe("CreateFoodMachine", () => {
         input: {
           dateKey: undefined,
           initialNotice: "The target date was not valid.",
+          meal: undefined,
           mode: "screen",
           returnToFoods: false,
         },
@@ -151,6 +152,7 @@ describe("CreateFoodMachine", () => {
       const ref = yield* LocalMachine.start(CreateFoodMachine, {
         dateKey: Domain.DateKey.make("2026-11-01"),
         initialNotice: null,
+        meal: undefined,
         mode: "screen",
         returnToFoods: true,
       }).pipe(
@@ -195,6 +197,7 @@ describe("CreateFoodMachine", () => {
       const back = yield* LocalMachine.start(CreateFoodMachine, {
         dateKey: undefined,
         initialNotice: null,
+        meal: undefined,
         mode: "screen",
         returnToFoods: true,
       }).pipe(Effect.provide(layer));
@@ -211,6 +214,7 @@ describe("CreateFoodMachine", () => {
       const today = yield* LocalMachine.start(CreateFoodMachine, {
         dateKey: Domain.DateKey.make(todayDateKey()),
         initialNotice: null,
+        meal: undefined,
         mode: "screen",
         returnToFoods: false,
       }).pipe(Effect.provide(layer));
@@ -227,6 +231,7 @@ describe("CreateFoodMachine", () => {
       const pastDay = yield* LocalMachine.start(CreateFoodMachine, {
         dateKey: Domain.DateKey.make("2020-01-02"),
         initialNotice: null,
+        meal: undefined,
         mode: "screen",
         returnToFoods: false,
       }).pipe(Effect.provide(layer));
@@ -253,11 +258,56 @@ describe("CreateFoodMachine", () => {
     }).pipe(Effect.scoped)
   );
 
+  it.live(
+    "opens the amount step for the new food when created from a meal",
+    () =>
+      Effect.gen(function* () {
+        const calls: _NavigationCall[] = [];
+        const ref = yield* LocalMachine.start(CreateFoodMachine, {
+          dateKey: Domain.DateKey.make("2020-01-02"),
+          initialNotice: null,
+          meal: Domain.MealId.make("dinner"),
+          mode: "screen",
+          returnToFoods: false,
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              _createdLayer,
+              _navigationLayer({ calls, canGoBack: true }),
+              _dialogsLayer({ alerts: [] })
+            )
+          )
+        );
+
+        yield* _submitFromForm(
+          yield* Effect.flatMap(
+            ref.child(FoodFormMachine.FoodFormChild),
+            Effect.fromOption
+          )
+        );
+        yield* Machine.waitFor(ref, () => calls.length === 1);
+
+        expect(calls).toEqual([
+          {
+            replace: {
+              pathname: "/days/[dateKey]/meals/[meal]/add",
+              params: {
+                dateKey: "2020-01-02",
+                foodId: "11111111-1111-4111-8111-111111111111",
+                meal: "dinner",
+              },
+            },
+          },
+        ]);
+      }).pipe(Effect.scoped)
+  );
+
   it.live("resets the embedded form after creating a food", () =>
     Effect.gen(function* () {
       const ref = yield* LocalMachine.start(CreateFoodMachine, {
         dateKey: undefined,
         initialNotice: null,
+        meal: undefined,
         mode: "embedded",
         returnToFoods: false,
       }).pipe(
@@ -298,6 +348,7 @@ describe("CreateFoodMachine", () => {
       const ref = yield* LocalMachine.start(CreateFoodMachine, {
         dateKey: undefined,
         initialNotice: null,
+        meal: undefined,
         mode: "embedded",
         returnToFoods: false,
       }).pipe(

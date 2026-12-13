@@ -169,6 +169,8 @@ function BodyWeightsTestContext({
         findPlansByName: () => Effect.succeed([]),
         insertFood: () => Effect.void,
         insertMealEntry: () => Effect.void,
+        insertMealEntries: () => Effect.void,
+        findMealEntriesForRecentDays: () => Effect.succeed([]),
         insertPlan: () => Effect.void,
         listBodyWeightEntries: Effect.sync(
           () => currentStores.bodyWeightEntries

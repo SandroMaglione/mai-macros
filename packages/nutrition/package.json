@@ -5,14 +5,19 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./date-key-arithmetic": "./src/date-key-arithmetic.ts",
     "./default-foods": "./src/default-foods.ts",
     "./domain": "./src/domain.ts",
     "./food-quick-input": "./src/food-quick-input.ts",
+    "./meal-repeats": "./src/meal-repeats.ts",
     "./measurements": "./src/measurements.ts",
     "./metadata": "./src/metadata.ts",
     "./migrations": "./src/migrations/index.ts",
+    "./period-summary": "./src/period-summary.ts",
+    "./reminders": "./src/reminders.ts",
     "./reporting": "./src/reporting.ts",
     "./services/*": "./src/services/*.ts",
+    "./target-margin": "./src/target-margin.ts",
     "./utils": "./src/utils.ts"
   },
   "scripts": {

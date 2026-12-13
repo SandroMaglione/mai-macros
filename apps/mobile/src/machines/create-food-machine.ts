@@ -22,6 +22,7 @@ export const createFoodCreatedNotice = "Food created.";
 export const CreateFoodStates = Machine.state({
   fields: {
     dateKey: Schema.UndefinedOr(Domain.DateKey),
+    meal: Schema.UndefinedOr(Domain.MealId),
     mode: CreateFoodRouteMode,
     returnToFoods: Schema.Boolean,
   },
@@ -32,7 +33,7 @@ export const CreateFoodStates = Machine.state({
         Idle: { fields: { notice: Schema.NullOr(Schema.String) } },
         Submitting: { fields: { input: FoodFormMachine.FoodFormSubmitInput } },
         Failure: { fields: { notice: Schema.String } },
-        Created: {},
+        Created: { fields: { foodId: Domain.FoodId } },
       },
     },
   },
@@ -45,6 +46,7 @@ export const CreateFoodMachine = Machine.make({
   input: Schema.Struct({
     dateKey: Schema.UndefinedOr(Domain.DateKey),
     initialNotice: Schema.NullOr(Schema.String),
+    meal: Schema.UndefinedOr(Domain.MealId),
     mode: CreateFoodRouteMode,
     returnToFoods: Schema.Boolean,
   }),
@@ -54,9 +56,9 @@ export const CreateFoodMachine = Machine.make({
       Effect.gen(function* () {
         const foods = yield* Foods.Foods;
 
-        yield* foods.create({ input });
+        const created = yield* foods.create({ input });
 
-        return { _tag: "Created" as const };
+        return { _tag: "Created" as const, foodId: created.food.id };
       }).pipe(
         Effect.catchTag("SchemaError", () =>
           Effect.succeed({ _tag: "SchemaError" as const })
@@ -70,13 +72,26 @@ export const CreateFoodMachine = Machine.make({
       }),
     navigateAfterCreate: ({
       dateKey,
+      foodId,
+      meal,
       returnToFoods,
     }: {
       readonly dateKey: Domain.DateKey | undefined;
+      readonly foodId: Domain.FoodId;
+      readonly meal: Domain.MealId | undefined;
       readonly returnToFoods: boolean;
     }) =>
       Effect.gen(function* () {
         const navigation = yield* Navigation;
+
+        if (dateKey !== undefined && meal !== undefined) {
+          yield* navigation.replace({
+            pathname: "/days/[dateKey]/meals/[meal]/add",
+            params: { dateKey, foodId, meal },
+          });
+
+          return;
+        }
 
         if (returnToFoods) {
           if (yield* navigation.canGoBack) {
@@ -109,6 +124,7 @@ export const CreateFoodMachine = Machine.make({
 }).handle({
   root: ({ input }) => ({
     dateKey: input.dateKey,
+    meal: input.meal,
     mode: input.mode,
     returnToFoods: input.returnToFoods,
   }),
@@ -153,7 +169,9 @@ export const CreateFoodMachine = Machine.make({
                 }
 
                 if (root.mode === "screen") {
-                  return select.target("Form.Created");
+                  return select.target("Form.Created", {
+                    data: { foodId: output.foodId },
+                  });
                 }
 
                 enqueue.sendTo(
@@ -188,8 +206,10 @@ export const CreateFoodMachine = Machine.make({
         Created: {
           invoke: {
             src: "navigateAfterCreate",
-            input: ({ root }) => ({
+            input: ({ root, state }) => ({
               dateKey: root.dateKey,
+              foodId: state.foodId,
+              meal: root.meal,
               returnToFoods: root.returnToFoods,
             }),
             onDone: { stay: true },

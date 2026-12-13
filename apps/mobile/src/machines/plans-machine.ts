@@ -105,9 +105,9 @@ export const PlansMachine = Machine.make({
           dateKey ??
           (yield* Schema.decodeEffect(Domain.DateKey)(todayDateKey()));
         const dailyLogs = yield* DailyLogs.DailyLogs;
-        const day = yield* targetDateKey === todayDateKey()
-          ? dailyLogs.openOrCreate({ input: { dateKey: targetDateKey } })
-          : dailyLogs.open({ input: { dateKey: targetDateKey } });
+        const day = yield* dailyLogs.open({
+          input: { dateKey: targetDateKey },
+        });
 
         return {
           _tag: "Ready" as const,
@@ -320,31 +320,14 @@ export const PlansMachine = Machine.make({
         Ready: {
           on: {
             ChangePlan: {
-              branches: [
-                { update: "Loaded" },
-                { target: "Loaded.ChangingPlan", update: "Loaded" },
-              ],
-              resolve: ({ containingState, event, select }) =>
-                containingState.data.day._tag === "UnrecordedDay"
-                  ? select.update({
-                      Loaded: {
-                        ...containingState,
-                        data: {
-                          ...containingState.data,
-                          day: {
-                            _tag: "UnrecordedDay",
-                            dateKey: containingState.data.day.dateKey,
-                            plans: containingState.data.day.plans,
-                            selectedPlan: event.plan,
-                          },
-                        },
-                        notice: null,
-                      },
-                    })
-                  : select.target("Loaded.ChangingPlan", {
-                      data: { planId: event.plan.id },
-                      update: { Loaded: { ...containingState, notice: null } },
-                    }),
+              target: "Loaded.ChangingPlan",
+              update: {
+                Loaded: ({ containingState }) => ({
+                  ...containingState,
+                  notice: null,
+                }),
+              },
+              data: ({ event }) => ({ planId: event.plan.id }),
             },
             ClearEditPlan: {
               update: {

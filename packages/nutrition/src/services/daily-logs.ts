@@ -109,36 +109,86 @@ export class DailyLogNotFound extends Data.TaggedError("DailyLogNotFound")<{
   readonly dateKey: DateKey;
 }> {}
 
+const _findSelectedPlan = Effect.fn("DailyLogs.findSelectedPlan")(function* ({
+  dateKey,
+  plans,
+  store,
+}: {
+  readonly dateKey: DateKey;
+  readonly plans: readonly Plan[];
+  readonly store: NutritionStore["Service"];
+}) {
+  const selections = yield* store.findActiveMealPlanSelectionById(
+    "active-meal-plan" satisfies ActiveMealPlanSelectionId
+  );
+
+  return yield* Array.head(selections).pipe(
+    Option.flatMap((selection) =>
+      Array.findFirst(plans, (plan) => plan.id === selection.planId)
+    ),
+    Option.orElse(() => Array.last(plans)),
+    Option.match({
+      onNone: () =>
+        new NoMealPlans({
+          dateKey,
+        }),
+      onSome: Effect.succeed,
+    })
+  );
+});
+export const ensureDailyLog = Effect.fn("DailyLogs.ensureDailyLog")(function* ({
+  dateKey,
+  store,
+}: {
+  readonly dateKey: DateKey;
+  readonly store: NutritionStore["Service"];
+}) {
+  const existingDailyLog = Array.head(
+    yield* store.findDailyLogByDateKey(dateKey)
+  );
+
+  if (Option.isSome(existingDailyLog)) {
+    return existingDailyLog.value;
+  }
+
+  const plans = yield* store.listPlans;
+  const selectedPlan = yield* _findSelectedPlan({ dateKey, plans, store });
+
+  return yield* _createDailyLog({ dateKey, planId: selectedPlan.id, store });
+});
+
+const _createDailyLog = Effect.fn("DailyLogs.createDailyLog")(function* ({
+  dateKey,
+  planId,
+  store,
+}: {
+  readonly dateKey: DateKey;
+  readonly planId: PlanId;
+  readonly store: NutritionStore["Service"];
+}) {
+  const now = DateTime.toEpochMillis(yield* DateTime.now);
+  const dailyLog = yield* Schema.decodeEffect(DailyLog)({
+    dateKey,
+    planId,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  yield* store.upsertDailyLog(dailyLog);
+
+  return dailyLog;
+});
+
 export class DailyLogs extends Context.Service<DailyLogs>()("DailyLogs", {
   make: Effect.gen(function* () {
     const store = yield* NutritionStore;
-    const findSelectedPlan = Effect.fn("DailyLogs.findSelectedPlan")(
-      function* ({
-        dateKey,
-        plans,
-      }: {
-        readonly dateKey: DateKey;
-        readonly plans: readonly Plan[];
-      }) {
-        const selections = yield* store.findActiveMealPlanSelectionById(
-          "active-meal-plan" satisfies ActiveMealPlanSelectionId
-        );
-
-        return yield* Array.head(selections).pipe(
-          Option.flatMap((selection) =>
-            Array.findFirst(plans, (plan) => plan.id === selection.planId)
-          ),
-          Option.orElse(() => Array.last(plans)),
-          Option.match({
-            onNone: () =>
-              new NoMealPlans({
-                dateKey,
-              }),
-            onSome: Effect.succeed,
-          })
-        );
-      }
-    );
+    const findSelectedPlan = ({
+      dateKey,
+      plans,
+    }: {
+      readonly dateKey: DateKey;
+      readonly plans: readonly Plan[];
+    }) => _findSelectedPlan({ dateKey, plans, store });
     const open = Effect.fn("DailyLogs.open")(function* ({
       input,
     }: {
@@ -338,18 +388,10 @@ export class DailyLogs extends Context.Service<DailyLogs>()("DailyLogs", {
       }) {
         const decodedInput =
           yield* Schema.decodeEffect(_SetDayModeInput)(input);
-        const dailyLogs = yield* store.findDailyLogByDateKey(
-          decodedInput.dateKey
-        );
-        const dailyLog = yield* Array.head(dailyLogs).pipe(
-          Option.match({
-            onNone: () =>
-              new DailyLogNotFound({
-                dateKey: decodedInput.dateKey,
-              }),
-            onSome: Effect.succeed,
-          })
-        );
+        const dailyLog = yield* ensureDailyLog({
+          dateKey: decodedInput.dateKey,
+          store,
+        });
         const now = DateTime.toEpochMillis(yield* DateTime.now);
         const updatedDailyLog = yield* Schema.encodeEffect(DailyLog)(
           dailyLog
@@ -378,18 +420,10 @@ export class DailyLogs extends Context.Service<DailyLogs>()("DailyLogs", {
         const decodedInput = yield* Schema.decodeEffect(_SetWaterServingsInput)(
           input
         );
-        const dailyLogs = yield* store.findDailyLogByDateKey(
-          decodedInput.dateKey
-        );
-        const dailyLog = yield* Array.head(dailyLogs).pipe(
-          Option.match({
-            onNone: () =>
-              new DailyLogNotFound({
-                dateKey: decodedInput.dateKey,
-              }),
-            onSome: Effect.succeed,
-          })
-        );
+        const dailyLog = yield* ensureDailyLog({
+          dateKey: decodedInput.dateKey,
+          store,
+        });
         const now = DateTime.toEpochMillis(yield* DateTime.now);
         const updatedDailyLog = yield* Schema.encodeEffect(DailyLog)(
           dailyLog
@@ -433,15 +467,20 @@ export class DailyLogs extends Context.Service<DailyLogs>()("DailyLogs", {
                   decodedInput.dateKey
                 );
                 const existingDailyLog = Array.head(dailyLogs);
-                const dailyLog = yield* existingDailyLog.pipe(
-                  Option.match({
-                    onNone: () =>
-                      new DailyLogNotFound({
-                        dateKey: decodedInput.dateKey,
-                      }),
-                    onSome: Effect.succeed,
-                  })
-                );
+
+                if (Option.isNone(existingDailyLog)) {
+                  return new ChangedDayPlan({
+                    dailyLog: yield* _createDailyLog({
+                      dateKey: decodedInput.dateKey,
+                      planId: selectedPlan.id,
+                      store,
+                    }),
+                    plans: allPlans,
+                    selectedPlan,
+                  });
+                }
+
+                const dailyLog = existingDailyLog.value;
                 const mealEntryCount = yield* store.countMealEntriesByDate(
                   decodedInput.dateKey
                 );

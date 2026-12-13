@@ -1,4 +1,5 @@
 import type * as Reporting from "@mai/nutrition/reporting";
+import { nutritionTargetTrendMarginFraction } from "@mai/nutrition/target-margin";
 
 export const insightNutrients = [
   "energyKcal",
@@ -22,4 +23,4 @@ export const nutrientInsightLabels = {
   sugarGrams: "sugar",
 } satisfies Record<Reporting.NutrientName, string>;
 
-export const targetDeviationThreshold = 0.05;
+export const targetDeviationThreshold = nutritionTargetTrendMarginFraction;
