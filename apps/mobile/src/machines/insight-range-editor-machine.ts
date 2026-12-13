@@ -30,40 +30,45 @@ export const InsightRangeEditorMachine = Machine.make({
       on: {
         Open: {
           target: "Open",
-          update: "root",
-          data: ({ event }) => ({
-            target: undefined,
-            update: { end: event.end, message: null, start: event.start },
-          }),
+          update: {
+            root: ({ event }) => ({
+              end: event.end,
+              message: null,
+              start: event.start,
+            }),
+          },
         },
       },
     },
     Open: {
       on: {
         ChangeEnd: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            end: event.value,
-            message: null,
-          }),
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              end: event.value,
+              message: null,
+            }),
+          },
         },
         ChangeStart: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            message: null,
-            start: event.value,
-          }),
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              message: null,
+              start: event.value,
+            }),
+          },
         },
         Close: { target: "Closed" },
         Invalid: {
-          update: "root",
-          data: ({ root }) => ({
-            ...root,
-            message:
-              "Enter valid dates as YYYY-MM-DD, with From on or before To.",
-          }),
+          update: {
+            root: ({ root }) => ({
+              ...root,
+              message:
+                "Enter valid dates as YYYY-MM-DD, with From on or before To.",
+            }),
+          },
         },
       },
     },

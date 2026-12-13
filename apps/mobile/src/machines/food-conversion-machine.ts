@@ -199,20 +199,6 @@ export const FoodConversionMachine = Machine.make({
         });
       }),
   },
-  branches: {
-    mutate: {
-      preview: {
-        target: "Previewing",
-        update: "root",
-        title: "Food has previous meal entries",
-      },
-      save: {
-        target: "Saving",
-        update: "root",
-        title: "Food has no previous meal entries",
-      },
-    },
-  },
 }).handle({
   root: ({ input }) => ({
     food: input.food,
@@ -224,55 +210,65 @@ export const FoodConversionMachine = Machine.make({
   initial: { target: "Editing" },
   on: {
     ChangeMassAmount: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        form: { ...root.form, massAmount: event.value },
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          form: { ...root.form, massAmount: event.value },
+        }),
+      },
     },
     ChangeMassUnit: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        form: { ...root.form, massUnit: event.unit },
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          form: { ...root.form, massUnit: event.unit },
+        }),
+      },
     },
     ChangeVolumeAmount: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        form: { ...root.form, volumeAmount: event.value },
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          form: { ...root.form, volumeAmount: event.value },
+        }),
+      },
     },
     ChangeVolumeUnit: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        form: { ...root.form, volumeUnit: event.unit },
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          form: { ...root.form, volumeUnit: event.unit },
+        }),
+      },
     },
   },
   states: {
     Editing: {
       on: {
         Remove: {
-          branches: "mutate",
+          branches: [
+            { target: "Previewing", update: "root" },
+            { target: "Saving", update: "root" },
+          ],
           resolve: ({ root, select }) => {
             const data = { ...root, form: _emptyForm(), message: null };
 
             return root.usage.mealEntryCount > 0
-              ? select.preview({ update: { data } })
-              : select.save({ update: { data } });
+              ? select.target("Previewing", { update: { root: data } })
+              : select.target("Saving", { update: { root: data } });
           },
         },
         Submit: {
-          branches: "mutate",
+          branches: [
+            { target: "Previewing", update: "root" },
+            { target: "Saving", update: "root" },
+          ],
           resolve: ({ root, select }) => {
             const data = { ...root, message: null };
 
             return root.usage.mealEntryCount > 0
-              ? select.preview({ update: { data } })
-              : select.save({ update: { data } });
+              ? select.target("Previewing", { update: { root: data } })
+              : select.target("Saving", { update: { root: data } });
           },
         },
       },
@@ -284,15 +280,13 @@ export const FoodConversionMachine = Machine.make({
         onDone: { target: "Reviewing" },
         onFailure: {
           target: "Editing",
-          update: "root",
-          data: ({ root, error }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, error }) => ({
               ...root,
               message: _mutationErrorMessage(error),
               messageTone: "danger",
-            },
-          }),
+            }),
+          },
         },
       },
     },
@@ -308,10 +302,8 @@ export const FoodConversionMachine = Machine.make({
         input: ({ root }) => ({ food: root.food, form: root.form }),
         onDone: {
           target: "Editing",
-          update: "root",
-          data: ({ root, output }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, output }) => ({
               ...root,
               food: output.food,
               form: _formFromFood(output.food),
@@ -320,20 +312,18 @@ export const FoodConversionMachine = Machine.make({
                   ? "Conversion removed."
                   : "Conversion saved.",
               messageTone: "success",
-            },
-          }),
+            }),
+          },
         },
         onFailure: {
           target: "Editing",
-          update: "root",
-          data: ({ root, error }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, error }) => ({
               ...root,
               message: _mutationErrorMessage(error),
               messageTone: "danger",
-            },
-          }),
+            }),
+          },
         },
       },
     },

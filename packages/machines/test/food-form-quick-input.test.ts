@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Domain } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Array, Effect, Option, Schema } from "effect";
 
@@ -67,10 +67,11 @@ const FoodFormOwnerMachine = Machine.make({
       },
       on: {
         FoodFormSubmitted: {
-          update: "Editing",
-          data: ({ state, event }) => ({
-            submissions: [...state.submissions, event.input],
-          }),
+          update: {
+            Editing: ({ state, event }) => ({
+              submissions: [...state.submissions, event.input],
+            }),
+          },
         },
       },
     },
@@ -200,7 +201,7 @@ describe("FoodFormMachine quick input", () => {
 
   it.live("submits valid values to its owner and declines invalid ones", () =>
     Effect.gen(function* () {
-      const owner = yield* Machine.start(FoodFormOwnerMachine);
+      const owner = yield* LocalMachine.start(FoodFormOwnerMachine);
       const foodForm = yield* Effect.flatMap(
         owner.child(FoodFormChild),
         Effect.fromOption

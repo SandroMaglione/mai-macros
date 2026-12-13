@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Domain } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Option, Schema } from "effect";
 
@@ -278,16 +278,17 @@ describe("food search selection", () => {
               invoke: { src: "foodSearch", input: () => ({ foods: [eggs] }) },
               on: {
                 FoodSearchSelected: {
-                  update: "Searching",
-                  data: ({ state, event }) => ({
-                    selections: [...state.selections, event.selection],
-                  }),
+                  update: {
+                    Searching: ({ state, event }) => ({
+                      selections: [...state.selections, event.selection],
+                    }),
+                  },
                 },
               },
             },
           },
         });
-        const owner = yield* Machine.start(OwnerMachine);
+        const owner = yield* LocalMachine.start(OwnerMachine);
         const foodSearch = yield* Effect.flatMap(
           owner.child(FoodSearchChild),
           Effect.fromOption

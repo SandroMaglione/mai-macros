@@ -10,16 +10,16 @@
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsgo --noEmit"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@mai/nutrition": "workspace:^",
-    "@typeonce/effect-machine": "0.46.0",
-    "effect": "4.1.1"
+    "@typeonce/effect-machine": "0.48.0",
+    "effect": "4.2.1"
   },
   "devDependencies": {
-    "@effect/vitest": "4.1.1",
+    "@effect/vitest": "4.2.1",
     "@types/node": "latest",
-    "vitest": "^5.0.5"
+    "vitest": "^5.1.2"
   }
 }

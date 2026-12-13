@@ -7,12 +7,8 @@ nodeLinker: hoisted
 overrides:
   react: "19.3.0"
   react-dom: "19.3.0"
-  react-native: "0.88.1"
+  react-native: "0.88.2"
   "@op-engineering/op-sqlite": "18.2.5"
-
-peerDependencyRules:
-  allowedVersions:
-    "@typeonce/effect-machine-react>scheduler": "0.28.0"
 
 onlyBuiltDependencies:
   - better-sqlite3

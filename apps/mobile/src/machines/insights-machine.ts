@@ -55,34 +55,39 @@ export const InsightsViewMachine = Machine.make({
   }),
   on: {
     SelectChartKind: {
-      update: "root",
-      data: ({ root, event }) => ({ ...root, chartKind: event.chartKind }),
+      update: {
+        root: ({ root, event }) => ({ ...root, chartKind: event.chartKind }),
+      },
     },
     SelectRange: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        dateRange: event.dateRange,
-        rangeDayCount: event.rangeDayCount,
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          dateRange: event.dateRange,
+          rangeDayCount: event.rangeDayCount,
+        }),
+      },
     },
     SelectTab: {
-      update: "root",
-      data: ({ root, event }) => ({ ...root, activeTab: event.tab }),
+      update: {
+        root: ({ root, event }) => ({ ...root, activeTab: event.tab }),
+      },
     },
     SelectWeightChartKind: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        weightChartKind: event.chartKind,
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          weightChartKind: event.chartKind,
+        }),
+      },
     },
     ToggleEstimates: {
-      update: "root",
-      data: ({ root }) => ({
-        ...root,
-        includeEstimates: !root.includeEstimates,
-      }),
+      update: {
+        root: ({ root }) => ({
+          ...root,
+          includeEstimates: !root.includeEstimates,
+        }),
+      },
     },
   },
 });
@@ -252,13 +257,6 @@ export const NutritionInsightsMachine = Machine.make({
         )
       ),
   },
-  branches: {
-    loaded: {
-      failure: { target: "Failure" },
-      loaded: { target: "Loaded" },
-      noPlans: { target: "NoPlans" },
-    },
-  },
 }).handle({
   root: ({ input }) => ({
     dateRange: input.dateRange,
@@ -271,15 +269,20 @@ export const NutritionInsightsMachine = Machine.make({
         src: "loadRange",
         input: ({ root }) => root,
         onDone: {
-          branches: "loaded",
+          branches: [
+            { target: "Failure" },
+            { target: "Loaded" },
+            { target: "NoPlans" },
+          ],
           resolve: ({ output, select }) =>
             Match.value(output).pipe(
               Match.tagsExhaustive({
-                Failure: ({ message }) => select.failure({ data: { message } }),
+                Failure: ({ message }) =>
+                  select.target("Failure", { data: { message } }),
                 Loaded: ({ currentReport }) =>
-                  select.loaded({ data: { currentReport } }),
+                  select.target("Loaded", { data: { currentReport } }),
                 NoPlans: ({ dateKey }) =>
-                  select.noPlans({
+                  select.target("NoPlans", {
                     data: {
                       dateKey,
                       message:

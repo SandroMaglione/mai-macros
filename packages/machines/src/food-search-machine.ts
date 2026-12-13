@@ -408,58 +408,61 @@ export const FoodSearchMachine = Machine.make({
   events: FoodSearchEvents,
   input: FoodSearchInputSchema,
   parent: Machine.optionalParent(FoodSearchParentEvents),
-  branches: {
-    selectFood: { selected: { update: "root" } },
-  },
 }).handle({
   root: ({ input }) => _foodSearchContextFromInput(input),
   on: {
     ChangeFoods: {
-      update: "root",
-      data: ({ root, event }) =>
-        _foodSearchContextFromInput({ ...root, foods: event.foods }),
+      update: {
+        root: ({ root, event }) =>
+          _foodSearchContextFromInput({ ...root, foods: event.foods }),
+      },
     },
     ChangeMacroOrder: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        macroOrder: event.macroOrder,
-        matchingFoods: sortFoodsByMacroOrder({
-          baseOrder: root.baseOrder,
-          foods: filterFoodsByQuery({ foods: root.foods, query: root.query }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
           macroOrder: event.macroOrder,
-          usedFoodIds: root.usedFoodIds,
+          matchingFoods: sortFoodsByMacroOrder({
+            baseOrder: root.baseOrder,
+            foods: filterFoodsByQuery({ foods: root.foods, query: root.query }),
+            macroOrder: event.macroOrder,
+            usedFoodIds: root.usedFoodIds,
+          }),
         }),
-      }),
+      },
     },
     ChangeQuery: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        matchingFoods: sortFoodsByMacroOrder({
-          baseOrder: root.baseOrder,
-          foods: filterFoodsByQuery({ foods: root.foods, query: event.query }),
-          macroOrder: root.macroOrder,
-          usedFoodIds: root.usedFoodIds,
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          matchingFoods: sortFoodsByMacroOrder({
+            baseOrder: root.baseOrder,
+            foods: filterFoodsByQuery({
+              foods: root.foods,
+              query: event.query,
+            }),
+            macroOrder: root.macroOrder,
+            usedFoodIds: root.usedFoodIds,
+          }),
+          query: event.query,
         }),
-        query: event.query,
-      }),
+      },
     },
     ClearSelectedFood: {
-      update: "root",
-      data: ({ root }) => ({ ...root, selectedFoodId: null }),
+      update: { root: ({ root }) => ({ ...root, selectedFoodId: null }) },
     },
     Reset: {
-      update: "root",
-      data: ({ root, event }) =>
-        _foodSearchContextFromInput({
-          ...event,
-          baseOrder: event.baseOrder ?? root.baseOrder,
-          usedFoodIds: event.usedFoodIds ?? root.usedFoodIds,
-        }),
+      update: {
+        root: ({ root, event }) =>
+          _foodSearchContextFromInput({
+            ...event,
+            baseOrder: event.baseOrder ?? root.baseOrder,
+            usedFoodIds: event.usedFoodIds ?? root.usedFoodIds,
+          }),
+      },
     },
     SelectFirstMatchingFood: {
-      branches: "selectFood",
+      branches: [{ update: "root" }],
       resolve: ({ root, parent, select }, enqueue) => {
         const food = root.matchingFoods[0] ?? null;
 
@@ -473,13 +476,13 @@ export const FoodSearchMachine = Machine.make({
           );
         }
 
-        return select.selected({
-          data: { ...root, selectedFoodId: food?.id ?? null },
+        return select.update({
+          root: { ...root, selectedFoodId: food?.id ?? null },
         });
       },
     },
     SelectFood: {
-      branches: "selectFood",
+      branches: [{ update: "root" }],
       resolve: ({ root, event, parent, select }, enqueue) => {
         const food =
           root.foods.find((candidate) => candidate.id === event.foodId) ?? null;
@@ -494,8 +497,8 @@ export const FoodSearchMachine = Machine.make({
           );
         }
 
-        return select.selected({
-          data: { ...root, selectedFoodId: food?.id ?? null },
+        return select.update({
+          root: { ...root, selectedFoodId: food?.id ?? null },
         });
       },
     },

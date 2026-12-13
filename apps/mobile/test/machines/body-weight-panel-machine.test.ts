@@ -3,7 +3,7 @@ import * as Domain from "@mai/nutrition/domain";
 import * as BodyWeightReports from "@mai/nutrition/services/body-weight-reports";
 import * as BodyWeights from "@mai/nutrition/services/body-weights";
 import * as Store from "@mai/nutrition/services/store";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schedule, Schema } from "effect";
 
@@ -164,7 +164,7 @@ describe("BodyWeightEditorMachine", () => {
         dateKey: _dateKey,
         weightKilograms: 81.2,
       });
-      const editor = yield* Machine.start(BodyWeightEditorMachine, {
+      const editor = yield* LocalMachine.start(BodyWeightEditorMachine, {
         dateKey: _dateKey,
         selectedEntry: entry,
       }).pipe(
@@ -226,7 +226,9 @@ describe("BodyWeightImporterMachine", () => {
 
   it.live("explains invalid import rows", () =>
     Effect.gen(function* () {
-      const importer = yield* Machine.start(BodyWeightImporterMachine).pipe(
+      const importer = yield* LocalMachine.start(
+        BodyWeightImporterMachine
+      ).pipe(
         Effect.provide(
           Layer.mock(BodyWeights.BodyWeights, {
             importBatch: ({ input }) =>
@@ -312,7 +314,7 @@ describe("BodyWeightRouteMachine", () => {
       });
       const ranges: BodyWeights.BodyWeightRangeInput[] = [];
       const saved: BodyWeights.SaveBodyWeightInput[] = [];
-      const route = yield* Machine.start(
+      const route = yield* LocalMachine.start(
         BodyWeightRouteMachine,
         _routeInput
       ).pipe(
@@ -384,7 +386,7 @@ describe("BodyWeightRouteMachine", () => {
     Effect.gen(function* () {
       const imported: BodyWeights.ImportBodyWeightsInput[] = [];
       const reports: BodyWeightReports.GetBodyWeightReportRangeInput[] = [];
-      const route = yield* Machine.start(
+      const route = yield* LocalMachine.start(
         BodyWeightRouteMachine,
         _routeInput
       ).pipe(
@@ -467,7 +469,7 @@ describe("BodyWeightRouteMachine", () => {
   it.live("navigates months and reports month load failures", () =>
     Effect.gen(function* () {
       const ranges: BodyWeights.BodyWeightRangeInput[] = [];
-      const route = yield* Machine.start(
+      const route = yield* LocalMachine.start(
         BodyWeightRouteMachine,
         _routeInput
       ).pipe(
@@ -529,7 +531,7 @@ describe("BodyWeightRouteMachine", () => {
   it.live("shows a load failure and recovers on reload", () =>
     Effect.gen(function* () {
       const attempts: number[] = [];
-      const route = yield* Machine.start(BodyWeightRouteMachine, {
+      const route = yield* LocalMachine.start(BodyWeightRouteMachine, {
         ..._routeInput,
         reportDayCount: 7,
       }).pipe(

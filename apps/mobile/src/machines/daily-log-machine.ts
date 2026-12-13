@@ -207,13 +207,6 @@ export const DailyLogRouteMachine = Machine.make({
         });
       }),
   },
-  branches: {
-    loaded: {
-      noMealPlans: { target: "Redirected", title: "No meal plans" },
-      recorded: { target: "Recorded", title: "Recorded day" },
-      unrecorded: { target: "Unrecorded", title: "Unrecorded day" },
-    },
-  },
 }).handle({
   root: ({ input }) => ({ dateKey: input.dateKey }),
   initial: { target: "Loading" },
@@ -223,16 +216,22 @@ export const DailyLogRouteMachine = Machine.make({
         src: "loadDailyLog",
         input: ({ root }) => root.dateKey,
         onDone: {
-          branches: "loaded",
+          branches: [
+            { target: "Redirected" },
+            { target: "Recorded" },
+            { target: "Unrecorded" },
+          ],
           resolve: ({ output, select }) =>
             Match.value(output).pipe(
               Match.tagsExhaustive({
                 NoMealPlans: ({ dateKey }) =>
-                  select.noMealPlans({ data: { dateKey } }),
+                  select.target("Redirected", { data: { dateKey } }),
                 Recorded: ({ data }) =>
-                  select.recorded({ data: { data, message: null } }),
+                  select.target("Recorded", { data: { data, message: null } }),
                 Unrecorded: ({ data }) =>
-                  select.unrecorded({ data: { data, message: null } }),
+                  select.target("Unrecorded", {
+                    data: { data, message: null },
+                  }),
               })
             ),
         },
@@ -249,7 +248,7 @@ export const DailyLogRouteMachine = Machine.make({
       invoke: {
         src: "redirectToNewPlan",
         input: ({ state }) => state.dateKey,
-        onDone: { none: true },
+        onDone: { stay: true },
       },
     },
     Recorded: {
@@ -264,28 +263,33 @@ export const DailyLogRouteMachine = Machine.make({
                 ) &&
                 ancestors.Recorded.data.day.dailyLog.waterServings === null,
               target: "Recorded.Deleting",
-              update: "Recorded",
-              data: ({ ancestors }) => ({
-                target: undefined,
-                update: { ...ancestors.Recorded, message: null },
-              }),
+              update: {
+                Recorded: ({ ancestors }) => ({
+                  ...ancestors.Recorded,
+                  message: null,
+                }),
+              },
             },
             Reload: { target: "Loading" },
             SetDayMode: {
               target: "Recorded.UpdatingMode",
-              update: "Recorded",
-              data: ({ ancestors, event }) => ({
-                target: { mode: event.mode },
-                update: { ...ancestors.Recorded, message: null },
-              }),
+              update: {
+                Recorded: ({ ancestors }) => ({
+                  ...ancestors.Recorded,
+                  message: null,
+                }),
+              },
+              data: ({ event }) => ({ mode: event.mode }),
             },
             SetWaterServings: {
               target: "Recorded.UpdatingWater",
-              update: "Recorded",
-              data: ({ ancestors, event }) => ({
-                target: { waterServings: event.waterServings },
-                update: { ...ancestors.Recorded, message: null },
-              }),
+              update: {
+                Recorded: ({ ancestors }) => ({
+                  ...ancestors.Recorded,
+                  message: null,
+                }),
+              },
+              data: ({ event }) => ({ waterServings: event.waterServings }),
             },
           },
         },
@@ -300,14 +304,12 @@ export const DailyLogRouteMachine = Machine.make({
             },
             onFailure: {
               target: "Recorded.Ready",
-              update: "Recorded",
-              data: ({ ancestors }) => ({
-                target: undefined,
-                update: {
+              update: {
+                Recorded: ({ ancestors }) => ({
                   ...ancestors.Recorded,
                   message: "Could not delete this day. Please try again.",
-                },
-              }),
+                }),
+              },
             },
           },
         },
@@ -320,28 +322,24 @@ export const DailyLogRouteMachine = Machine.make({
             }),
             onDone: {
               target: "Recorded.Ready",
-              update: "Recorded",
-              data: ({ ancestors, output }) => ({
-                target: undefined,
-                update: {
+              update: {
+                Recorded: ({ ancestors, output }) => ({
                   data: {
                     ...ancestors.Recorded.data,
                     day: { ...ancestors.Recorded.data.day, dailyLog: output },
                   },
                   message: null,
-                },
-              }),
+                }),
+              },
             },
             onFailure: {
               target: "Recorded.Ready",
-              update: "Recorded",
-              data: ({ ancestors }) => ({
-                target: undefined,
-                update: {
+              update: {
+                Recorded: ({ ancestors }) => ({
                   ...ancestors.Recorded,
                   message: "Could not change this day mode. Please try again.",
-                },
-              }),
+                }),
+              },
             },
           },
         },
@@ -354,28 +352,24 @@ export const DailyLogRouteMachine = Machine.make({
             }),
             onDone: {
               target: "Recorded.Ready",
-              update: "Recorded",
-              data: ({ ancestors, output }) => ({
-                target: undefined,
-                update: {
+              update: {
+                Recorded: ({ ancestors, output }) => ({
                   data: {
                     ...ancestors.Recorded.data,
                     day: { ...ancestors.Recorded.data.day, dailyLog: output },
                   },
                   message: null,
-                },
-              }),
+                }),
+              },
             },
             onFailure: {
               target: "Recorded.Ready",
-              update: "Recorded",
-              data: ({ ancestors }) => ({
-                target: undefined,
-                update: {
+              update: {
+                Recorded: ({ ancestors }) => ({
                   ...ancestors.Recorded,
                   message: "Could not update daily water. Please try again.",
-                },
-              }),
+                }),
+              },
             },
           },
         },
@@ -389,19 +383,20 @@ export const DailyLogRouteMachine = Machine.make({
             CreateDay: { target: "Unrecorded.Creating" },
             Reload: { target: "Loading" },
             SelectPlan: {
-              update: "Unrecorded",
-              data: ({ ancestors, event }) => ({
-                data: {
-                  _tag: "UnrecordedDay" as const,
-                  day: {
+              update: {
+                Unrecorded: ({ ancestors, event }) => ({
+                  data: {
                     _tag: "UnrecordedDay" as const,
-                    dateKey: ancestors.Unrecorded.data.day.dateKey,
-                    plans: ancestors.Unrecorded.data.day.plans,
-                    selectedPlan: event.plan,
+                    day: {
+                      _tag: "UnrecordedDay" as const,
+                      dateKey: ancestors.Unrecorded.data.day.dateKey,
+                      plans: ancestors.Unrecorded.data.day.plans,
+                      selectedPlan: event.plan,
+                    },
                   },
-                },
-                message: null,
-              }),
+                  message: null,
+                }),
+              },
             },
           },
         },
@@ -418,14 +413,12 @@ export const DailyLogRouteMachine = Machine.make({
             },
             onFailure: {
               target: "Unrecorded.Ready",
-              update: "Unrecorded",
-              data: ({ ancestors }) => ({
-                target: undefined,
-                update: {
+              update: {
+                Unrecorded: ({ ancestors }) => ({
                   ...ancestors.Unrecorded,
                   message: "Could not create this day. Please try again.",
-                },
-              }),
+                }),
+              },
             },
           },
         },

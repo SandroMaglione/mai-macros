@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { FoodSearchMachine } from "@mai/machines";
 import { DailyLogs, Domain, Foods, MealEntries, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import type { Href } from "expo-router";
@@ -91,7 +91,7 @@ const _replaced = () => {
 describe("AddMealFoodLoaderMachine", () => {
   it.live("loads the meal label, foods and usage for a recorded day", () =>
     Effect.gen(function* () {
-      const loader = yield* Machine.start(AddMealFoodLoaderMachine, {
+      const loader = yield* LocalMachine.start(AddMealFoodLoaderMachine, {
         dateKey: pastDateKey,
         meal: dinnerMealId,
       });
@@ -127,7 +127,7 @@ describe("AddMealFoodLoaderMachine", () => {
     Effect.gen(function* () {
       const today = Domain.DateKey.make(todayDateKey());
       const opened: string[] = [];
-      const loader = yield* Machine.start(AddMealFoodLoaderMachine, {
+      const loader = yield* LocalMachine.start(AddMealFoodLoaderMachine, {
         dateKey: today,
         meal: breakfastMealId,
       }).pipe(
@@ -171,7 +171,7 @@ describe("AddMealFoodLoaderMachine", () => {
         readonly meal: Domain.MealId;
       }) =>
         Effect.gen(function* () {
-          const loader = yield* Machine.start(AddMealFoodLoaderMachine, {
+          const loader = yield* LocalMachine.start(AddMealFoodLoaderMachine, {
             dateKey: pastDateKey,
             meal,
           });
@@ -217,7 +217,7 @@ describe("AddMealFoodLoaderMachine", () => {
   it.live("redirects to plan creation when there are no meal plans", () =>
     Effect.gen(function* () {
       const navigation = _replaced();
-      const loader = yield* Machine.start(AddMealFoodLoaderMachine, {
+      const loader = yield* LocalMachine.start(AddMealFoodLoaderMachine, {
         dateKey: pastDateKey,
         meal: breakfastMealId,
       }).pipe(Effect.provide(navigation.layer));
@@ -328,7 +328,10 @@ describe("AddMealFoodMachine", () => {
           id: "44444444-4444-4444-8444-444444444444",
           mealId: breakfastMealId,
         });
-        const machine = yield* Machine.start(AddMealFoodMachine, data).pipe(
+        const machine = yield* LocalMachine.start(
+          AddMealFoodMachine,
+          data
+        ).pipe(
           Effect.provide(
             Layer.mergeAll(
               navigation.layer,
@@ -403,7 +406,7 @@ describe("AddMealFoodMachine", () => {
         id: "44444444-4444-4444-8444-444444444444",
         mealId: breakfastMealId,
       });
-      const machine = yield* Machine.start(AddMealFoodMachine, {
+      const machine = yield* LocalMachine.start(AddMealFoodMachine, {
         ...data,
         dateKey: today,
       }).pipe(
@@ -441,7 +444,7 @@ describe("AddMealFoodMachine", () => {
   it.live("shows a notice when the meal entry cannot be created", () =>
     Effect.gen(function* () {
       const { data, eggs } = yield* _fixtures;
-      const machine = yield* Machine.start(AddMealFoodMachine, data).pipe(
+      const machine = yield* LocalMachine.start(AddMealFoodMachine, data).pipe(
         Effect.provide(
           Layer.mergeAll(
             _replaced().layer,
@@ -478,7 +481,7 @@ describe("AddMealFoodMachine", () => {
   it.live("clears the child selection when returning to food search", () =>
     Effect.gen(function* () {
       const { data, eggs } = yield* _fixtures;
-      const machine = yield* Machine.start(AddMealFoodMachine, data).pipe(
+      const machine = yield* LocalMachine.start(AddMealFoodMachine, data).pipe(
         Effect.provide(_replaced().layer),
         Effect.provide(Layer.mock(MealEntries.MealEntries, {}))
       );

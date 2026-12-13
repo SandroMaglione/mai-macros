@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Domain } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Schema } from "effect";
 
@@ -38,7 +38,7 @@ describe("MealPlanFormMachine", () => {
     () =>
       Effect.gen(function* () {
         const initialPlan = yield* _initialPlan;
-        const form = yield* Machine.start(MealPlanFormMachine, {
+        const form = yield* LocalMachine.start(MealPlanFormMachine, {
           initialPlan,
         });
 

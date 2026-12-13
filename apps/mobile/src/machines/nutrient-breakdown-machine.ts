@@ -21,15 +21,15 @@ export const NutrientBreakdownMachine = Machine.make({
   root: { expanded: false, includeEstimates: true },
   on: {
     ToggleEstimates: {
-      update: "root",
-      data: ({ root }) => ({
-        ...root,
-        includeEstimates: !root.includeEstimates,
-      }),
+      update: {
+        root: ({ root }) => ({
+          ...root,
+          includeEstimates: !root.includeEstimates,
+        }),
+      },
     },
     ToggleExpanded: {
-      update: "root",
-      data: ({ root }) => ({ ...root, expanded: !root.expanded }),
+      update: { root: ({ root }) => ({ ...root, expanded: !root.expanded }) },
     },
   },
 });

@@ -267,17 +267,6 @@ export const PlansMachine = Machine.make({
         });
       }),
   },
-  branches: {
-    loaded: {
-      invalidRoute: { target: "InvalidRoute" },
-      noMealPlans: { target: "NoMealPlans" },
-      ready: { target: "Loaded" },
-    },
-    changePlan: {
-      unrecordedDay: { update: "Loaded" },
-      changing: { target: "Loaded.ChangingPlan", update: "Loaded" },
-    },
-  },
 }).handle({
   root: ({ input }) => ({ dateKey: input.dateKey, source: input.source }),
   initial: { target: "Loading" },
@@ -287,15 +276,19 @@ export const PlansMachine = Machine.make({
         src: "loadRouteData",
         input: ({ root }) => root.dateKey,
         onDone: {
-          branches: "loaded",
+          branches: [
+            { target: "InvalidRoute" },
+            { target: "NoMealPlans" },
+            { target: "Loaded" },
+          ],
           resolve: ({ output, select }) =>
             output._tag === "InvalidRoute"
-              ? select.invalidRoute()
+              ? select.target("InvalidRoute")
               : output._tag === "NoMealPlans"
-                ? select.noMealPlans({
+                ? select.target("NoMealPlans", {
                     data: { redirectDateKey: output.redirectDateKey },
                   })
-                : select.ready({
+                : select.target("Loaded", {
                     data: {
                       activeTab: 0,
                       data: output.data,
@@ -308,7 +301,7 @@ export const PlansMachine = Machine.make({
       },
     },
     InvalidRoute: {
-      invoke: { src: "replaceHome", onDone: { none: true } },
+      invoke: { src: "replaceHome", onDone: { stay: true } },
     },
     NoMealPlans: {
       invoke: {
@@ -318,7 +311,7 @@ export const PlansMachine = Machine.make({
           returnDateKey: root.dateKey,
           source: root.source,
         }),
-        onDone: { none: true },
+        onDone: { stay: true },
       },
     },
     Loaded: {
@@ -327,11 +320,14 @@ export const PlansMachine = Machine.make({
         Ready: {
           on: {
             ChangePlan: {
-              branches: "changePlan",
+              branches: [
+                { update: "Loaded" },
+                { target: "Loaded.ChangingPlan", update: "Loaded" },
+              ],
               resolve: ({ containingState, event, select }) =>
                 containingState.data.day._tag === "UnrecordedDay"
-                  ? select.unrecordedDay({
-                      data: {
+                  ? select.update({
+                      Loaded: {
                         ...containingState,
                         data: {
                           ...containingState.data,
@@ -345,57 +341,64 @@ export const PlansMachine = Machine.make({
                         notice: null,
                       },
                     })
-                  : select.changing({
+                  : select.target("Loaded.ChangingPlan", {
                       data: { planId: event.plan.id },
-                      update: { data: { ...containingState, notice: null } },
+                      update: { Loaded: { ...containingState, notice: null } },
                     }),
             },
             ClearEditPlan: {
-              update: "Loaded",
-              data: ({ containingState }) => ({
-                ...containingState,
-                editingPlan: null,
-                notice: null,
-              }),
+              update: {
+                Loaded: ({ containingState }) => ({
+                  ...containingState,
+                  editingPlan: null,
+                  notice: null,
+                }),
+              },
             },
             CreatePlan: {
               target: "Loaded.SavingPlan",
-              update: "Loaded",
-              data: ({ containingState, event }) => ({
-                target: {
-                  request: { action: "create", input: event.input },
-                },
-                update: { ...containingState, notice: null },
+              update: {
+                Loaded: ({ containingState }) => ({
+                  ...containingState,
+                  notice: null,
+                }),
+              },
+              data: ({ event }) => ({
+                request: { action: "create", input: event.input },
               }),
             },
             RevisePlan: {
               target: "Loaded.SavingPlan",
-              update: "Loaded",
-              data: ({ containingState, event }) => ({
-                target: {
-                  request: {
-                    action: "revise",
-                    input: event.input,
-                    planId: event.plan.id,
-                  },
+              update: {
+                Loaded: ({ containingState }) => ({
+                  ...containingState,
+                  notice: null,
+                }),
+              },
+              data: ({ event }) => ({
+                request: {
+                  action: "revise",
+                  input: event.input,
+                  planId: event.plan.id,
                 },
-                update: { ...containingState, notice: null },
               }),
             },
             SelectEditPlan: {
-              update: "Loaded",
-              data: ({ containingState, event }) => ({
-                ...containingState,
-                editingPlan: event.plan,
-                notice: null,
-              }),
+              update: {
+                Loaded: ({ containingState, event }) => ({
+                  ...containingState,
+                  editingPlan: event.plan,
+                  notice: null,
+                }),
+              },
             },
             SelectTab: {
-              update: "Loaded",
-              data: ({ containingState, event }) => ({
-                ...containingState,
-                activeTab: event.index,
-              }),
+              update: {
+                Loaded: ({ containingState, event }) => ({
+                  ...containingState,
+                  activeTab: event.index,
+                }),
+              },
             },
           },
         },
@@ -408,26 +411,22 @@ export const PlansMachine = Machine.make({
             }),
             onDone: {
               target: "Loaded.Ready",
-              update: "Loaded",
-              data: ({ containingState, output }) => ({
-                target: undefined,
-                update: {
+              update: {
+                Loaded: ({ containingState, output }) => ({
                   ...containingState,
                   data: { ...containingState.data, day: output },
                   notice: "Plan changed.",
-                },
-              }),
+                }),
+              },
             },
             onFailure: {
               target: "Loaded.Ready",
-              update: "Loaded",
-              data: ({ containingState }) => ({
-                target: undefined,
-                update: {
+              update: {
+                Loaded: ({ containingState }) => ({
                   ...containingState,
                   notice: "Could not change plan. Please try again.",
-                },
-              }),
+                }),
+              },
             },
           },
         },
@@ -441,10 +440,8 @@ export const PlansMachine = Machine.make({
             }),
             onDone: {
               target: "Loaded.Ready",
-              update: "Loaded",
-              data: ({ containingState, output }) => ({
-                target: undefined,
-                update:
+              update: {
+                Loaded: ({ containingState, output }) =>
                   output._tag === "Failed"
                     ? { ...containingState, notice: output.notice }
                     : {
@@ -453,7 +450,7 @@ export const PlansMachine = Machine.make({
                         editingPlan: output.editingPlan,
                         notice: output.notice,
                       },
-              }),
+              },
             },
           },
         },

@@ -3,7 +3,7 @@ import * as EventDomain from "@mai/event-tracking/domain";
 import * as RecordableEventsService from "@mai/event-tracking/services/recordable-events";
 import * as RecordedEventsService from "@mai/event-tracking/services/recorded-events";
 import * as EventStore from "@mai/event-tracking/services/store";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import {
   Array,
@@ -145,7 +145,7 @@ const _isReady = (snapshot: EventTrackerSnapshot) =>
   EventTrackerStates.matches(snapshot, "Loaded.Ready");
 
 const _startLoaded = Effect.gen(function* () {
-  const machine = yield* Machine.start(EventTrackerMachine, {
+  const machine = yield* LocalMachine.start(EventTrackerMachine, {
     todayDateKey: _todayDateKey,
   });
 
@@ -314,7 +314,7 @@ describe("EventTrackerMachine loading", () => {
     Effect.gen(function* () {
       const fixtures = yield* _fixtures;
       const attempts = yield* Ref.make(0);
-      const machine = yield* Machine.start(EventTrackerMachine, {
+      const machine = yield* LocalMachine.start(EventTrackerMachine, {
         todayDateKey: _todayDateKey,
       }).pipe(
         Effect.provide(

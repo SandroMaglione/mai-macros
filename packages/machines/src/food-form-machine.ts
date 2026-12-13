@@ -275,38 +275,36 @@ export const FoodFormMachine = Machine.make({
     syncQuickInputFromFields: Schema.Boolean,
   }),
   parent: Machine.optionalParent(FoodFormParentEvents),
-  branches: {
-    submit: { submitted: { none: true } },
-  },
 }).handle({
   root: ({ input }) => _foodFormContextFromInput(input),
   on: {
     LoadFood: {
-      update: "root",
-      data: ({ root, event }) =>
-        _foodFormContextFromInput({
-          initialFood: event.food,
-          syncQuickInputFromFields: root.syncQuickInputFromFields,
-        }),
+      update: {
+        root: ({ root, event }) =>
+          _foodFormContextFromInput({
+            initialFood: event.food,
+            syncQuickInputFromFields: root.syncQuickInputFromFields,
+          }),
+      },
     },
     Reset: {
-      update: "root",
-      data: ({ root }) =>
-        _foodFormContextFromInput({
-          initialFood: null,
-          syncQuickInputFromFields: root.syncQuickInputFromFields,
-        }),
+      update: {
+        root: ({ root }) =>
+          _foodFormContextFromInput({
+            initialFood: null,
+            syncQuickInputFromFields: root.syncQuickInputFromFields,
+          }),
+      },
     },
     Submit: {
-      branches: "submit",
-      declinable: true,
-      resolve: ({ root, parent, select, decline }, enqueue) => {
+      branches: [{ stay: true }, { decline: true }],
+      resolve: ({ root, parent, select }, enqueue) => {
         if (
           parent === undefined ||
           !foodPortionFormValuesAreValid({ portions: root.portions }) ||
           !foodInitialPriceFormValuesAreValid({ formValues: root.formValues })
         ) {
-          return decline();
+          return select.decline();
         }
 
         enqueue.sendTo(
@@ -319,112 +317,120 @@ export const FoodFormMachine = Machine.make({
           })
         );
 
-        return select.submitted();
+        return select.stay();
       },
     },
     AddPortion: {
-      update: "root",
-      data: ({ root }) => ({
-        ...root,
-        portions: [...root.portions, { name: "", amount: "", unit: "g" }],
-      }),
+      update: {
+        root: ({ root }) => ({
+          ...root,
+          portions: [...root.portions, { name: "", amount: "", unit: "g" }],
+        }),
+      },
     },
     ChangePortion: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        portions: root.portions.map((portion, index) =>
-          index !== event.index
-            ? portion
-            : event.field === "unit"
-              ? {
-                  ...portion,
-                  unit: measurementUnitByValue[event.value] ?? portion.unit,
-                }
-              : event.field === "name"
-                ? { ...portion, name: event.value }
-                : { ...portion, amount: event.value }
-        ),
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          portions: root.portions.map((portion, index) =>
+            index !== event.index
+              ? portion
+              : event.field === "unit"
+                ? {
+                    ...portion,
+                    unit: measurementUnitByValue[event.value] ?? portion.unit,
+                  }
+                : event.field === "name"
+                  ? { ...portion, name: event.value }
+                  : { ...portion, amount: event.value }
+          ),
+        }),
+      },
     },
     RemovePortion: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        portions: root.portions.filter(
-          (_portion, index) => index !== event.index
-        ),
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          portions: root.portions.filter(
+            (_portion, index) => index !== event.index
+          ),
+        }),
+      },
     },
     ChangeFormValue: {
-      update: "root",
-      data: ({ root, event }) => {
-        const formValues = {
-          ...root.formValues,
-          [event.name]: event.value,
-        };
-        const quickInput = root.syncQuickInputFromFields
-          ? FoodQuickInput.formatFoodQuickInput({ values: formValues })
-          : root.quickInput;
+      update: {
+        root: ({ root, event }) => {
+          const formValues = {
+            ...root.formValues,
+            [event.name]: event.value,
+          };
+          const quickInput = root.syncQuickInputFromFields
+            ? FoodQuickInput.formatFoodQuickInput({ values: formValues })
+            : root.quickInput;
 
-        return {
-          ...root,
-          formValues,
-          numberWarnings: foodNumberWarningsFromFormValues({ formValues }),
-          quickInput,
-          quickInputParseResult: root.syncQuickInputFromFields
-            ? Effect.runSync(
-                FoodQuickInput.parseFoodQuickInput({ input: quickInput })
-              )
-            : root.quickInputParseResult,
-        };
+          return {
+            ...root,
+            formValues,
+            numberWarnings: foodNumberWarningsFromFormValues({ formValues }),
+            quickInput,
+            quickInputParseResult: root.syncQuickInputFromFields
+              ? Effect.runSync(
+                  FoodQuickInput.parseFoodQuickInput({ input: quickInput })
+                )
+              : root.quickInputParseResult,
+          };
+        },
       },
     },
     ChangeQuickInput: {
-      update: "root",
-      data: ({ root, event }) => {
-        const quickInputParseResult = Effect.runSync(
-          FoodQuickInput.parseFoodQuickInput({ input: event.input })
-        );
-        const { partial } = quickInputParseResult;
-        const formValues = {
-          name: partial.name ?? "",
-          brand: partial.brand ?? "",
-          energyKcal:
-            partial.energyKcal === undefined ? "" : `${partial.energyKcal}`,
-          proteinGrams:
-            partial.proteinGrams === undefined ? "" : `${partial.proteinGrams}`,
-          carbsGrams:
-            partial.carbsGrams === undefined ? "" : `${partial.carbsGrams}`,
-          fatGrams: partial.fatGrams === undefined ? "" : `${partial.fatGrams}`,
-          fiberGrams:
-            partial.fiberGrams === undefined ? "" : `${partial.fiberGrams}`,
-          sugarGrams:
-            partial.sugarGrams === undefined ? "" : `${partial.sugarGrams}`,
-          saturatedFatGrams:
-            partial.saturatedFatGrams === undefined
-              ? ""
-              : `${partial.saturatedFatGrams}`,
-          saltGrams:
-            partial.saltGrams === undefined ? "" : `${partial.saltGrams}`,
-          initialPriceValue: root.formValues.initialPriceValue,
-          initialPriceQuantity: root.formValues.initialPriceQuantity,
-          initialPriceQuantityUnit: root.formValues.initialPriceQuantityUnit,
-          nutritionReferenceAmount: root.formValues.nutritionReferenceAmount,
-          nutritionReferenceUnit: root.formValues.nutritionReferenceUnit,
-          conversionMassAmount: root.formValues.conversionMassAmount,
-          conversionMassUnit: root.formValues.conversionMassUnit,
-          conversionVolumeAmount: root.formValues.conversionVolumeAmount,
-          conversionVolumeUnit: root.formValues.conversionVolumeUnit,
-        } satisfies FoodFormValues;
+      update: {
+        root: ({ root, event }) => {
+          const quickInputParseResult = Effect.runSync(
+            FoodQuickInput.parseFoodQuickInput({ input: event.input })
+          );
+          const { partial } = quickInputParseResult;
+          const formValues = {
+            name: partial.name ?? "",
+            brand: partial.brand ?? "",
+            energyKcal:
+              partial.energyKcal === undefined ? "" : `${partial.energyKcal}`,
+            proteinGrams:
+              partial.proteinGrams === undefined
+                ? ""
+                : `${partial.proteinGrams}`,
+            carbsGrams:
+              partial.carbsGrams === undefined ? "" : `${partial.carbsGrams}`,
+            fatGrams:
+              partial.fatGrams === undefined ? "" : `${partial.fatGrams}`,
+            fiberGrams:
+              partial.fiberGrams === undefined ? "" : `${partial.fiberGrams}`,
+            sugarGrams:
+              partial.sugarGrams === undefined ? "" : `${partial.sugarGrams}`,
+            saturatedFatGrams:
+              partial.saturatedFatGrams === undefined
+                ? ""
+                : `${partial.saturatedFatGrams}`,
+            saltGrams:
+              partial.saltGrams === undefined ? "" : `${partial.saltGrams}`,
+            initialPriceValue: root.formValues.initialPriceValue,
+            initialPriceQuantity: root.formValues.initialPriceQuantity,
+            initialPriceQuantityUnit: root.formValues.initialPriceQuantityUnit,
+            nutritionReferenceAmount: root.formValues.nutritionReferenceAmount,
+            nutritionReferenceUnit: root.formValues.nutritionReferenceUnit,
+            conversionMassAmount: root.formValues.conversionMassAmount,
+            conversionMassUnit: root.formValues.conversionMassUnit,
+            conversionVolumeAmount: root.formValues.conversionVolumeAmount,
+            conversionVolumeUnit: root.formValues.conversionVolumeUnit,
+          } satisfies FoodFormValues;
 
-        return {
-          ...root,
-          formValues,
-          numberWarnings: foodNumberWarningsFromFormValues({ formValues }),
-          quickInput: event.input,
-          quickInputParseResult,
-        };
+          return {
+            ...root,
+            formValues,
+            numberWarnings: foodNumberWarningsFromFormValues({ formValues }),
+            quickInput: event.input,
+            quickInputParseResult,
+          };
+        },
       },
     },
   },

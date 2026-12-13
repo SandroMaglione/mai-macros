@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Domain from "@mai/nutrition/domain";
 import * as BodyWeights from "@mai/nutrition/services/body-weights";
 import * as Store from "@mai/nutrition/services/store";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Schema } from "effect";
 
@@ -65,7 +65,7 @@ describe("DailyBodyWeightMachine", () => {
       const updated = yield* _entry({ weightKilograms: 79.25 });
       const saved: BodyWeights.SaveBodyWeightInput[] = [];
       const deleted: BodyWeights.BodyWeightDateKeyInput[] = [];
-      const machine = yield* Machine.start(DailyBodyWeightMachine, {
+      const machine = yield* LocalMachine.start(DailyBodyWeightMachine, {
         dateKey: _dateKey,
       }).pipe(
         Effect.provide(
@@ -133,7 +133,7 @@ describe("DailyBodyWeightMachine", () => {
 
   it.live("reports validation and storage failures inline", () =>
     Effect.gen(function* () {
-      const machine = yield* Machine.start(DailyBodyWeightMachine, {
+      const machine = yield* LocalMachine.start(DailyBodyWeightMachine, {
         dateKey: _dateKey,
       }).pipe(
         Effect.provide(
@@ -198,7 +198,7 @@ describe("DailyBodyWeightMachine", () => {
     Effect.gen(function* () {
       const existing = yield* _entry({ weightKilograms: 81 });
       const attempts: number[] = [];
-      const machine = yield* Machine.start(DailyBodyWeightMachine, {
+      const machine = yield* LocalMachine.start(DailyBodyWeightMachine, {
         dateKey: _dateKey,
       }).pipe(
         Effect.provide(

@@ -28,4 +28,4 @@ State machines use `@typeonce/effect-machine`.
 
 Use `.repos/effect` to inspect Effect APIs.
 
-Use `node_modules/@typeonce/effect-machine` (`README.md`, `docs/`, `src/`) to inspect the installed effect-machine APIs when state machine implementation details are unclear. The JSDoc examples in its `.d.ts` files may be stale; prefer the README and `docs/`.
+Use `node_modules/@typeonce/effect-machine` (`AGENTS.md`, `ai-docs/`, `src/`) to inspect the installed effect-machine APIs when state machine implementation details are unclear. Its `AGENTS.md` is generated for the installed version; prefer it to the JSDoc examples in the `.d.ts` files.

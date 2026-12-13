@@ -186,8 +186,7 @@ export const BackupExportMachine = Machine.make({
   initial: { target: "Idle" },
   on: {
     ChangeBackupName: {
-      update: "root",
-      data: ({ event }) => ({ backupName: event.backupName }),
+      update: { root: ({ event }) => ({ backupName: event.backupName }) },
     },
   },
   states: {
@@ -463,12 +462,6 @@ export const CatalogImportMachine = Machine.make({
         };
       }),
   },
-  branches: {
-    previewed: {
-      canceled: { target: "Idle" },
-      preview: { target: "CatalogPreview" },
-    },
-  },
 }).handle({
   initial: { target: "Idle" },
   states: {
@@ -479,13 +472,13 @@ export const CatalogImportMachine = Machine.make({
       invoke: {
         src: "previewCatalogImportFile",
         onDone: {
-          branches: "previewed",
+          branches: [{ target: "Idle" }, { target: "CatalogPreview" }],
           resolve: ({ output, select }) =>
             Match.value(output).pipe(
               Match.tagsExhaustive({
-                Canceled: () => select.canceled(),
+                Canceled: () => select.target("Idle"),
                 Previewed: ({ candidates, catalogJson, selectedFoodIds }) =>
-                  select.preview({
+                  select.target("CatalogPreview", {
                     data: {
                       catalogJson,
                       previewCandidates: candidates,
@@ -508,25 +501,26 @@ export const CatalogImportMachine = Machine.make({
       initial: { target: "CatalogPreview.SelectFoods" },
       on: {
         ToggleCatalogFood: {
-          update: "CatalogPreview",
-          data: ({ state, event }) => ({
-            ...state,
-            selectedFoodIds: Option.match(
-              Array.findFirst(
-                state.previewCandidates,
-                (candidate) =>
-                  candidate.food.id === event.foodId &&
-                  candidate.selection.selectable
+          update: {
+            CatalogPreview: ({ state, event }) => ({
+              ...state,
+              selectedFoodIds: Option.match(
+                Array.findFirst(
+                  state.previewCandidates,
+                  (candidate) =>
+                    candidate.food.id === event.foodId &&
+                    candidate.selection.selectable
+                ),
+                {
+                  onNone: () => state.selectedFoodIds,
+                  onSome: () =>
+                    HashSet.has(state.selectedFoodIds, event.foodId)
+                      ? HashSet.remove(state.selectedFoodIds, event.foodId)
+                      : HashSet.add(state.selectedFoodIds, event.foodId),
+                }
               ),
-              {
-                onNone: () => state.selectedFoodIds,
-                onSome: () =>
-                  HashSet.has(state.selectedFoodIds, event.foodId)
-                    ? HashSet.remove(state.selectedFoodIds, event.foodId)
-                    : HashSet.add(state.selectedFoodIds, event.foodId),
-              }
-            ),
-          }),
+            }),
+          },
         },
       },
       states: {

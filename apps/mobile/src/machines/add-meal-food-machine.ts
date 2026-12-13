@@ -114,13 +114,6 @@ export const AddMealFoodLoaderMachine = Machine.make({
         });
       }),
   },
-  branches: {
-    loaded: {
-      failed: { target: "Failed" },
-      ready: { target: "Ready" },
-      redirecting: { target: "Redirecting" },
-    },
-  },
 }).handle({
   root: ({ input }) => ({ dateKey: input.dateKey, meal: input.meal }),
   initial: { target: "Loading" },
@@ -130,19 +123,23 @@ export const AddMealFoodLoaderMachine = Machine.make({
         src: "load",
         input: ({ root }) => ({ dateKey: root.dateKey, meal: root.meal }),
         onDone: {
-          branches: "loaded",
+          branches: [
+            { target: "Failed" },
+            { target: "Ready" },
+            { target: "Redirecting" },
+          ],
           resolve: ({ output, select }) =>
             Match.value(output).pipe(
               Match.tagsExhaustive({
                 InvalidRoute: () =>
-                  select.failed({
+                  select.target("Failed", {
                     data: { message: "Could not find this meal." },
                   }),
                 NoMealPlans: ({ dateKey }) =>
-                  select.redirecting({ data: { dateKey } }),
-                Ready: ({ data }) => select.ready({ data: { data } }),
+                  select.target("Redirecting", { data: { dateKey } }),
+                Ready: ({ data }) => select.target("Ready", { data: { data } }),
                 UnrecordedDay: () =>
-                  select.failed({
+                  select.target("Failed", {
                     data: { message: "Create this day before adding food." },
                   }),
               })
@@ -248,15 +245,6 @@ export const AddMealFoodMachine = Machine.make({
             });
       }),
   },
-  branches: {
-    foodSearchSelected: {
-      quantity: { target: "Logging.Quantity", update: "root" },
-      selecting: { update: "root" },
-    },
-    clearSelectedFood: {
-      selecting: { target: "Logging.SelectingFood" },
-    },
-  },
 }).handle({
   root: ({ input }) => ({
     dateKey: input.dateKey,
@@ -297,10 +285,13 @@ export const AddMealFoodMachine = Machine.make({
         SelectingFood: {
           on: {
             FoodSearchSelected: {
-              branches: "foodSearchSelected",
+              branches: [
+                { target: "Logging.Quantity", update: "root" },
+                { update: "root" },
+              ],
               resolve: ({ event, root, select }) => {
                 if (event.food === null) {
-                  return select.selecting({ data: { ...root, notice: null } });
+                  return select.update({ root: { ...root, notice: null } });
                 }
 
                 const mealUsage = findFoodUsage({
@@ -320,10 +311,10 @@ export const AddMealFoodMachine = Machine.make({
                         quantity: mealUsage?.latestQuantity,
                       });
 
-                return select.quantity({
+                return select.target("Logging.Quantity", {
                   data: { selectedFood: event.food },
                   update: {
-                    data: { ...root, ...quantitySelection, notice: null },
+                    root: { ...root, ...quantitySelection, notice: null },
                   },
                 });
               },
@@ -336,43 +327,47 @@ export const AddMealFoodMachine = Machine.make({
             Entering: {
               on: {
                 ChangeAccuracy: {
-                  update: "root",
-                  data: ({ root, event }) => ({
-                    ...root,
-                    quantityAccuracy: event.accuracy,
-                  }),
+                  update: {
+                    root: ({ root, event }) => ({
+                      ...root,
+                      quantityAccuracy: event.accuracy,
+                    }),
+                  },
                 },
                 ChangeQuantity: {
-                  update: "root",
-                  data: ({ root, event }) => ({
-                    ...root,
-                    quantityAmount: event.quantityAmount,
-                  }),
+                  update: {
+                    root: ({ root, event }) => ({
+                      ...root,
+                      quantityAmount: event.quantityAmount,
+                    }),
+                  },
                 },
                 SelectMeasurementUnit: {
-                  update: "root",
-                  data: ({ root, event }) => ({
-                    ...root,
-                    portionId: null,
-                    quantityUnit: event.unit,
-                  }),
+                  update: {
+                    root: ({ root, event }) => ({
+                      ...root,
+                      portionId: null,
+                      quantityUnit: event.unit,
+                    }),
+                  },
                 },
                 SelectPortion: {
-                  update: "root",
-                  data: ({ root, event }) => ({
-                    ...root,
-                    portionId: event.portionId,
-                  }),
+                  update: {
+                    root: ({ root, event }) => ({
+                      ...root,
+                      portionId: event.portionId,
+                    }),
+                  },
                 },
                 ClearSelectedFood: {
-                  branches: "clearSelectedFood",
+                  branches: [{ target: "Logging.SelectingFood" }],
                   resolve: ({ select }, enqueue) => {
                     enqueue.sendTo(
                       FoodSearchMachine.FoodSearchChild,
                       FoodSearchMachine.FoodSearchEvents.ClearSelectedFood()
                     );
 
-                    return select.selecting();
+                    return select.target("Logging.SelectingFood");
                   },
                 },
                 Submit: {
@@ -399,11 +394,12 @@ export const AddMealFoodMachine = Machine.make({
                 onDone: { target: "Logging.Quantity.Submitted" },
                 onFailure: {
                   target: "Logging.Quantity.Entering",
-                  update: "root",
-                  data: ({ root, error }) => ({
-                    target: undefined,
-                    update: { ...root, notice: _addMealEntryNotice(error) },
-                  }),
+                  update: {
+                    root: ({ root, error }) => ({
+                      ...root,
+                      notice: _addMealEntryNotice(error),
+                    }),
+                  },
                 },
               },
             },
@@ -411,7 +407,7 @@ export const AddMealFoodMachine = Machine.make({
               invoke: {
                 src: "replaceAfterSubmit",
                 input: ({ root }) => root.dateKey,
-                onDone: { none: true },
+                onDone: { stay: true },
               },
             },
           },

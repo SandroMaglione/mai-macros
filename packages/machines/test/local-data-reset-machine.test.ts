@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { LocalData as NutritionLocalData } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option } from "effect";
 
@@ -137,7 +137,7 @@ describe("LocalDataResetMachine", () => {
     const restarts: string[] = [];
 
     return Effect.gen(function* () {
-      const reset = yield* Machine.start(LocalDataResetMachine);
+      const reset = yield* LocalMachine.start(LocalDataResetMachine);
 
       yield* reset.send(LocalDataResetEvents.Begin());
       yield* reset.send(
@@ -163,7 +163,7 @@ describe("LocalDataResetMachine", () => {
       const restarts: string[] = [];
 
       return Effect.gen(function* () {
-        const reset = yield* Machine.start(LocalDataResetMachine);
+        const reset = yield* LocalMachine.start(LocalDataResetMachine);
 
         yield* reset.send(LocalDataResetEvents.Begin());
         yield* reset.send(

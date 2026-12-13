@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { DailyLogs, Domain, Foods, MealEntries, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option } from "effect";
 import type { Href } from "expo-router";
@@ -73,7 +73,7 @@ const _loaderLayer = Effect.gen(function* () {
 describe("EditMealEntryLoaderMachine", () => {
   it.live("loads the catalog entry with its food and meal label", () =>
     Effect.gen(function* () {
-      const loader = yield* Machine.start(EditMealEntryLoaderMachine, {
+      const loader = yield* LocalMachine.start(EditMealEntryLoaderMachine, {
         dateKey: pastDateKey,
         meal: breakfastMealId,
         mealEntryId,
@@ -107,7 +107,7 @@ describe("EditMealEntryLoaderMachine", () => {
   it.live("redirects home when the entry is not in the requested meal", () =>
     Effect.gen(function* () {
       const navigation = _navigation();
-      const loader = yield* Machine.start(EditMealEntryLoaderMachine, {
+      const loader = yield* LocalMachine.start(EditMealEntryLoaderMachine, {
         dateKey: pastDateKey,
         meal: dinnerMealId,
         mealEntryId,
@@ -183,7 +183,10 @@ describe("EditMealEntryMachine", () => {
       const { data, mealEntry } = yield* _fixtures;
       const navigation = _navigation();
       const revised: MealEntries.ReviseMealEntryInput[] = [];
-      const machine = yield* Machine.start(EditMealEntryMachine, data).pipe(
+      const machine = yield* LocalMachine.start(
+        EditMealEntryMachine,
+        data
+      ).pipe(
         Effect.provide(
           Layer.mergeAll(
             navigation.layer,
@@ -235,7 +238,10 @@ describe("EditMealEntryMachine", () => {
       const { data, mealEntry } = yield* _fixtures;
       const navigation = _navigation();
       const deleted: MealEntries.DeleteMealEntryInput[] = [];
-      const machine = yield* Machine.start(EditMealEntryMachine, data).pipe(
+      const machine = yield* LocalMachine.start(
+        EditMealEntryMachine,
+        data
+      ).pipe(
         Effect.provide(
           Layer.mergeAll(
             navigation.layer,
@@ -269,7 +275,10 @@ describe("EditMealEntryMachine", () => {
   it.live("explains mutation failures and stays editable", () =>
     Effect.gen(function* () {
       const { data } = yield* _fixtures;
-      const machine = yield* Machine.start(EditMealEntryMachine, data).pipe(
+      const machine = yield* LocalMachine.start(
+        EditMealEntryMachine,
+        data
+      ).pipe(
         Effect.provide(
           Layer.mergeAll(
             _navigation().layer,

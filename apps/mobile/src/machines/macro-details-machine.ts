@@ -148,14 +148,6 @@ export const MacroDetailsRouteMachine = Machine.make({
         });
       }),
   },
-  branches: {
-    loaded: {
-      invalidRoute: { target: "Failed", title: "Meal not in plan" },
-      noMealPlans: { target: "Redirected", title: "No meal plans" },
-      ready: { target: "Ready", title: "Details loaded" },
-      unrecordedDay: { target: "Failed", title: "Day not created" },
-    },
-  },
 }).handle({
   root: ({ input }) => ({ dateKey: input.dateKey, meal: input.meal }),
   initial: { target: "Loading" },
@@ -165,19 +157,23 @@ export const MacroDetailsRouteMachine = Machine.make({
         src: "loadMacroDetails",
         input: ({ root }) => ({ dateKey: root.dateKey, meal: root.meal }),
         onDone: {
-          branches: "loaded",
+          branches: [
+            { target: "Failed" },
+            { target: "Redirected" },
+            { target: "Ready" },
+          ],
           resolve: ({ output, select }) =>
             Match.value(output).pipe(
               Match.tagsExhaustive({
                 InvalidRoute: () =>
-                  select.invalidRoute({
+                  select.target("Failed", {
                     data: { message: "Could not find this meal." },
                   }),
                 NoMealPlans: ({ dateKey }) =>
-                  select.noMealPlans({ data: { dateKey } }),
-                Ready: ({ data }) => select.ready({ data: { data } }),
+                  select.target("Redirected", { data: { dateKey } }),
+                Ready: ({ data }) => select.target("Ready", { data: { data } }),
                 UnrecordedDay: () =>
-                  select.unrecordedDay({
+                  select.target("Failed", {
                     data: {
                       message: "Create this day before viewing details.",
                     },
@@ -201,7 +197,7 @@ export const MacroDetailsRouteMachine = Machine.make({
       invoke: {
         src: "redirectToNewPlan",
         input: ({ state }) => state.dateKey,
-        onDone: { none: true },
+        onDone: { stay: true },
       },
     },
   },
@@ -237,25 +233,26 @@ export const MacroDetailsSelectionMachine = Machine.make({
   root: { includeEstimates: true, selectedMetricName: null },
   on: {
     ClearSelection: {
-      update: "root",
-      data: ({ root }) => ({ ...root, selectedMetricName: null }),
+      update: { root: ({ root }) => ({ ...root, selectedMetricName: null }) },
     },
     SelectMetric: {
-      update: "root",
-      data: ({ root, event }) => ({
-        ...root,
-        selectedMetricName:
-          root.selectedMetricName === event.metricName
-            ? null
-            : event.metricName,
-      }),
+      update: {
+        root: ({ root, event }) => ({
+          ...root,
+          selectedMetricName:
+            root.selectedMetricName === event.metricName
+              ? null
+              : event.metricName,
+        }),
+      },
     },
     ToggleEstimates: {
-      update: "root",
-      data: ({ root }) => ({
-        ...root,
-        includeEstimates: !root.includeEstimates,
-      }),
+      update: {
+        root: ({ root }) => ({
+          ...root,
+          includeEstimates: !root.includeEstimates,
+        }),
+      },
     },
   },
 });

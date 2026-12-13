@@ -17,8 +17,7 @@ export const ChartDateLabelMachine = Machine.make({
   root: () => ({ dayIndex: null }),
   on: {
     Select: {
-      update: "root",
-      data: ({ event }) => ({ dayIndex: event.dayIndex }),
+      update: { root: ({ event }) => ({ dayIndex: event.dayIndex }) },
     },
   },
 });

@@ -170,14 +170,6 @@ export const FoodEditorMachine = Machine.make({
         });
       }),
   },
-  branches: {
-    chooseCopy: {
-      copy: { target: "Editor.Loaded.CopyForm", update: "root" },
-    },
-    chooseEdit: {
-      edit: { target: "Editor.Loaded.EditFormWarning", update: "root" },
-    },
-  },
 }).handle({
   root: ({ input }) => ({ foodId: input.foodId, message: null }),
   initial: { target: "Editor" },
@@ -199,11 +191,12 @@ export const FoodEditorMachine = Machine.make({
             },
             onFailure: {
               target: "Editor.LoadFailed",
-              update: "root",
-              data: ({ root }) => ({
-                target: undefined,
-                update: { ...root, message: foodEditorLoadFailedMessage },
-              }),
+              update: {
+                root: ({ root }) => ({
+                  ...root,
+                  message: foodEditorLoadFailedMessage,
+                }),
+              },
             },
           },
         },
@@ -211,11 +204,7 @@ export const FoodEditorMachine = Machine.make({
           on: {
             Retry: {
               target: "Editor.Loading",
-              update: "root",
-              data: ({ root }) => ({
-                target: undefined,
-                update: { ...root, message: null },
-              }),
+              update: { root: ({ root }) => ({ ...root, message: null }) },
             },
           },
         },
@@ -228,18 +217,16 @@ export const FoodEditorMachine = Machine.make({
               on: {
                 DeleteFood: {
                   target: "Editor.Loaded.Deleting",
-                  update: "root",
+                  update: { root: ({ root }) => ({ ...root, message: null }) },
                   guard: ({ ancestors }) =>
                     ancestors["Editor.Loaded"].food.origin === "user" &&
                     ancestors["Editor.Loaded"].usage.mealEntryCount === 0,
-                  data: ({ root }) => ({
-                    target: undefined,
-                    update: { ...root, message: null },
-                  }),
                 },
                 Refresh: { target: "Editor.Loading" },
                 ChooseCopy: {
-                  branches: "chooseCopy",
+                  branches: [
+                    { target: "Editor.Loaded.CopyForm", update: "root" },
+                  ],
                   resolve: ({ ancestors, root, select }, enqueue) => {
                     enqueue.sendTo(
                       FoodFormMachine.FoodFormChild,
@@ -248,19 +235,21 @@ export const FoodEditorMachine = Machine.make({
                       })
                     );
 
-                    return select.copy({
-                      update: { data: { ...root, message: null } },
+                    return select.target("Editor.Loaded.CopyForm", {
+                      update: { root: { ...root, message: null } },
                     });
                   },
                 },
                 ChooseEdit: {
-                  branches: "chooseEdit",
-                  declinable: true,
-                  resolve: ({ ancestors, root, select, decline }, enqueue) => {
+                  branches: [
+                    { target: "Editor.Loaded.EditFormWarning", update: "root" },
+                    { decline: true },
+                  ],
+                  resolve: ({ ancestors, root, select }, enqueue) => {
                     const { food } = ancestors["Editor.Loaded"];
 
                     if (food.origin === "app-default") {
-                      return decline();
+                      return select.decline();
                     }
 
                     enqueue.sendTo(
@@ -268,8 +257,8 @@ export const FoodEditorMachine = Machine.make({
                       FoodFormMachine.FoodFormEvents.LoadFood({ food })
                     );
 
-                    return select.edit({
-                      update: { data: { ...root, message: null } },
+                    return select.target("Editor.Loaded.EditFormWarning", {
+                      update: { root: { ...root, message: null } },
                     });
                   },
                 },
@@ -282,15 +271,13 @@ export const FoodEditorMachine = Machine.make({
                 onDone: { target: "Editor.Deleted" },
                 onFailure: {
                   target: "Editor.Loading",
-                  update: "root",
-                  data: ({ root }) => ({
-                    target: undefined,
-                    update: {
+                  update: {
+                    root: ({ root }) => ({
                       ...root,
                       message:
                         "Could not delete this food. Only unused foods you created can be removed.",
-                    },
-                  }),
+                    }),
+                  },
                 },
               },
             },
@@ -299,11 +286,8 @@ export const FoodEditorMachine = Machine.make({
                 BackToChoice: { target: "Editor.Loaded.ChoosingAction" },
                 AcknowledgeEdit: {
                   target: "Editor.Loaded.EditForm",
-                  update: "root",
-                  data: ({ root }) => ({
-                    target: { draft: null },
-                    update: { ...root, message: null },
-                  }),
+                  update: { root: ({ root }) => ({ ...root, message: null }) },
+                  data: () => ({ draft: null }),
                 },
               },
             },
@@ -311,19 +295,12 @@ export const FoodEditorMachine = Machine.make({
               on: {
                 BackToChoice: {
                   target: "Editor.Loaded.ChoosingAction",
-                  update: "root",
-                  data: ({ root }) => ({
-                    target: undefined,
-                    update: { ...root, message: null },
-                  }),
+                  update: { root: ({ root }) => ({ ...root, message: null }) },
                 },
                 FoodFormSubmitted: {
                   target: "Editor.Loaded.ReviewingCopy",
-                  update: "root",
-                  data: ({ event, root }) => ({
-                    target: { draft: event.input },
-                    update: { ...root, message: null },
-                  }),
+                  update: { root: ({ root }) => ({ ...root, message: null }) },
+                  data: ({ event }) => ({ draft: event.input }),
                 },
               },
             },
@@ -331,19 +308,12 @@ export const FoodEditorMachine = Machine.make({
               on: {
                 BackToChoice: {
                   target: "Editor.Loaded.ChoosingAction",
-                  update: "root",
-                  data: ({ root }) => ({
-                    target: undefined,
-                    update: { ...root, message: null },
-                  }),
+                  update: { root: ({ root }) => ({ ...root, message: null }) },
                 },
                 FoodFormSubmitted: {
                   target: "Editor.Loaded.PreviewingEdit",
-                  update: "root",
-                  data: ({ event, root }) => ({
-                    target: { draft: event.input },
-                    update: { ...root, message: null },
-                  }),
+                  update: { root: ({ root }) => ({ ...root, message: null }) },
+                  data: ({ event }) => ({ draft: event.input }),
                 },
               },
             },
@@ -356,22 +326,18 @@ export const FoodEditorMachine = Machine.make({
                 }),
                 onDone: {
                   target: "Editor.Loaded.ReviewingEdit",
-                  update: "root",
-                  data: ({ root, state }) => ({
-                    target: { draft: state.draft },
-                    update: { ...root, message: null },
-                  }),
+                  update: { root: ({ root }) => ({ ...root, message: null }) },
+                  data: ({ state }) => ({ draft: state.draft }),
                 },
                 onFailure: {
                   target: "Editor.Loaded.EditForm",
-                  update: "root",
-                  data: ({ error, root, state }) => ({
-                    target: { draft: state.draft },
-                    update: {
+                  update: {
+                    root: ({ error, root }) => ({
                       ...root,
                       message: _foodMutationErrorMessage({ error }),
-                    },
-                  }),
+                    }),
+                  },
+                  data: ({ state }) => ({ draft: state.draft }),
                 },
               },
             },
@@ -396,28 +362,26 @@ export const FoodEditorMachine = Machine.make({
                 }),
                 onDone: {
                   target: "Editor.Completed",
-                  update: "root",
-                  data: ({ output, root }) => ({
-                    target: { food: output.food },
-                    update: {
+                  update: {
+                    root: ({ output, root }) => ({
                       ...root,
                       message:
                         output.revisedMealEntryCount === 0
                           ? "Food updated. No previous meal entries changed."
                           : `Food updated across ${output.revisedMealEntryCount} previous meal ${output.revisedMealEntryCount === 1 ? "entry" : "entries"}.`,
-                    },
-                  }),
+                    }),
+                  },
+                  data: ({ output }) => ({ food: output.food }),
                 },
                 onFailure: {
                   target: "Editor.Loaded.EditForm",
-                  update: "root",
-                  data: ({ error, root, state }) => ({
-                    target: { draft: state.draft },
-                    update: {
+                  update: {
+                    root: ({ error, root }) => ({
                       ...root,
                       message: _foodMutationErrorMessage({ error }),
-                    },
-                  }),
+                    }),
+                  },
+                  data: ({ state }) => ({ draft: state.draft }),
                 },
               },
             },
@@ -439,26 +403,24 @@ export const FoodEditorMachine = Machine.make({
                 }),
                 onDone: {
                   target: "Editor.Completed",
-                  update: "root",
-                  data: ({ output, root }) => ({
-                    target: { food: output },
-                    update: {
+                  update: {
+                    root: ({ root }) => ({
                       ...root,
                       message:
                         "Food copy created. Previous meal entries were unchanged.",
-                    },
-                  }),
+                    }),
+                  },
+                  data: ({ output }) => ({ food: output }),
                 },
                 onFailure: {
                   target: "Editor.Loaded.ReviewingCopy",
-                  update: "root",
-                  data: ({ error, root, state }) => ({
-                    target: { draft: state.draft },
-                    update: {
+                  update: {
+                    root: ({ error, root }) => ({
                       ...root,
                       message: _foodMutationErrorMessage({ error }),
-                    },
-                  }),
+                    }),
+                  },
+                  data: ({ state }) => ({ draft: state.draft }),
                 },
               },
             },

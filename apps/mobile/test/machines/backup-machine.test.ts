@@ -9,7 +9,7 @@ import {
 import { AnalysisDatabase } from "@mai/nutrition/services/analysis-database";
 import { AnalysisExportError } from "@mai/nutrition/services/analysis-documentation";
 import { BackupFileTransfer, Gzip } from "@mai/services";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Array, Effect, Layer, Option, Schema } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
@@ -174,7 +174,7 @@ describe("AnalysisExportMachine", () => {
     const device = _makeDevice();
 
     return Effect.gen(function* () {
-      const machine = yield* Machine.start(AnalysisExportMachine);
+      const machine = yield* LocalMachine.start(AnalysisExportMachine);
 
       yield* machine.send(AnalysisExportEvents.Export());
       const success = yield* Machine.waitFor(machine, ({ state }) =>
@@ -197,7 +197,7 @@ describe("AnalysisExportMachine", () => {
     const device = _makeDevice();
 
     return Effect.gen(function* () {
-      const machine = yield* Machine.start(AnalysisExportMachine);
+      const machine = yield* LocalMachine.start(AnalysisExportMachine);
 
       yield* machine.send(AnalysisExportEvents.Export());
       const failed = yield* Machine.waitFor(machine, ({ state }) =>
@@ -265,7 +265,7 @@ describe("BackupExportMachine", () => {
       const device = _makeDevice();
 
       return Effect.gen(function* () {
-        const machine = yield* Machine.start(BackupExportMachine);
+        const machine = yield* LocalMachine.start(BackupExportMachine);
 
         yield* machine.send(
           BackupExportEvents.ChangeBackupName({ backupName: " My Backup! " })
@@ -305,7 +305,7 @@ describe("BackupExportMachine", () => {
     const device = _makeDevice();
 
     return Effect.gen(function* () {
-      const machine = yield* Machine.start(BackupExportMachine);
+      const machine = yield* LocalMachine.start(BackupExportMachine);
 
       yield* machine.send(BackupExportEvents.ExportBackup());
       const failed = yield* Machine.waitFor(machine, ({ state }) =>
@@ -381,7 +381,7 @@ describe("BackupImportMachine", () => {
           )
         );
 
-        const machine = yield* Machine.start(BackupImportMachine);
+        const machine = yield* LocalMachine.start(BackupImportMachine);
 
         yield* machine.send(BackupImportEvents.ImportFile());
         const success = yield* Machine.waitFor(machine, ({ state }) =>
@@ -412,7 +412,7 @@ describe("BackupImportMachine", () => {
     const device = _makeDevice();
 
     return Effect.gen(function* () {
-      const machine = yield* Machine.start(BackupImportMachine);
+      const machine = yield* LocalMachine.start(BackupImportMachine);
 
       yield* machine.send(BackupImportEvents.ImportFile());
       const success = yield* Machine.waitFor(machine, ({ state }) =>
@@ -442,7 +442,7 @@ describe("BackupImportMachine", () => {
     );
 
     return Effect.gen(function* () {
-      const machine = yield* Machine.start(BackupImportMachine);
+      const machine = yield* LocalMachine.start(BackupImportMachine);
 
       yield* machine.send(BackupImportEvents.ImportFile());
       const failed = yield* Machine.waitFor(machine, ({ state }) =>
@@ -485,7 +485,7 @@ describe("CatalogExportMachine", () => {
     return Effect.gen(function* () {
       device.foods.push(yield* _food);
 
-      const machine = yield* Machine.start(CatalogExportMachine);
+      const machine = yield* LocalMachine.start(CatalogExportMachine);
 
       yield* machine.send(CatalogExportEvents.ExportCatalog());
       const success = yield* Machine.waitFor(machine, ({ state }) =>
@@ -557,7 +557,7 @@ describe("CatalogImportMachine", () => {
     const device = _makeDevice();
 
     return Effect.gen(function* () {
-      const machine = yield* Machine.start(CatalogImportMachine);
+      const machine = yield* LocalMachine.start(CatalogImportMachine);
 
       yield* machine.send(CatalogImportEvents.OpenPreviewCatalogImportFile());
       yield* Machine.waitFor(machine, ({ state }) =>
@@ -594,7 +594,7 @@ describe("CatalogImportMachine", () => {
           )
         );
 
-        const machine = yield* Machine.start(CatalogImportMachine);
+        const machine = yield* LocalMachine.start(CatalogImportMachine);
         yield* machine.send(CatalogImportEvents.OpenPreviewCatalogImportFile());
         const preview = yield* Machine.waitFor(machine, ({ state }) =>
           CatalogImportStates.matches(state, "CatalogPreview.SelectFoods")
@@ -667,7 +667,7 @@ describe("CatalogImportMachine", () => {
     );
 
     return Effect.gen(function* () {
-      const machine = yield* Machine.start(CatalogImportMachine);
+      const machine = yield* LocalMachine.start(CatalogImportMachine);
 
       yield* machine.send(CatalogImportEvents.OpenPreviewCatalogImportFile());
       const failed = yield* Machine.waitFor(machine, ({ state }) =>

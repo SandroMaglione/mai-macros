@@ -68,9 +68,6 @@ export const ManageFoodsMachine = Machine.make({
         });
       }),
   },
-  branches: {
-    foodSearchSelected: { openFood: { target: "Searching.OpeningFood" } },
-  },
 }).handle({
   root: ({ input }) => ({
     dateKey: input.dateKey,
@@ -93,11 +90,10 @@ export const ManageFoodsMachine = Machine.make({
       },
       on: {
         FoodSearchSelected: {
-          branches: "foodSearchSelected",
-          declinable: true,
-          resolve: ({ event, select, decline }, enqueue) => {
+          branches: [{ target: "Searching.OpeningFood" }, { decline: true }],
+          resolve: ({ event, select }, enqueue) => {
             if (event.food === null) {
-              return decline();
+              return select.decline();
             }
 
             enqueue.sendTo(
@@ -105,7 +101,9 @@ export const ManageFoodsMachine = Machine.make({
               FoodSearchMachine.FoodSearchEvents.ClearSelectedFood()
             );
 
-            return select.openFood({ data: { foodId: event.food.id } });
+            return select.target("Searching.OpeningFood", {
+              data: { foodId: event.food.id },
+            });
           },
         },
       },

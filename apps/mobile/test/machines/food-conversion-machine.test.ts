@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Domain, Foods, Measurements, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schema } from "effect";
 
@@ -52,7 +52,7 @@ describe("FoodConversionLoaderMachine", () => {
   it.live("loads the food and retries after a failure", () =>
     Effect.gen(function* () {
       const attempts: string[] = [];
-      const loader = yield* Machine.start(FoodConversionLoaderMachine, {
+      const loader = yield* LocalMachine.start(FoodConversionLoaderMachine, {
         foodId,
       }).pipe(
         Effect.provide(
@@ -184,7 +184,7 @@ describe("FoodConversionMachine", () => {
       const usage = yield* _usage(2);
       const previews: Foods.SetFoodMassVolumeConversionInput[] = [];
       const saves: Foods.SetFoodMassVolumeConversionInput[] = [];
-      const editor = yield* Machine.start(FoodConversionMachine, {
+      const editor = yield* LocalMachine.start(FoodConversionMachine, {
         food,
         usage,
       }).pipe(
@@ -254,7 +254,7 @@ describe("FoodConversionMachine", () => {
 
   it.live("reports an incompatible conversion from the preview", () =>
     Effect.gen(function* () {
-      const editor = yield* Machine.start(FoodConversionMachine, {
+      const editor = yield* LocalMachine.start(FoodConversionMachine, {
         food: yield* _food(_conversion),
         usage: yield* _usage(2),
       }).pipe(
@@ -289,7 +289,7 @@ describe("FoodConversionMachine", () => {
   it.live("removes a conversion without a preview for unused foods", () =>
     Effect.gen(function* () {
       const food = yield* _food(_conversion);
-      const editor = yield* Machine.start(FoodConversionMachine, {
+      const editor = yield* LocalMachine.start(FoodConversionMachine, {
         food,
         usage: yield* _usage(0),
       }).pipe(

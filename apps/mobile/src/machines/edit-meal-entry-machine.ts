@@ -105,12 +105,6 @@ export const EditMealEntryLoaderMachine = Machine.make({
       yield* navigation.replace("/");
     }),
   },
-  branches: {
-    loaded: {
-      invalidRoute: { target: "InvalidRoute" },
-      ready: { target: "Ready" },
-    },
-  },
 }).handle({
   root: ({ input }) => ({
     dateKey: input.dateKey,
@@ -128,17 +122,17 @@ export const EditMealEntryLoaderMachine = Machine.make({
           mealEntryId: root.mealEntryId,
         }),
         onDone: {
-          branches: "loaded",
+          branches: [{ target: "InvalidRoute" }, { target: "Ready" }],
           resolve: ({ output, select }) =>
             output._tag === "Ready"
-              ? select.ready({ data: { data: output.data } })
-              : select.invalidRoute(),
+              ? select.target("Ready", { data: { data: output.data } })
+              : select.target("InvalidRoute"),
         },
         onFailure: { target: "InvalidRoute" },
       },
     },
     InvalidRoute: {
-      invoke: { src: "replaceHome", onDone: { none: true } },
+      invoke: { src: "replaceHome", onDone: { stay: true } },
     },
     Ready: {},
   },
@@ -225,46 +219,45 @@ export const EditMealEntryMachine = Machine.make({
     Ready: {
       on: {
         ChangeAccuracy: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            quantityAccuracy: event.accuracy,
-          }),
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              quantityAccuracy: event.accuracy,
+            }),
+          },
         },
         ChangeQuantity: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            quantityAmount: event.quantityAmount,
-          }),
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              quantityAmount: event.quantityAmount,
+            }),
+          },
         },
         SelectMeasurementUnit: {
-          update: "root",
-          data: ({ root, event }) => ({
-            ...root,
-            portionId: null,
-            quantityUnit: event.unit,
-          }),
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              portionId: null,
+              quantityUnit: event.unit,
+            }),
+          },
         },
         SelectPortion: {
-          update: "root",
-          data: ({ root, event }) => ({ ...root, portionId: event.portionId }),
+          update: {
+            root: ({ root, event }) => ({
+              ...root,
+              portionId: event.portionId,
+            }),
+          },
         },
         Delete: {
           target: "Deleting",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, notice: null },
-          }),
+          update: { root: ({ root }) => ({ ...root, notice: null }) },
         },
         Submit: {
           target: "Saving",
-          update: "root",
-          data: ({ root }) => ({
-            target: undefined,
-            update: { ...root, notice: null },
-          }),
+          update: { root: ({ root }) => ({ ...root, notice: null }) },
         },
       },
     },
@@ -275,17 +268,15 @@ export const EditMealEntryMachine = Machine.make({
         onDone: { target: "Deleted" },
         onFailure: {
           target: "Ready",
-          update: "root",
-          data: ({ root, error }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, error }) => ({
               ...root,
               notice: _mutationNotice({
                 error,
                 fallback: "Could not delete this entry. Please try again.",
               }),
-            },
-          }),
+            }),
+          },
         },
       },
     },
@@ -311,17 +302,15 @@ export const EditMealEntryMachine = Machine.make({
         onDone: { target: "Saved" },
         onFailure: {
           target: "Ready",
-          update: "root",
-          data: ({ root, error }) => ({
-            target: undefined,
-            update: {
+          update: {
+            root: ({ root, error }) => ({
               ...root,
               notice: _mutationNotice({
                 error,
                 fallback: "Could not save this entry. Please try again.",
               }),
-            },
-          }),
+            }),
+          },
         },
       },
     },
@@ -329,14 +318,14 @@ export const EditMealEntryMachine = Machine.make({
       invoke: {
         src: "replaceDay",
         input: ({ root }) => root.data.dateKey,
-        onDone: { none: true },
+        onDone: { stay: true },
       },
     },
     Saved: {
       invoke: {
         src: "replaceDay",
         input: ({ root }) => root.data.dateKey,
-        onDone: { none: true },
+        onDone: { stay: true },
       },
     },
   },

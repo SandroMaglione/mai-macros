@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { MealPlanFormMachine } from "@mai/machines";
 import { DailyLogs, Domain, MealPlans, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Queue, Schema } from "effect";
 import type { Href } from "expo-router";
@@ -70,7 +70,7 @@ const _harness = ({
   });
 
 const _start = ({ source }: { readonly source: "settings" | undefined }) =>
-  Machine.start(PlansMachine, { dateKey: _dateKey, source });
+  LocalMachine.start(PlansMachine, { dateKey: _dateKey, source });
 
 const _loadedValue = ({
   machine,

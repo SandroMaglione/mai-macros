@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Domain, Foods, Store } from "@mai/nutrition";
-import { Machine } from "@typeonce/effect-machine";
+import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schema } from "effect";
 
@@ -41,7 +41,7 @@ const _storeError = new Store.NutritionStoreError({ cause: "unavailable" });
 describe("FoodNutritionLoaderMachine", () => {
   it.live("loads the food and its usage", () =>
     Effect.gen(function* () {
-      const loader = yield* Machine.start(FoodNutritionLoaderMachine, {
+      const loader = yield* LocalMachine.start(FoodNutritionLoaderMachine, {
         foodId,
       });
       const ready = yield* Machine.waitFor(loader, ({ state }) =>
@@ -68,7 +68,7 @@ describe("FoodNutritionLoaderMachine", () => {
   it.live("shows a retryable failure when the food cannot load", () =>
     Effect.gen(function* () {
       const attempts: string[] = [];
-      const loader = yield* Machine.start(FoodNutritionLoaderMachine, {
+      const loader = yield* LocalMachine.start(FoodNutritionLoaderMachine, {
         foodId,
       }).pipe(
         Effect.provide(
@@ -159,7 +159,7 @@ describe("FoodNutritionMachine", () => {
       const food = yield* _food({});
       const usage = yield* _usage;
       const saved: unknown[] = [];
-      const editor = yield* Machine.start(FoodNutritionMachine, {
+      const editor = yield* LocalMachine.start(FoodNutritionMachine, {
         food,
         usage,
       }).pipe(
