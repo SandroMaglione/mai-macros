@@ -3,7 +3,9 @@ import { FoodSearchMachine } from "@mai/machines";
 import { DailyLogs, Domain, Foods, MealEntries, Store } from "@mai/nutrition";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
+import * as NutritionViews from "@mai/nutrition/services/nutrition-views";
+import { DateTime, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import type { Href } from "expo-router";
 
 import { todayDateKey } from "@/lib/date-keys";
@@ -15,6 +17,7 @@ import {
   AddMealFoodStates,
   type AddMealFoodData,
 } from "@/machines/add-meal-food-machine";
+import { DataChanges } from "@/machines/services/data-changes";
 import { Navigation } from "@/machines/services/navigation";
 
 import {
@@ -86,22 +89,31 @@ const _loaderLayer = ({
     DailyLogs.NoMealPlans | Store.NutritionStoreError
   >;
 }) =>
-  Layer.mergeAll(
-    Layer.mock(DailyLogs.DailyLogs, {
-      open: () => day,
-    }),
-    Layer.mock(Foods.Foods, {
-      list: () =>
-        Effect.orDie(makeFood({ id: eggsId, name: "Eggs" })).pipe(
-          Effect.map((food) => [food])
-        ),
-    }),
-    Layer.mock(MealEntries.MealEntries, {
-      listFoodUsage: () => Effect.succeed([]),
-      listRepeatSuggestions: () => Effect.succeed([]),
-    }),
-    Layer.mock(Navigation, {})
+  Layer.provideMerge(
+    NutritionViews.NutritionViews.layer,
+    Layer.mergeAll(
+      Layer.mock(DailyLogs.DailyLogs, {
+        open: () => day,
+      }),
+      Layer.mock(Foods.Foods, {
+        list: () =>
+          Effect.orDie(makeFood({ id: eggsId, name: "Eggs" })).pipe(
+            Effect.map((food) => [food])
+          ),
+      }),
+      Layer.mock(MealEntries.MealEntries, {
+        listFoodUsage: () => Effect.succeed([]),
+        listRepeatSuggestions: () => Effect.succeed([]),
+      }),
+      Layer.mock(Navigation, {}),
+      Layer.mock(NutritionReports.NutritionReports, {})
+    )
   );
+
+const _quietViews = Layer.mergeAll(
+  Layer.mock(NutritionViews.NutritionViews, {}),
+  Layer.succeed(DataChanges, { changes: Stream.never })
+);
 
 const _replaced = () => {
   const replaced: Href[] = [];
@@ -160,21 +172,25 @@ describe("AddMealFoodLoaderMachine", () => {
           meal: breakfastMealId,
         }).pipe(
           Effect.provide(
-            Layer.mergeAll(
-              Layer.mock(DailyLogs.DailyLogs, {
-                open: ({ input }) =>
-                  Effect.sync(() => opened.push(input.dateKey)).pipe(
-                    Effect.andThen(Effect.orDie(makeUnrecordedDay(today)))
-                  ),
-                openOrCreate: () =>
-                  Effect.die("viewing a day must not create it"),
-              }),
-              Layer.mock(Foods.Foods, { list: () => Effect.succeed([]) }),
-              Layer.mock(MealEntries.MealEntries, {
-                listFoodUsage: () => Effect.succeed([]),
-                listRepeatSuggestions: () => Effect.succeed([]),
-              }),
-              Layer.mock(Navigation, {})
+            Layer.provideMerge(
+              NutritionViews.NutritionViews.layer,
+              Layer.mergeAll(
+                Layer.mock(DailyLogs.DailyLogs, {
+                  open: ({ input }) =>
+                    Effect.sync(() => opened.push(input.dateKey)).pipe(
+                      Effect.andThen(Effect.orDie(makeUnrecordedDay(today)))
+                    ),
+                  openOrCreate: () =>
+                    Effect.die("viewing a day must not create it"),
+                }),
+                Layer.mock(Foods.Foods, { list: () => Effect.succeed([]) }),
+                Layer.mock(MealEntries.MealEntries, {
+                  listFoodUsage: () => Effect.succeed([]),
+                  listRepeatSuggestions: () => Effect.succeed([]),
+                }),
+                Layer.mock(Navigation, {}),
+                Layer.mock(NutritionReports.NutritionReports, {})
+              )
             )
           )
         );
@@ -213,6 +229,7 @@ describe("AddMealFoodLoaderMachine", () => {
           | DailyLogs.DailyLogs
           | Foods.Foods
           | MealEntries.MealEntries
+          | NutritionViews.NutritionViews
           | Navigation
         >;
         readonly meal: Domain.MealId;
@@ -391,6 +408,78 @@ describe("AddMealFoodMachine", () => {
   );
 
   it.live(
+    "keeps the typed quantity when another device changes the server's data",
+    () =>
+      Effect.gen(function* () {
+        const { data, eggs } = yield* _fixtures;
+        const banana = yield* makeFood({
+          id: "33333333-3333-4333-8333-333333333333",
+          name: "Banana",
+        });
+        const changes = yield* Queue.unbounded<void>();
+        const views = Layer.mergeAll(
+          Layer.mock(NutritionViews.NutritionViews, {
+            mealLogging: () =>
+              Effect.gen(function* () {
+                const day = yield* Effect.orDie(makeOpenedDay(pastDateKey));
+                return {
+                  day,
+                  foods: [...data.foods, banana],
+                  foodUsage: [...data.foodUsage],
+                  repeats: [],
+                };
+              }),
+          }),
+          Layer.succeed(DataChanges, { changes: Stream.fromQueue(changes) })
+        );
+        const machine = yield* LocalMachine.start(
+          AddMealFoodMachine,
+          data
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              views,
+              _replaced().layer,
+              Layer.mock(MealEntries.MealEntries, {})
+            )
+          )
+        );
+        const foodSearch = yield* Effect.flatMap(
+          machine.child(FoodSearchMachine.FoodSearchChild),
+          Effect.fromOption
+        );
+
+        yield* foodSearch.send(
+          FoodSearchMachine.FoodSearchEvents.SelectFood({ foodId: eggs.id })
+        );
+        yield* Machine.waitFor(machine, ({ state }) =>
+          AddMealFoodStates.matches(state, "Logging.Quantity.Entering")
+        );
+        yield* machine.send(
+          AddMealFoodEvents.ChangeQuantity({ quantityAmount: "15" })
+        );
+        yield* Queue.offer(changes, undefined);
+        const refreshed = yield* Machine.waitFor(machine, ({ state }) =>
+          state.value.foods.some((food) => food.id === banana.id)
+        );
+
+        expect(
+          AddMealFoodStates.matches(
+            refreshed.state,
+            "Logging.Quantity.Entering"
+          )
+        ).toBe(true);
+        expect(refreshed.state.value.quantityAmount).toBe("15");
+        expect(refreshed.state.value.repeat).toBeNull();
+
+        const search = yield* foodSearch.state;
+        expect(search.value.matchingFoods.map(({ id }) => id)).toContain(
+          banana.id
+        );
+      }).pipe(Effect.scoped)
+  );
+
+  it.live(
     "selects a food through the search child, submits it and returns to the day",
     () =>
       Effect.gen(function* () {
@@ -409,6 +498,7 @@ describe("AddMealFoodMachine", () => {
         ).pipe(
           Effect.provide(
             Layer.mergeAll(
+              _quietViews,
               navigation.layer,
               Layer.mock(MealEntries.MealEntries, {
                 create: ({ input }) =>
@@ -487,6 +577,7 @@ describe("AddMealFoodMachine", () => {
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
+            _quietViews,
             navigation.layer,
             Layer.mock(MealEntries.MealEntries, {
               create: () =>
@@ -522,6 +613,7 @@ describe("AddMealFoodMachine", () => {
       const machine = yield* LocalMachine.start(AddMealFoodMachine, data).pipe(
         Effect.provide(
           Layer.mergeAll(
+            _quietViews,
             _replaced().layer,
             Layer.mock(MealEntries.MealEntries, {
               create: () =>
@@ -558,7 +650,9 @@ describe("AddMealFoodMachine", () => {
       const { data, eggs } = yield* _fixtures;
       const machine = yield* LocalMachine.start(AddMealFoodMachine, data).pipe(
         Effect.provide(_replaced().layer),
-        Effect.provide(Layer.mock(MealEntries.MealEntries, {}))
+        Effect.provide(
+          Layer.merge(_quietViews, Layer.mock(MealEntries.MealEntries, {}))
+        )
       );
       const foodSearch = yield* Effect.flatMap(
         machine.child(FoodSearchMachine.FoodSearchChild),
@@ -604,6 +698,7 @@ describe("AddMealFoodMachine", () => {
         ).pipe(
           Effect.provide(
             Layer.mergeAll(
+              _quietViews,
               navigation.layer,
               Layer.mock(MealEntries.MealEntries, {
                 create: ({ input }) =>
@@ -682,6 +777,7 @@ describe("AddMealFoodMachine", () => {
         ).pipe(
           Effect.provide(
             Layer.mergeAll(
+              _quietViews,
               navigation.layer,
               Layer.mock(MealEntries.MealEntries, {
                 copyToMeal: ({ input }) =>
@@ -726,6 +822,7 @@ describe("AddMealFoodMachine", () => {
       const machine = yield* LocalMachine.start(AddMealFoodMachine, data).pipe(
         Effect.provide(
           Layer.mergeAll(
+            _quietViews,
             _replaced().layer,
             Layer.mock(MealEntries.MealEntries, {
               copyToMeal: () =>

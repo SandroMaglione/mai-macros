@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { RpcClientError } from "effect/rpc/RpcClientError";
+import { RpcClientDefect, RpcClientError } from "effect/rpc/RpcClientError";
 
 import { Forbidden, Unauthenticated, WriteFailed } from "../errors.ts";
 
@@ -20,6 +20,18 @@ export const asStoreFailure =
           error instanceof Forbidden ||
           error instanceof WriteFailed,
         (cause) => Effect.fail(toStoreError(cause))
+      ),
+      Effect.catchDefect((defect) =>
+        Effect.fail(
+          toStoreError(
+            new RpcClientError({
+              reason: new RpcClientDefect({
+                message: "The server answer could not be read.",
+                cause: defect,
+              }),
+            })
+          )
+        )
       )
     );
 

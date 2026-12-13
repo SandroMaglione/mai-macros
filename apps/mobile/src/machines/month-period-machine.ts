@@ -4,9 +4,11 @@ import * as PeriodSummary from "@mai/nutrition/period-summary";
 import * as BodyWeightReports from "@mai/nutrition/services/body-weight-reports";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
 import { Machine } from "@typeonce/effect-machine";
-import { DateTime, Effect, Match, Schema } from "effect";
+import { remoteFailureMessage } from "@mai/api/client/failure";
+import { DateTime, Effect, Match, Schema, Stream } from "effect";
 
 import { dateKeyFromDate } from "../lib/date-keys.ts";
+import { reloadOnDataChange } from "./services/data-changes.ts";
 
 export const MonthRangeDayCount = Schema.Literals([30, 90, 365]);
 
@@ -50,79 +52,89 @@ export const MonthPeriodEvents = Machine.events({
   SelectRange: { rangeDayCount: MonthRangeDayCount },
 });
 
+const _loadRange = ({
+  rangeDayCount,
+}: {
+  readonly rangeDayCount: MonthRangeDayCount;
+}) =>
+  Effect.gen(function* () {
+    const todayDateKey = yield* Schema.decodeEffect(Domain.DateKey)(
+      dateKeyFromDate({ date: yield* DateTime.nowAsDate })
+    );
+    const range = yield* PeriodSummary.trailingPeriodRange({
+      dayCount: rangeDayCount,
+      endDateKey: todayDateKey,
+    });
+    const averagesRange = {
+      endDateKey: range.endDateKey,
+      startDateKey: yield* DateKeyArithmetic.shiftDateKey({
+        dateKey: range.startDateKey,
+        days: 1 - IntakeAverageWindowDays,
+      }),
+    };
+    const weightRange =
+      yield* PeriodSummary.weightReportRangeForPeriod(averagesRange);
+    const nutritionReports = yield* NutritionReports.NutritionReports;
+    const bodyWeightReports = yield* BodyWeightReports.BodyWeightReports;
+    const nutrition = yield* nutritionReports.getRange({
+      input: averagesRange,
+    });
+    const weight = yield* bodyWeightReports.getRange({
+      input: weightRange,
+    });
+    const averagesSummary = yield* PeriodSummary.summarizeNutritionPeriod({
+      nutrition,
+      todayDateKey,
+      weight,
+    });
+    const summary = yield* PeriodSummary.summarizeNutritionPeriod({
+      nutrition: {
+        ...nutrition,
+        days: nutrition.days.filter((day) => day.dateKey >= range.startDateKey),
+        startDateKey: range.startDateKey,
+      },
+      todayDateKey,
+      weight,
+    });
+
+    return {
+      intakeAverages: PeriodSummary.trailingNutrientAverages({
+        nutrientName: "energyKcal",
+        summary: averagesSummary,
+        windowDays: IntakeAverageWindowDays,
+      }).filter((point) => point.dateKey >= range.startDateKey),
+      summary,
+    };
+  }).pipe(
+    Effect.map((view) => ({ _tag: "Loaded" as const, view })),
+    Effect.catchTag("NoNutritionReportPlans", () =>
+      Effect.succeed({ _tag: "NoPlans" as const })
+    ),
+    Effect.catch((error) =>
+      Effect.succeed({
+        _tag: "Failed" as const,
+        message: remoteFailureMessage({
+          error,
+          fallback: "Something went wrong while loading this range.",
+        }),
+      })
+    )
+  );
+
 export const MonthPeriodMachine = Machine.make({
   id: "MonthPeriod",
   root: MonthPeriodStates,
   events: MonthPeriodEvents,
   input: MonthPeriodInput,
-  effects: {
-    loadRange: ({
-      rangeDayCount,
-    }: {
-      readonly rangeDayCount: MonthRangeDayCount;
-    }) =>
-      Effect.gen(function* () {
-        const todayDateKey = yield* Schema.decodeEffect(Domain.DateKey)(
-          dateKeyFromDate({ date: yield* DateTime.nowAsDate })
-        );
-        const range = yield* PeriodSummary.trailingPeriodRange({
-          dayCount: rangeDayCount,
-          endDateKey: todayDateKey,
-        });
-        const averagesRange = {
-          endDateKey: range.endDateKey,
-          startDateKey: yield* DateKeyArithmetic.shiftDateKey({
-            dateKey: range.startDateKey,
-            days: 1 - IntakeAverageWindowDays,
-          }),
-        };
-        const weightRange =
-          yield* PeriodSummary.weightReportRangeForPeriod(averagesRange);
-        const nutritionReports = yield* NutritionReports.NutritionReports;
-        const bodyWeightReports = yield* BodyWeightReports.BodyWeightReports;
-        const nutrition = yield* nutritionReports.getRange({
-          input: averagesRange,
-        });
-        const weight = yield* bodyWeightReports.getRange({
-          input: weightRange,
-        });
-        const averagesSummary = yield* PeriodSummary.summarizeNutritionPeriod({
-          nutrition,
-          todayDateKey,
-          weight,
-        });
-        const summary = yield* PeriodSummary.summarizeNutritionPeriod({
-          nutrition: {
-            ...nutrition,
-            days: nutrition.days.filter(
-              (day) => day.dateKey >= range.startDateKey
-            ),
-            startDateKey: range.startDateKey,
-          },
-          todayDateKey,
-          weight,
-        });
-
-        return {
-          intakeAverages: PeriodSummary.trailingNutrientAverages({
-            nutrientName: "energyKcal",
-            summary: averagesSummary,
-            windowDays: IntakeAverageWindowDays,
-          }).filter((point) => point.dateKey >= range.startDateKey),
-          summary,
-        };
-      }).pipe(
-        Effect.map((view) => ({ _tag: "Loaded" as const, view })),
-        Effect.catchTag("NoNutritionReportPlans", () =>
-          Effect.succeed({ _tag: "NoPlans" as const })
-        ),
-        Effect.catch(() =>
-          Effect.succeed({
-            _tag: "Failed" as const,
-            message: "Something went wrong while loading this range.",
-          })
-        )
+  streams: {
+    reloadRange: (input: { readonly rangeDayCount: MonthRangeDayCount }) =>
+      reloadOnDataChange(_loadRange(input)).pipe(
+        Stream.filter((output) => output._tag === "Loaded"),
+        Stream.map((output) => output.view)
       ),
+  },
+  effects: {
+    loadRange: _loadRange,
   },
 }).handle({
   initial: {
@@ -171,6 +183,16 @@ export const MonthPeriodMachine = Machine.make({
         NoPlans: { on: { Refresh: { target: "Range.Loading" } } },
         Ready: {
           initial: { target: "Range.Ready.Idle" },
+          invoke: {
+            src: "reloadRange",
+            input: ({ ancestors }) => ({
+              rangeDayCount: ancestors.Range.rangeDayCount,
+            }),
+            onElement: {
+              update: { "Range.Ready": ({ element }) => ({ view: element }) },
+            },
+            onDone: { stay: true },
+          },
           states: {
             Idle: { on: { Refresh: { target: "Range.Ready.Refreshing" } } },
             Refreshing: {

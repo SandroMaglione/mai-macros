@@ -1,7 +1,6 @@
+import { describeRemoteFailure } from "@mai/api/client/failure";
 import { Backup, Domain, FoodCatalogTransfer } from "@mai/nutrition";
-import { AnalysisExportError } from "@mai/nutrition/services/analysis-documentation";
 import { BackupFileTransfer, FoodCatalogShare, Gzip } from "@mai/services";
-import { exportForAnalysis } from "@mai/services/services/analysis-export";
 import { Machine } from "@typeonce/effect-machine";
 import {
   Array,
@@ -12,6 +11,9 @@ import {
   Option,
   Schema,
 } from "effect";
+
+import { DataCounts } from "./services/device-data.ts";
+import { ServerData } from "./services/server-data.ts";
 
 export const BackupImportMimeTypes = [
   "application/gzip",
@@ -44,7 +46,10 @@ const _decodeMobileJsonFile = ({
   });
 
 const _backupErrorMessage = ({ error }: { readonly error: unknown }) => {
-  if (error instanceof AnalysisExportError) return error.detail;
+  const remote = describeRemoteFailure(error);
+  if (Option.isSome(remote)) {
+    return `${remote.value.title}. ${remote.value.message}`;
+  }
   if (error instanceof BackupFileTransfer.BackupFileTransferError) {
     return error.detail;
   }
@@ -69,60 +74,6 @@ const _backupErrorMessage = ({ error }: { readonly error: unknown }) => {
     ? error.message
     : "The backup action could not finish.";
 };
-
-export const AnalysisExportStates = Machine.state({
-  states: {
-    Idle: {},
-    Exporting: {},
-    Success: { fields: { message: Schema.String } },
-    Failed: { fields: { message: Schema.String } },
-  },
-});
-
-export const AnalysisExportEvents = Machine.events({ Export: {} });
-
-export const AnalysisExportMachine = Machine.make({
-  id: "AnalysisExport",
-  root: AnalysisExportStates,
-  events: AnalysisExportEvents,
-  effects: {
-    exportForAnalysis: Effect.gen(function* () {
-      const output = yield* exportForAnalysis();
-      const transfer = yield* BackupFileTransfer.BackupFileTransfer;
-
-      yield* transfer.shareFile({
-        ...output,
-        dialogTitle: "Export for agent analysis",
-        mimeType: "application/zip",
-        uti: "public.zip-archive",
-      });
-
-      return {
-        message: "Opened share options for your analysis export.",
-      };
-    }),
-  },
-}).handle({
-  initial: { target: "Idle" },
-  states: {
-    Idle: { on: { Export: { target: "Exporting" } } },
-    Exporting: {
-      invoke: {
-        src: "exportForAnalysis",
-        onDone: {
-          target: "Success",
-          data: ({ output }) => ({ message: output.message }),
-        },
-        onFailure: {
-          target: "Failed",
-          data: ({ error }) => ({ message: _backupErrorMessage({ error }) }),
-        },
-      },
-    },
-    Success: { on: { Export: { target: "Exporting" } } },
-    Failed: { on: { Export: { target: "Exporting" } } },
-  },
-});
 
 export const BackupExportStates = Machine.state({
   fields: { backupName: Schema.String },
@@ -177,7 +128,7 @@ export const BackupExportMachine = Machine.make({
 
         return {
           fileName,
-          message: `Opened share options for ${fileName}.`,
+          message: `Downloaded the server's data. Opened share options for ${fileName}.`,
         };
       }),
   },
@@ -212,24 +163,65 @@ export const BackupExportMachine = Machine.make({
   },
 });
 
+const FileBackupCounts = Schema.fromJsonString(
+  Schema.Struct({
+    integrity: Schema.Struct({
+      counts: Schema.Struct({
+        foods: Schema.Int,
+        mealEntries: Schema.Int,
+        bodyWeightEntries: Schema.optional(Schema.Int),
+        dailyLogs: Schema.Int,
+        plans: Schema.Int,
+        recordedEvents: Schema.optional(Schema.Int),
+      }),
+    }),
+  })
+);
+
+export class NotABackupFile extends Schema.TaggedError<NotABackupFile>()(
+  "NotABackupFile",
+  { message: Schema.String }
+) {}
+
 export const BackupImportStates = Machine.state({
   states: {
     Idle: {},
-    ImportingFile: {},
+    PickingFile: {},
     Failed: { fields: { message: Schema.NonEmptyString } },
     Success: { fields: { message: Schema.NonEmptyString } },
+    Selected: {
+      fields: {
+        fileName: Schema.String,
+        json: Schema.String,
+        fileCounts: DataCounts,
+      },
+      states: {
+        LoadingServerCounts: {},
+        Confirming: {
+          fields: {
+            serverCounts: DataCounts,
+            message: Schema.NullOr(Schema.String),
+          },
+        },
+        Importing: { fields: { serverCounts: DataCounts } },
+      },
+    },
   },
 });
 
-export const BackupImportEvents = Machine.events({ ImportFile: {} });
+export const BackupImportEvents = Machine.events({
+  ImportFile: {},
+  Confirm: {},
+  Cancel: {},
+});
 
 export const BackupImportMachine = Machine.make({
   id: "BackupImport",
   root: BackupImportStates,
   events: BackupImportEvents,
-  timers: { importBackupSuccess: "3 seconds" },
+  timers: { importBackupSuccess: "4 seconds" },
   effects: {
-    importBackupFile: Effect.gen(function* () {
+    pickBackupFile: Effect.gen(function* () {
       const fileTransfers = yield* BackupFileTransfer.BackupFileTransfer;
       const pickedFile = yield* fileTransfers.pickFile({
         mimeTypes: BackupImportMimeTypes,
@@ -244,57 +236,126 @@ export const BackupImportMachine = Machine.make({
               bytes: pickedFile.bytes,
               fileName: pickedFile.fileName,
             });
-            const backups = yield* Backup.Backups;
-            const importedBackup = yield* backups.importFromJson({
-              input: { json },
-            });
-            const counts = importedBackup.backup.integrity.counts;
-            const totalRecords =
-              counts.dailyLogs +
-              counts.foods +
-              counts.mealEntries +
-              counts.plans +
-              counts.recordableEvents +
-              counts.recordedEvents;
+            const { integrity } = yield* Schema.decodeEffect(FileBackupCounts)(
+              json
+            ).pipe(
+              Effect.mapError(
+                () =>
+                  new NotABackupFile({
+                    message:
+                      "This file is not a Mai backup. Choose a file exported from Mai.",
+                  })
+              )
+            );
 
             return {
-              _tag: "Imported" as const,
-              message:
-                "Imported " +
-                pickedFile.fileName +
-                `. Imported backup. Format v${importedBackup.backup.formatVersion}, database v${importedBackup.backup.source.databaseVersion}, ${totalRecords} records restored.`,
+              _tag: "Picked" as const,
+              fileName: pickedFile.fileName,
+              json,
+              fileCounts: {
+                foods: integrity.counts.foods,
+                mealEntries: integrity.counts.mealEntries,
+                bodyWeightEntries: integrity.counts.bodyWeightEntries ?? 0,
+                dailyLogs: integrity.counts.dailyLogs,
+                plans: integrity.counts.plans,
+                recordedEvents: integrity.counts.recordedEvents ?? 0,
+              },
             };
           }),
         })
       );
     }),
+    loadServerCounts: Effect.gen(function* () {
+      const server = yield* ServerData;
+      return yield* server.counts;
+    }),
+    replaceServerData: (json: string) =>
+      Effect.gen(function* () {
+        const server = yield* ServerData;
+        yield* server.replaceAll(json);
+      }),
   },
 }).handle({
   initial: { target: "Idle" },
   states: {
-    Idle: { on: { ImportFile: { target: "ImportingFile" } } },
-    ImportingFile: {
+    Idle: { on: { ImportFile: { target: "PickingFile" } } },
+    PickingFile: {
       invoke: {
-        src: "importBackupFile",
+        src: "pickBackupFile",
         onDone: {
-          target: "Success",
-          data: ({ output }) =>
+          branches: [{ target: "Idle" }, { target: "Selected" }],
+          resolve: ({ output, select }) =>
             Match.value(output).pipe(
               Match.tagsExhaustive({
-                Canceled: () => ({ message: "Import canceled" }),
-                Imported: ({ message }) => ({ message }),
+                Canceled: () => select.target("Idle"),
+                Picked: ({ fileName, json, fileCounts }) =>
+                  select.target("Selected", {
+                    data: { fileName, json, fileCounts },
+                  }),
               })
             ),
         },
         onFailure: {
           target: "Failed",
-          data: ({ error }) => ({ message: _backupErrorMessage({ error }) }),
+          data: ({ error }) => ({
+            message:
+              error instanceof NotABackupFile
+                ? error.message
+                : _backupErrorMessage({ error }),
+          }),
         },
       },
     },
-    Failed: { on: { ImportFile: { target: "ImportingFile" } } },
+    Failed: { on: { ImportFile: { target: "PickingFile" } } },
     Success: {
+      on: { ImportFile: { target: "PickingFile" } },
       invoke: { src: "importBackupSuccess", onDone: { target: "Idle" } },
+    },
+    Selected: {
+      initial: { target: "Selected.LoadingServerCounts" },
+      on: { Cancel: { target: "Idle" } },
+      states: {
+        LoadingServerCounts: {
+          invoke: {
+            src: "loadServerCounts",
+            onDone: {
+              target: "Selected.Confirming",
+              data: ({ output }) => ({ serverCounts: output, message: null }),
+            },
+            onFailure: {
+              target: "Failed",
+              data: ({ error }) => ({ message: error.message }),
+            },
+          },
+        },
+        Confirming: {
+          on: {
+            Confirm: {
+              target: "Selected.Importing",
+              data: ({ state }) => ({ serverCounts: state.serverCounts }),
+            },
+          },
+        },
+        Importing: {
+          invoke: {
+            src: "replaceServerData",
+            input: ({ ancestors }) => ancestors.Selected.json,
+            onDone: {
+              target: "Success",
+              data: ({ ancestors }) => ({
+                message: `Replaced the server's data with ${ancestors.Selected.fileName}.`,
+              }),
+            },
+            onFailure: {
+              target: "Selected.Confirming",
+              data: ({ state, error }) => ({
+                serverCounts: state.serverCounts,
+                message: error.message,
+              }),
+            },
+          },
+        },
+      },
     },
   },
 });
@@ -338,7 +399,7 @@ export const CatalogExportMachine = Machine.make({
       });
 
       return {
-        message: `Opened share options for ${fileName}.`,
+        message: `Downloaded the catalog. Opened share options for ${fileName}.`,
       };
     }),
   },

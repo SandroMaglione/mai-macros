@@ -3,9 +3,10 @@ import * as Domain from "@mai/nutrition/domain";
 import * as BodyWeightReports from "@mai/nutrition/services/body-weight-reports";
 import * as DailyLogs from "@mai/nutrition/services/daily-logs";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
+import { DataChanges } from "@/machines/services/data-changes";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema, Stream } from "effect";
 
 import { shiftDateKey, todayDateKey } from "@/lib/date-keys";
 import {
@@ -47,6 +48,7 @@ const _layer = ({
   readonly noPlans?: boolean;
 }) =>
   Layer.mergeAll(
+    Layer.succeed(DataChanges, { changes: Stream.never }),
     Layer.mock(NutritionReports.NutritionReports, {
       getRange: ({ input }) =>
         Effect.gen(function* () {

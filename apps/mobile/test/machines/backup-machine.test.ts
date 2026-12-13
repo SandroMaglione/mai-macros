@@ -6,8 +6,6 @@ import {
   FoodCatalogTransfer,
   Store,
 } from "@mai/nutrition";
-import { AnalysisDatabase } from "@mai/nutrition/services/analysis-database";
-import { AnalysisExportError } from "@mai/nutrition/services/analysis-documentation";
 import { BackupFileTransfer, Gzip } from "@mai/services";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
@@ -16,9 +14,6 @@ import { Digest, SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 
 import {
-  AnalysisExportEvents,
-  AnalysisExportMachine,
-  AnalysisExportStates,
   BackupExportEvents,
   BackupExportMachine,
   BackupExportStates,
@@ -32,6 +27,7 @@ import {
   CatalogImportMachine,
   CatalogImportStates,
 } from "@/machines/backup-machine";
+import { ServerData, ServerDataFailure } from "@/machines/services/server-data";
 
 type FakeDevice = {
   readonly foods: Domain.Food[];
@@ -40,6 +36,8 @@ type FakeDevice = {
     BackupFileTransfer.BackupFileTransferError
   >[];
   readonly replacedStores: AppDataStore.AppDataStores[];
+  readonly serverReplacements: string[];
+  readonly serverFailures: ServerDataFailure[];
   readonly shared: BackupFileTransfer.ShareBackupFileInput[];
   readonly upsertedFoods: Domain.Food[];
 };
@@ -48,6 +46,8 @@ const _makeDevice = (): FakeDevice => ({
   foods: [],
   picks: [],
   replacedStores: [],
+  serverReplacements: [],
+  serverFailures: [],
   shared: [],
   upsertedFoods: [],
 });
@@ -73,6 +73,15 @@ const _emptyStores: AppDataStore.AppDataStores = {
   plans: [],
   recordableEvents: [],
   recordedEvents: [],
+};
+
+const _serverCounts = {
+  foods: 40,
+  mealEntries: 900,
+  bodyWeightEntries: 120,
+  dailyLogs: 300,
+  plans: 2,
+  recordedEvents: 15,
 };
 
 const _backupServices = Layer.mergeAll(
@@ -119,8 +128,17 @@ const _servicesLayer = ({
             });
           }),
       }),
-      Layer.mock(AnalysisDatabase, {
-        render: () => Effect.succeed(new Uint8Array([1, 2, 3])),
+      Layer.succeed(ServerData, {
+        counts: Effect.succeed(_serverCounts),
+        replaceAll: (json) =>
+          Effect.suspend(() => {
+            const failure = device.serverFailures.shift();
+            if (failure !== undefined) {
+              return Effect.fail(failure);
+            }
+            device.serverReplacements.push(json);
+            return Effect.void;
+          }),
       }),
       Layer.succeed(
         SecureRandom.SecureRandom,
@@ -148,86 +166,6 @@ const _misses = ({
   transitions.definitions.misses.map(
     ({ source, trigger }) => `${source}:${trigger.type}`
   );
-
-describe("AnalysisExportMachine", () => {
-  it.effect("exports again from every settled state", () =>
-    Effect.gen(function* () {
-      const trace = yield* MachineTest.run(AnalysisExportMachine, {
-        events: [AnalysisExportEvents.Export(), AnalysisExportEvents.Export()],
-      });
-
-      yield* MachineTest.verify(AnalysisExportMachine, trace);
-      expect(trace.finalConfiguration).toContain("Exporting");
-
-      expect(
-        _misses(MachineTest.coverage(AnalysisExportMachine, trace))
-      ).toEqual([
-        "Exporting:invoke",
-        "Exporting:invoke",
-        "Success:event",
-        "Failed:event",
-      ]);
-    })
-  );
-
-  it.effect("shares the analysis archive and reports success", () => {
-    const device = _makeDevice();
-
-    return Effect.gen(function* () {
-      const machine = yield* LocalMachine.start(AnalysisExportMachine);
-
-      yield* machine.send(AnalysisExportEvents.Export());
-      const success = yield* Machine.waitFor(machine, ({ state }) =>
-        AnalysisExportStates.matches(state, "Success")
-      );
-
-      expect(
-        Option.map(
-          AnalysisExportStates.get(success.state, "Success"),
-          ({ message }) => message
-        )
-      ).toEqual(Option.some("Opened share options for your analysis export."));
-      expect(device.shared.map(({ mimeType }) => mimeType)).toEqual([
-        "application/zip",
-      ]);
-    }).pipe(Effect.provide(_servicesLayer({ device })), Effect.scoped);
-  });
-
-  it.effect("shows the analysis export failure detail", () => {
-    const device = _makeDevice();
-
-    return Effect.gen(function* () {
-      const machine = yield* LocalMachine.start(AnalysisExportMachine);
-
-      yield* machine.send(AnalysisExportEvents.Export());
-      const failed = yield* Machine.waitFor(machine, ({ state }) =>
-        AnalysisExportStates.matches(state, "Failed")
-      );
-
-      expect(
-        Option.map(
-          AnalysisExportStates.get(failed.state, "Failed"),
-          ({ message }) => message
-        )
-      ).toEqual(Option.some("Could not render the analysis database."));
-    }).pipe(
-      Effect.provide(
-        Layer.provideMerge(
-          Layer.mock(AnalysisDatabase, {
-            render: () =>
-              Effect.fail(
-                new AnalysisExportError({
-                  detail: "Could not render the analysis database.",
-                })
-              ),
-          }),
-          _servicesLayer({ device })
-        )
-      ),
-      Effect.scoped
-    );
-  });
-});
 
 describe("BackupExportMachine", () => {
   it.effect("keeps the backup name across states", () =>
@@ -286,7 +224,9 @@ describe("BackupExportMachine", () => {
             ({ message }) => message
           )
         ).toEqual(
-          Option.some(`Opened share options for ${shared?.fileName ?? ""}.`)
+          Option.some(
+            `Downloaded the server's data. Opened share options for ${shared?.fileName ?? ""}.`
+          )
         );
 
         yield* TestClock.adjust("2999 millis");
@@ -337,53 +277,74 @@ describe("BackupExportMachine", () => {
   });
 });
 
+const _pickExportedBackup = (device: FakeDevice) =>
+  Effect.gen(function* () {
+    const backups = yield* Backup.Backups;
+    const gzip = yield* Gzip.Gzip;
+    const exported = yield* backups.exportToJson();
+    const bytes = yield* gzip.gzipText({ text: exported.json });
+
+    device.picks.push(
+      Effect.succeed(
+        new BackupFileTransfer.PickedBackupFile({
+          bytes,
+          fileName: "weekly.json.gz",
+          uri: "file:///weekly.json.gz",
+        })
+      )
+    );
+
+    return exported.json;
+  });
+
 describe("BackupImportMachine", () => {
-  it.effect("starts importing from idle and retries after failure", () =>
+  it.effect("asks before replacing and can be canceled", () =>
     Effect.gen(function* () {
       const trace = yield* MachineTest.run(BackupImportMachine, {
         events: [
           BackupImportEvents.ImportFile(),
-          BackupImportEvents.ImportFile(),
+          BackupImportEvents.Cancel(),
+          BackupImportEvents.Confirm(),
         ],
       });
 
       yield* MachineTest.verify(BackupImportMachine, trace);
-      expect(trace.finalConfiguration).toContain("ImportingFile");
-      expect(_misses(MachineTest.coverage(BackupImportMachine, trace))).toEqual(
-        [
-          "ImportingFile:invoke",
-          "ImportingFile:invoke",
-          "Failed:event",
-          "Success:invoke",
-        ]
-      );
+      expect(trace.finalConfiguration).toContain("PickingFile");
     })
   );
 
   it.effect(
-    "restores a picked backup file and reports the record count",
+    "shows the file and server counts, then replaces the server's data only after confirmation",
     () => {
       const device = _makeDevice();
 
       return Effect.gen(function* () {
-        const backups = yield* Backup.Backups;
-        const gzip = yield* Gzip.Gzip;
-        const exported = yield* backups.exportToJson();
-        const bytes = yield* gzip.gzipText({ text: exported.json });
-
-        device.picks.push(
-          Effect.succeed(
-            new BackupFileTransfer.PickedBackupFile({
-              bytes,
-              fileName: "weekly.json.gz",
-              uri: "file:///weekly.json.gz",
-            })
-          )
-        );
-
+        const json = yield* _pickExportedBackup(device);
         const machine = yield* LocalMachine.start(BackupImportMachine);
 
         yield* machine.send(BackupImportEvents.ImportFile());
+        const confirming = yield* Machine.waitFor(machine, ({ state }) =>
+          BackupImportStates.matches(state, "Selected.Confirming")
+        );
+
+        expect(
+          Option.map(
+            BackupImportStates.get(confirming.state, "Selected"),
+            ({ fileName, fileCounts }) => ({
+              fileName,
+              foods: fileCounts.foods,
+            })
+          )
+        ).toEqual(Option.some({ fileName: "weekly.json.gz", foods: 0 }));
+        expect(
+          Option.map(
+            BackupImportStates.get(confirming.state, "Selected.Confirming"),
+            ({ serverCounts }) => serverCounts
+          )
+        ).toEqual(Option.some(_serverCounts));
+        expect(device.serverReplacements).toEqual([]);
+
+        yield* machine.send(BackupImportEvents.Confirm());
         const success = yield* Machine.waitFor(machine, ({ state }) =>
           BackupImportStates.matches(state, "Success")
         );
@@ -394,13 +355,12 @@ describe("BackupImportMachine", () => {
             ({ message }) => message
           )
         ).toEqual(
-          Option.some(
-            `Imported weekly.json.gz. Imported backup. Format v1, database v${exported.backup.source.databaseVersion}, 0 records restored.`
-          )
+          Option.some("Replaced the server's data with weekly.json.gz.")
         );
-        expect(device.replacedStores).toHaveLength(1);
+        expect(device.serverReplacements).toEqual([json]);
+        expect(device.replacedStores).toEqual([]);
 
-        yield* TestClock.adjust("3 seconds");
+        yield* TestClock.adjust("4 seconds");
         yield* Machine.waitFor(machine, ({ state }) =>
           BackupImportStates.matches(state, "Idle")
         );
@@ -408,24 +368,122 @@ describe("BackupImportMachine", () => {
     }
   );
 
-  it.effect("reports a canceled pick as a success notice", () => {
+  it.effect("cancels a selected file without touching the server", () => {
+    const device = _makeDevice();
+
+    return Effect.gen(function* () {
+      yield* _pickExportedBackup(device);
+      const machine = yield* LocalMachine.start(BackupImportMachine);
+
+      yield* machine.send(BackupImportEvents.ImportFile());
+      yield* Machine.waitFor(machine, ({ state }) =>
+        BackupImportStates.matches(state, "Selected.Confirming")
+      );
+      yield* machine.send(BackupImportEvents.Cancel());
+      yield* Machine.waitFor(machine, ({ state }) =>
+        BackupImportStates.matches(state, "Idle")
+      );
+
+      expect(device.serverReplacements).toEqual([]);
+    }).pipe(Effect.provide(_servicesLayer({ device })), Effect.scoped);
+  });
+
+  it.effect("keeps the selected file when the upload fails", () => {
+    const device = _makeDevice();
+    device.serverFailures.push(
+      new ServerDataFailure({
+        message:
+          "No connection. Mai cannot reach the server. Check your connection and try again.",
+      })
+    );
+
+    return Effect.gen(function* () {
+      const json = yield* _pickExportedBackup(device);
+      const machine = yield* LocalMachine.start(BackupImportMachine);
+
+      yield* machine.send(BackupImportEvents.ImportFile());
+      yield* Machine.waitFor(machine, ({ state }) =>
+        BackupImportStates.matches(state, "Selected.Confirming")
+      );
+      yield* machine.send(BackupImportEvents.Confirm());
+      const retry = yield* Machine.waitFor(
+        machine,
+        ({ state }) =>
+          BackupImportStates.matches(state, "Selected.Confirming") &&
+          Option.exists(
+            BackupImportStates.get(state, "Selected.Confirming"),
+            ({ message }) => message !== null
+          )
+      );
+
+      expect(
+        Option.map(
+          BackupImportStates.get(retry.state, "Selected.Confirming"),
+          ({ message }) => message
+        )
+      ).toEqual(
+        Option.some(
+          "No connection. Mai cannot reach the server. Check your connection and try again."
+        )
+      );
+
+      yield* machine.send(BackupImportEvents.Confirm());
+      yield* Machine.waitFor(machine, ({ state }) =>
+        BackupImportStates.matches(state, "Success")
+      );
+      expect(device.serverReplacements).toEqual([json]);
+    }).pipe(Effect.provide(_servicesLayer({ device })), Effect.scoped);
+  });
+
+  it.effect("returns to idle when the pick is canceled", () => {
     const device = _makeDevice();
 
     return Effect.gen(function* () {
       const machine = yield* LocalMachine.start(BackupImportMachine);
 
       yield* machine.send(BackupImportEvents.ImportFile());
-      const success = yield* Machine.waitFor(machine, ({ state }) =>
-        BackupImportStates.matches(state, "Success")
+      yield* Machine.waitFor(machine, ({ state }) =>
+        BackupImportStates.matches(state, "PickingFile")
+      );
+      yield* Machine.waitFor(machine, ({ state }) =>
+        BackupImportStates.matches(state, "Idle")
+      );
+      expect(device.serverReplacements).toEqual([]);
+    }).pipe(Effect.provide(_servicesLayer({ device })), Effect.scoped);
+  });
+
+  it.effect("rejects a file that is not a Mai backup", () => {
+    const device = _makeDevice();
+
+    return Effect.gen(function* () {
+      const gzip = yield* Gzip.Gzip;
+      const bytes = yield* gzip.gzipText({ text: '{"hello":"world"}' });
+      device.picks.push(
+        Effect.succeed(
+          new BackupFileTransfer.PickedBackupFile({
+            bytes,
+            fileName: "notes.json.gz",
+            uri: "file:///notes.json.gz",
+          })
+        )
+      );
+      const machine = yield* LocalMachine.start(BackupImportMachine);
+
+      yield* machine.send(BackupImportEvents.ImportFile());
+      const failed = yield* Machine.waitFor(machine, ({ state }) =>
+        BackupImportStates.matches(state, "Failed")
       );
 
       expect(
         Option.map(
-          BackupImportStates.get(success.state, "Success"),
+          BackupImportStates.get(failed.state, "Failed"),
           ({ message }) => message
         )
-      ).toEqual(Option.some("Import canceled"));
-      expect(device.replacedStores).toEqual([]);
+      ).toEqual(
+        Option.some(
+          "This file is not a Mai backup. Choose a file exported from Mai."
+        )
+      );
     }).pipe(Effect.provide(_servicesLayer({ device })), Effect.scoped);
   });
 
@@ -502,7 +560,9 @@ describe("CatalogExportMachine", () => {
           ({ message }) => message
         )
       ).toEqual(
-        Option.some(`Opened share options for ${shared?.fileName ?? ""}.`)
+        Option.some(
+          `Downloaded the catalog. Opened share options for ${shared?.fileName ?? ""}.`
+        )
       );
 
       yield* TestClock.adjust("3 seconds");

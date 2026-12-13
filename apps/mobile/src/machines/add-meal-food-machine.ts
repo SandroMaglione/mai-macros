@@ -1,17 +1,14 @@
 import { FoodSearchMachine } from "@mai/machines";
-import {
-  DailyLogs,
-  Domain,
-  Foods,
-  MealEntries,
-  MealRepeats,
-} from "@mai/nutrition";
+import { Domain, MealEntries, MealRepeats } from "@mai/nutrition";
+import * as NutritionViews from "@mai/nutrition/services/nutrition-views";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
-import { Array, Effect, Match, Order, Schema } from "effect";
+import { Array, Duration, Effect, Match, Order, Schema } from "effect";
 
 import { todayDateKey } from "../lib/date-keys.ts";
 import * as FoodMeasurements from "../lib/food-measurements.ts";
 import { formatLoggedFoodQuantity } from "../lib/format.ts";
+import { reloadOnDataChange } from "./services/data-changes.ts";
 import { Navigation } from "./services/navigation.ts";
 
 const MealFoodUsage = Schema.Struct({
@@ -86,6 +83,41 @@ export function repeatMealEntries({
   );
 }
 
+const _loadMealLogging = (dateKey: Domain.DateKey) =>
+  Effect.gen(function* () {
+    const views = yield* NutritionViews.NutritionViews;
+    return yield* views.mealLogging({ input: { dateKey } });
+  });
+
+const _repeatFor = ({
+  meal,
+  repeats,
+}: {
+  readonly meal: Domain.MealId;
+  readonly repeats: readonly MealRepeats.MealRepeatSuggestion[];
+}) => repeats.find((suggestion) => suggestion.mealId === meal) ?? null;
+
+const _searchOrder = ({
+  foodUsage,
+  foods,
+  meal,
+}: {
+  readonly foodUsage: readonly MealEntries.MealFoodUsage[];
+  readonly foods: readonly Domain.Food[];
+  readonly meal: Domain.MealId;
+}) =>
+  Array.sortBy(
+    Order.mapInput(
+      Order.flip(Order.Number),
+      (food: Domain.Food) =>
+        findFoodUsage({ foodId: food.id, foodUsage })?.meals.find(
+          (usage) => usage.mealId === meal
+        )?.latestUsedAt.epochMilliseconds ?? Number.NEGATIVE_INFINITY
+    ),
+    FoodSearchMachine.foodUserOriginOrder,
+    FoodSearchMachine.foodLowercaseNameOrder
+  )(foods);
+
 export const AddMealFoodLoaderStates = Machine.state({
   fields: AddMealFoodRoute.fields,
   states: {
@@ -105,11 +137,8 @@ export const AddMealFoodLoaderMachine = Machine.make({
   effects: {
     load: ({ dateKey, foodId, meal }: typeof AddMealFoodRoute.Type) =>
       Effect.gen(function* () {
-        const dailyLogs = yield* DailyLogs.DailyLogs;
-        const foodsService = yield* Foods.Foods;
-        const mealEntriesService = yield* MealEntries.MealEntries;
-        const day = yield* dailyLogs.open({ input: { dateKey } });
-        const planMeal = day.selectedPlan.meals.find(
+        const view = yield* _loadMealLogging(dateKey);
+        const planMeal = view.day.selectedPlan.meals.find(
           (candidate) => candidate.id === meal
         );
 
@@ -117,26 +146,16 @@ export const AddMealFoodLoaderMachine = Machine.make({
           return { _tag: "InvalidRoute" as const };
         }
 
-        const foods = yield* foodsService.list();
-        const foodUsage = yield* mealEntriesService.listFoodUsage();
-        const repeatSuggestions =
-          yield* mealEntriesService.listRepeatSuggestions({
-            input: { dateKey, planId: day.selectedPlan.id },
-          });
-
         return {
           _tag: "Ready" as const,
           data: {
             dateKey,
-            foodUsage,
-            foods,
+            foodUsage: view.foodUsage,
+            foods: view.foods,
             initialFoodId: foodId,
             meal,
             mealLabel: planMeal.name,
-            repeat:
-              repeatSuggestions.find(
-                (suggestion) => suggestion.mealId === meal
-              ) ?? null,
+            repeat: _repeatFor({ repeats: view.repeats, meal }),
           },
         };
       }).pipe(
@@ -194,7 +213,12 @@ export const AddMealFoodLoaderMachine = Machine.make({
         },
         onFailure: {
           target: "Failed",
-          data: { message: "Could not load this meal." },
+          data: ({ error }) => ({
+            message: remoteFailureMessage({
+              error,
+              fallback: "Could not load this meal.",
+            }),
+          }),
         },
       },
     },
@@ -273,8 +297,12 @@ const _addMealEntryNotice = Match.type<{ readonly _tag: string }>().pipe(
       "Could not find that food. Pick another food and try again.",
     SchemaError: () => "Enter a quantity greater than zero.",
   }),
-  Match.orElse(
-    () => "Could not add the meal entry. Check the quantity and try again."
+  Match.orElse((error) =>
+    remoteFailureMessage({
+      error,
+      fallback:
+        "Could not add the meal entry. Check the quantity and try again.",
+    })
   )
 );
 
@@ -287,13 +315,23 @@ export const AddMealFoodMachine = Machine.make({
   ),
   input: AddMealFoodData,
   children: { foodSearch: FoodSearchMachine.FoodSearchChild },
+  streams: {
+    reloadMealLogging: (dateKey: Domain.DateKey) =>
+      reloadOnDataChange(_loadMealLogging(dateKey)),
+  },
   effects: {
     addMealEntry: (input: MealEntries.CreateMealEntryInput) =>
       Effect.gen(function* () {
         const mealEntries = yield* MealEntries.MealEntries;
 
         yield* mealEntries.create({ input });
-      }),
+      }).pipe(
+        Effect.timed,
+        Effect.tap(([duration]) =>
+          Effect.log(`Meal entry saved in ${Duration.toMillis(duration)} ms`)
+        ),
+        Effect.map(([, saved]) => saved)
+      ),
     copyMealEntries: (input: MealEntries.CopyMealEntriesInput) =>
       Effect.gen(function* () {
         const mealEntries = yield* MealEntries.MealEntries;
@@ -334,25 +372,48 @@ export const AddMealFoodMachine = Machine.make({
   states: {
     Logging: {
       initial: { target: "Logging.Starting" },
-      invoke: {
-        src: "foodSearch",
-        input: ({ root }) => ({
-          baseOrder: "provided",
-          foods: Array.sortBy(
-            Order.mapInput(
-              Order.flip(Order.Number),
-              (food: Domain.Food) =>
-                findFoodUsage({
-                  foodId: food.id,
-                  foodUsage: root.foodUsage,
-                })?.meals.find((usage) => usage.mealId === root.meal)
-                  ?.latestUsedAt.epochMilliseconds ?? Number.NEGATIVE_INFINITY
-            ),
-            FoodSearchMachine.foodUserOriginOrder,
-            FoodSearchMachine.foodLowercaseNameOrder
-          )(root.foods),
-        }),
-      },
+      invoke: [
+        {
+          src: "reloadMealLogging",
+          input: ({ root }) => root.dateKey,
+          onElement: {
+            update: {
+              root: ({ root, element }) => ({
+                ...root,
+                foodUsage: element.foodUsage,
+                foods: element.foods,
+                repeat: _repeatFor({
+                  repeats: element.repeats,
+                  meal: root.meal,
+                }),
+              }),
+            },
+            commands: ({ root, element }, enqueue) =>
+              enqueue.sendTo(
+                FoodSearchMachine.FoodSearchChild,
+                FoodSearchMachine.FoodSearchEvents.ChangeFoods({
+                  foods: _searchOrder({
+                    foodUsage: element.foodUsage,
+                    foods: element.foods,
+                    meal: root.meal,
+                  }),
+                })
+              ),
+          },
+          onDone: { stay: true },
+        },
+        {
+          src: "foodSearch",
+          input: ({ root }) => ({
+            baseOrder: "provided",
+            foods: _searchOrder({
+              foodUsage: root.foodUsage,
+              foods: root.foods,
+              meal: root.meal,
+            }),
+          }),
+        },
+      ],
       states: {
         Starting: {
           always: {
@@ -458,10 +519,13 @@ export const AddMealFoodMachine = Machine.make({
             onFailure: {
               target: "Logging.SelectingFood",
               update: {
-                root: ({ root }) => ({
+                root: ({ root, error }) => ({
                   ...root,
                   confirmation: null,
-                  notice: "Could not repeat this meal. Please try again.",
+                  notice: remoteFailureMessage({
+                    error,
+                    fallback: "Could not repeat this meal. Please try again.",
+                  }),
                 }),
               },
             },

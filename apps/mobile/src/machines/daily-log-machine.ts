@@ -1,13 +1,14 @@
 import { MealComparisons, MealRepeats } from "@mai/nutrition";
 import * as Domain from "@mai/nutrition/domain";
 import * as DailyLogs from "@mai/nutrition/services/daily-logs";
-import * as Foods from "@mai/nutrition/services/foods";
 import * as MealEntries from "@mai/nutrition/services/meal-entries";
-import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
+import * as NutritionViews from "@mai/nutrition/services/nutrition-views";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
-import { Array, Effect, Match, Schema } from "effect";
+import { Array, Duration, Effect, Match, Schema } from "effect";
 
-import { shiftDateKey } from "../lib/date-keys.ts";
+import { loadDayWeight } from "./daily-body-weight-machine.ts";
+import { reloadOnDataChange } from "./services/data-changes.ts";
 import { Navigation } from "./services/navigation.ts";
 
 export const DailyLogViewData = Schema.Struct({
@@ -75,55 +76,32 @@ export const DailyLogRouteEvents = Machine.events({
 
 const _loadDay = ({ dateKey }: { readonly dateKey: Domain.DateKey }) =>
   Effect.gen(function* () {
-    const dailyLogs = yield* DailyLogs.DailyLogs;
-    const foodsService = yield* Foods.Foods;
-    const mealEntriesService = yield* MealEntries.MealEntries;
-    const reports = yield* NutritionReports.NutritionReports;
-    const day = yield* dailyLogs.open({ input: { dateKey } });
-    const mealEntries =
-      day._tag === "OpenedDay"
-        ? yield* mealEntriesService.listForDay({ input: { dateKey } })
-        : [];
-    const repeats = yield* mealEntriesService.listRepeatSuggestions({
-      input: { dateKey, planId: day.selectedPlan.id },
-    });
-    const foods = yield* foodsService.getMany({
-      input: {
-        foodIds: Array.dedupe(
-          Domain.mealEntryFoodIds([
-            ...mealEntries,
-            ...repeats.flatMap((suggestion) => [
-              ...(suggestion.previous?.entries ?? []),
-              ...(suggestion.usual?.entries ?? []),
-            ]),
-          ])
-        ),
-      },
-    });
-    const report = yield* reports.getRange({
-      input: {
-        startDateKey: shiftDateKey({
-          dateKey,
-          days: -MealComparisons.LOOKBACK_DAYS,
-        }),
-        endDateKey: shiftDateKey({ dateKey, days: -1 }),
-      },
-    });
+    const views = yield* NutritionViews.NutritionViews;
+    const [view] = yield* Effect.all(
+      [views.day({ input: { dateKey } }), Effect.exit(loadDayWeight(dateKey))],
+      { concurrency: "unbounded" }
+    );
 
     return {
       comparisons: MealComparisons.buildBaselines({
-        report,
+        report: view.comparisonReport,
         dateKey,
-        planId: day.selectedPlan.id,
+        planId: view.day.selectedPlan.id,
       }),
-      dailyLog: day._tag === "OpenedDay" ? day.dailyLog : null,
+      dailyLog: view.day._tag === "OpenedDay" ? view.day.dailyLog : null,
       dateKey,
-      foods,
-      mealEntries,
-      plan: day.selectedPlan,
-      repeats,
+      foods: view.foods,
+      mealEntries: view.mealEntries,
+      plan: view.day.selectedPlan,
+      repeats: view.repeats,
     };
-  });
+  }).pipe(
+    Effect.timed,
+    Effect.tap(([duration]) =>
+      Effect.log(`Day ${dateKey} loaded in ${Duration.toMillis(duration)} ms`)
+    ),
+    Effect.map(([, data]) => data)
+  );
 
 export const DailyLogRouteMachine = Machine.make({
   id: "DailyLogRoute",
@@ -188,6 +166,10 @@ export const DailyLogRouteMachine = Machine.make({
         });
       }),
   },
+  streams: {
+    reloadDay: (dateKey: Domain.DateKey) =>
+      reloadOnDataChange(_loadDay({ dateKey })),
+  },
 }).handle({
   root: ({ input }) => ({ dateKey: input.dateKey }),
   initial: { target: "Loading" },
@@ -210,7 +192,9 @@ export const DailyLogRouteMachine = Machine.make({
         },
         onFailure: {
           target: "Failed",
-          data: ({ error }) => ({ message: error.message }),
+          data: ({ error }) => ({
+            message: remoteFailureMessage({ error, fallback: error.message }),
+          }),
         },
       },
     },
@@ -226,6 +210,16 @@ export const DailyLogRouteMachine = Machine.make({
     },
     Ready: {
       initial: { target: "Ready.Idle" },
+      invoke: {
+        src: "reloadDay",
+        input: ({ root }) => root.dateKey,
+        onElement: {
+          update: {
+            Ready: ({ element, state }) => ({ ...state, data: element }),
+          },
+        },
+        onDone: { stay: true },
+      },
       states: {
         Idle: {
           on: {
@@ -308,9 +302,12 @@ export const DailyLogRouteMachine = Machine.make({
             onFailure: {
               target: "Ready.Idle",
               update: {
-                Ready: ({ ancestors }) => ({
+                Ready: ({ ancestors, error }) => ({
                   ...ancestors.Ready,
-                  message: "Could not delete this day. Please try again.",
+                  message: remoteFailureMessage({
+                    error,
+                    fallback: "Could not delete this day. Please try again.",
+                  }),
                 }),
               },
             },
@@ -333,9 +330,12 @@ export const DailyLogRouteMachine = Machine.make({
             onFailure: {
               target: "Ready.Idle",
               update: {
-                Ready: ({ ancestors }) => ({
+                Ready: ({ ancestors, error }) => ({
                   ...ancestors.Ready,
-                  message: "Could not repeat this meal. Please try again.",
+                  message: remoteFailureMessage({
+                    error,
+                    fallback: "Could not repeat this meal. Please try again.",
+                  }),
                 }),
               },
             },
@@ -360,9 +360,13 @@ export const DailyLogRouteMachine = Machine.make({
             onFailure: {
               target: "Ready.Idle",
               update: {
-                Ready: ({ ancestors }) => ({
+                Ready: ({ ancestors, error }) => ({
                   ...ancestors.Ready,
-                  message: "Could not change this day mode. Please try again.",
+                  message: remoteFailureMessage({
+                    error,
+                    fallback:
+                      "Could not change this day mode. Please try again.",
+                  }),
                 }),
               },
             },
@@ -387,9 +391,12 @@ export const DailyLogRouteMachine = Machine.make({
             onFailure: {
               target: "Ready.Idle",
               update: {
-                Ready: ({ ancestors }) => ({
+                Ready: ({ ancestors, error }) => ({
                   ...ancestors.Ready,
-                  message: "Could not update daily water. Please try again.",
+                  message: remoteFailureMessage({
+                    error,
+                    fallback: "Could not update daily water. Please try again.",
+                  }),
                 }),
               },
             },

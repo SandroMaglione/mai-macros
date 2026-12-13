@@ -104,7 +104,7 @@ const DeletedMealEntryWire = dataClass({
   self: DeletedMealEntry,
 });
 
-const MealFoodUsage = Schema.Struct({
+export const MealFoodUsage = Schema.Struct({
   foodId: FoodId,
   latestQuantity: LoggedFoodQuantity,
   latestUsedAt: Schema.DateTimeUtcFromMillis,

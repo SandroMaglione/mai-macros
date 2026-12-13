@@ -4,15 +4,18 @@ import * as BodyWeights from "@mai/nutrition/services/body-weights";
 import * as Store from "@mai/nutrition/services/store";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema, Stream } from "effect";
 
 import {
   DailyBodyWeightEvents,
   DailyBodyWeightMachine,
   DailyBodyWeightStates,
 } from "@/machines/daily-body-weight-machine";
+import { DataChanges } from "@/machines/services/data-changes";
 
 const _dateKey = Domain.DateKey.make("2026-11-08");
+
+const _quietChanges = Layer.succeed(DataChanges, { changes: Stream.never });
 
 const _entry = ({
   dateKey = _dateKey,
@@ -85,6 +88,7 @@ describe("DailyBodyWeightMachine", () => {
         const machine = yield* LocalMachine.start(DailyBodyWeightMachine, {
           dateKey: _dateKey,
         }).pipe(
+          Effect.provide(_quietChanges),
           Effect.provide(
             Layer.mock(BodyWeights.BodyWeights, {
               findByDate: () => Effect.succeed(existing),
@@ -177,6 +181,7 @@ describe("DailyBodyWeightMachine", () => {
       const machine = yield* LocalMachine.start(DailyBodyWeightMachine, {
         dateKey: _dateKey,
       }).pipe(
+        Effect.provide(_quietChanges),
         Effect.provide(
           Layer.mock(BodyWeights.BodyWeights, {
             findByDate: () => Effect.succeed(null),
@@ -252,6 +257,7 @@ describe("DailyBodyWeightMachine", () => {
       const machine = yield* LocalMachine.start(DailyBodyWeightMachine, {
         dateKey: _dateKey,
       }).pipe(
+        Effect.provide(_quietChanges),
         Effect.provide(
           Layer.mock(BodyWeights.BodyWeights, {
             findByDate: () =>

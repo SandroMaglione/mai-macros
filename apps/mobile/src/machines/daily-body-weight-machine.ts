@@ -5,6 +5,7 @@ import { Array, Effect, Option, Order, pipe, Schema } from "effect";
 
 import { shiftDateKey } from "../lib/date-keys.ts";
 import { formatNumber } from "../lib/format.ts";
+import { reloadOnDataChange } from "./services/data-changes.ts";
 
 export const previousWeightLookbackDays = 60;
 
@@ -21,6 +22,41 @@ function _entryInput({
         value: entry.weightKilograms,
       });
 }
+
+export const loadDayWeight = (dateKey: Domain.DateKey) =>
+  Effect.gen(function* () {
+    const bodyWeights = yield* BodyWeights.BodyWeights;
+    const { entry, earlierEntries } = yield* Effect.all(
+      {
+        entry: bodyWeights.findByDate({ input: { dateKey } }),
+        earlierEntries: bodyWeights.listRange({
+          input: {
+            endDateKey: shiftDateKey({ dateKey, days: -1 }),
+            startDateKey: shiftDateKey({
+              dateKey,
+              days: -previousWeightLookbackDays,
+            }),
+          },
+        }),
+      },
+      { concurrency: "unbounded" }
+    );
+
+    return {
+      entry,
+      previousEntry: pipe(
+        earlierEntries,
+        Array.sortBy(
+          Order.mapInput(
+            Order.String,
+            (candidate: Domain.BodyWeightEntry) => candidate.dateKey
+          )
+        ),
+        Array.last,
+        Option.getOrNull
+      ),
+    };
+  });
 
 export const DailyBodyWeightStates = Machine.state({
   fields: {
@@ -54,6 +90,10 @@ export const DailyBodyWeightMachine = Machine.make({
   root: DailyBodyWeightStates,
   events: DailyBodyWeightEvents,
   input: Schema.Struct({ dateKey: Domain.DateKey }),
+  streams: {
+    reloadWeight: (dateKey: Domain.DateKey) =>
+      reloadOnDataChange(loadDayWeight(dateKey)),
+  },
   effects: {
     deleteWeight: (dateKey: Domain.DateKey) =>
       Effect.gen(function* () {
@@ -61,35 +101,7 @@ export const DailyBodyWeightMachine = Machine.make({
 
         yield* bodyWeights.delete({ input: { dateKey } });
       }),
-    loadWeight: (dateKey: Domain.DateKey) =>
-      Effect.gen(function* () {
-        const bodyWeights = yield* BodyWeights.BodyWeights;
-        const entry = yield* bodyWeights.findByDate({ input: { dateKey } });
-        const earlierEntries = yield* bodyWeights.listRange({
-          input: {
-            endDateKey: shiftDateKey({ dateKey, days: -1 }),
-            startDateKey: shiftDateKey({
-              dateKey,
-              days: -previousWeightLookbackDays,
-            }),
-          },
-        });
-
-        return {
-          entry,
-          previousEntry: pipe(
-            earlierEntries,
-            Array.sortBy(
-              Order.mapInput(
-                Order.String,
-                (candidate: Domain.BodyWeightEntry) => candidate.dateKey
-              )
-            ),
-            Array.last,
-            Option.getOrNull
-          ),
-        };
-      }),
+    loadWeight: loadDayWeight,
     saveWeight: (input: {
       readonly dateKey: Domain.DateKey;
       readonly weightInput: string;
@@ -155,12 +167,46 @@ export const DailyBodyWeightMachine = Machine.make({
       },
     },
     Logged: {
+      invoke: {
+        src: "reloadWeight",
+        input: ({ root }) => root.dateKey,
+        onElement: {
+          branches: [{ target: "Editing", update: "root" }, { update: "root" }],
+          resolve: ({ element, root, select }) => {
+            const data = {
+              ...root,
+              entry: element.entry,
+              previousEntry: element.previousEntry,
+              weightInput: _entryInput({ entry: element.entry }),
+            };
+
+            return element.entry === null
+              ? select.target("Editing", { update: { root: data } })
+              : select.update({ root: data });
+          },
+        },
+        onDone: { stay: true },
+      },
       on: {
         DeleteWeight: { target: "Deleting" },
         Edit: { target: "Editing" },
       },
     },
     Editing: {
+      invoke: {
+        src: "reloadWeight",
+        input: ({ root }) => root.dateKey,
+        onElement: {
+          update: {
+            root: ({ element, root }) => ({
+              ...root,
+              entry: element.entry,
+              previousEntry: element.previousEntry,
+            }),
+          },
+        },
+        onDone: { stay: true },
+      },
       on: {
         CancelEdit: {
           target: "Logged",

@@ -3,7 +3,7 @@ import { FoodSearchMachine } from "@mai/machines";
 import { Domain, Foods, MealEntries, Store } from "@mai/nutrition";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import type { Href } from "expo-router";
 
 import {
@@ -13,6 +13,9 @@ import {
   ManageFoodsMachine,
   ManageFoodsStates,
 } from "@/machines/manage-foods-machine";
+import { DataChanges } from "@/machines/services/data-changes";
+
+import { makeFood } from "./meal-entry-machine-fixtures.ts";
 import { Navigation } from "@/machines/services/navigation";
 
 const _food = Schema.decodeUnknownEffect(Domain.Food)({
@@ -103,6 +106,49 @@ describe("ManageFoodsLoaderMachine", () => {
 });
 
 describe("ManageFoodsMachine", () => {
+  it.live("shows foods another device added without clearing the search", () =>
+    Effect.gen(function* () {
+      const food = yield* _food;
+      const added = yield* makeFood({
+        id: "99999999-9999-4999-8999-999999999999",
+        name: "Oat milk",
+      });
+      const changes = yield* Queue.unbounded<void>();
+      const machine = yield* LocalMachine.start(ManageFoodsMachine, {
+        dateKey: undefined,
+        foods: [food],
+        foodUsage: [],
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(Navigation, {}),
+            Layer.mock(Foods.Foods, {
+              list: () => Effect.succeed([food, added]),
+            }),
+            Layer.mock(MealEntries.MealEntries, {
+              listFoodUsage: () => Effect.succeed([]),
+            }),
+            Layer.succeed(DataChanges, { changes: Stream.fromQueue(changes) })
+          )
+        )
+      );
+      const foodSearch = yield* Effect.flatMap(
+        machine.child(FoodSearchMachine.FoodSearchChild),
+        Effect.fromOption
+      );
+
+      yield* foodSearch.send(
+        FoodSearchMachine.FoodSearchEvents.ChangeQuery({ query: "o" })
+      );
+      yield* Queue.offer(changes, undefined);
+      const refreshed = yield* Machine.waitFor(foodSearch, ({ state }) =>
+        state.value.matchingFoods.some(({ id }) => id === added.id)
+      );
+
+      expect(refreshed.state.value.query).toBe("o");
+    }).pipe(Effect.scoped)
+  );
+
   it.live("opens the selected food and clears the search selection", () =>
     Effect.gen(function* () {
       const food = yield* _food;
@@ -113,9 +159,14 @@ describe("ManageFoodsMachine", () => {
         foodUsage: [],
       }).pipe(
         Effect.provide(
-          Layer.mock(Navigation, {
-            push: (href) => Effect.sync(() => pushed.push(href)),
-          })
+          Layer.mergeAll(
+            Layer.mock(Navigation, {
+              push: (href) => Effect.sync(() => pushed.push(href)),
+            }),
+            Layer.mock(Foods.Foods, {}),
+            Layer.mock(MealEntries.MealEntries, {}),
+            Layer.succeed(DataChanges, { changes: Stream.never })
+          )
         )
       );
       const foodSearch = yield* Effect.flatMap(
