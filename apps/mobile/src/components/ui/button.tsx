@@ -1,4 +1,4 @@
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import type { LucideIcon } from "lucide-react-native";
 import type { ReactNode } from "react";
 import {
@@ -73,12 +73,11 @@ const textColor: Record<ButtonVariant, string> = {
 
 const styles = StyleSheet.create({
   root: {
-    minHeight: 48,
-    minWidth: 44,
+    minHeight: layout.fieldHeight,
+    minWidth: layout.minTapTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radius.sm,
-    borderWidth: 1,
+    borderRadius: radius.field,
     paddingHorizontal: spacing.lg,
   },
   content: {
@@ -89,38 +88,31 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   label: {
+    ...textStyle.bodyStrong,
     flexShrink: 1,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
   },
   pressed: {
-    opacity: 0.86,
+    opacity: 0.82,
   },
   disabled: {
-    opacity: 0.58,
+    opacity: 0.5,
   },
 });
 
 const variantStyles = StyleSheet.create({
   primary: {
-    borderColor: color.primary,
-    backgroundColor: color.primary,
+    backgroundColor: color.accent,
   },
   safe: {
-    borderColor: color.safeBorder,
     backgroundColor: color.safeBg,
   },
   secondary: {
-    borderColor: color.divider,
-    backgroundColor: color.surfaceRaised,
+    backgroundColor: color.surface,
   },
   danger: {
-    borderColor: color.dangerBorder,
     backgroundColor: color.dangerBg,
   },
   ghost: {
-    borderColor: "transparent",
-    backgroundColor: "transparent",
+    backgroundColor: color.transparent,
   },
 });

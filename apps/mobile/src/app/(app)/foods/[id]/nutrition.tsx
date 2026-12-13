@@ -1,11 +1,9 @@
-import { AppScreen } from "@/components/ui/app-screen";
-import { BottomActionBar } from "@/components/ui/bottom-action-bar";
 import { Button } from "@/components/ui/button";
 import { NumberField } from "@/components/ui/field";
-import { IconButton } from "@/components/ui/icon-button";
 import { LoadingView } from "@/components/ui/loading-view";
-import { AppHeader } from "@/components/ui/mai-header";
-import { Notice } from "@/components/ui/notice";
+import { Notice, RetryNotice } from "@/components/ui/notice";
+import { Page } from "@/components/ui/page";
+import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { MachineAtoms } from "@/lib/machine-runtime";
@@ -20,13 +18,12 @@ import {
   nutritionDraft,
   type FoodNutritionData,
 } from "@/machines/food-nutrition-machine";
-import { color, spacing, tokens } from "@/theme/tokens";
+import { color, spacing, textStyle } from "@/theme/tokens";
 import { Domain } from "@mai/nutrition";
 import { Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import { ChevronLeft, RotateCcw, Save } from "lucide-react-native";
+import { RotateCcw, Save } from "lucide-react-native";
 import { Alert, Keyboard, StyleSheet, Text, View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
 export default function FoodNutritionRoute() {
   const params = useSchemaLocalSearchParams(
@@ -48,41 +45,19 @@ function FoodNutritionLoader({ foodId }: { readonly foodId: Domain.FoodId }) {
   return state.path === "Ready" ? (
     <FoodNutritionEditor data={state.value.data} />
   ) : (
-    <AppScreen contentStyle={styles.screen} safeAreaEdges={["top"]}>
-      <NutritionHeader busy={false} />
+    <Page back={_back} title="Nutrition">
       {state.path === "Loading" ? (
         <LoadingView message="Loading food" />
       ) : (
-        <View style={styles.body}>
-          <Notice message={state.value.message} tone="danger" />
-          <Button
-            onPress={() => {
-              send(FoodNutritionLoaderEvents.Retry());
-            }}
-          >
-            Try again
-          </Button>
-        </View>
-      )}
-    </AppScreen>
-  );
-}
-
-function NutritionHeader({ busy }: { readonly busy: boolean }) {
-  return (
-    <AppHeader
-      embedded
-      title="Customize nutrition"
-      leading={
-        <IconButton
-          accessibilityLabel="Back"
-          icon={ChevronLeft}
-          disabled={busy}
-          onPress={() => router.back()}
-          variant="ghost"
+        <RetryNotice
+          message={state.value.message}
+          onRetry={() => {
+            send(FoodNutritionLoaderEvents.Retry());
+          }}
+          title="Food unavailable"
         />
-      }
-    />
+      )}
+    </Page>
   );
 }
 
@@ -101,131 +76,128 @@ function FoodNutritionEditor({ data }: { readonly data: FoodNutritionData }) {
   );
   const valid = Option.isSome(nutritionCorrections(draft));
 
+  if (food.origin !== "app-default") {
+    return (
+      <Page back={_back} subtitle={food.name} title="Nutrition">
+        <Notice
+          message="Change this food's nutrition from its details."
+          tone="neutral"
+        />
+      </Page>
+    );
+  }
+
   return (
-    <AppScreen contentStyle={styles.screen} safeAreaEdges={["top"]}>
-      <NutritionHeader busy={busy} />
-      {food.origin !== "app-default" ? (
-        <View style={styles.body}>
-          <Notice
-            message="Use Edit food details to update this food."
-            tone="neutral"
+    <Page
+      back={_back}
+      footer={
+        <Button
+          style={styles.save}
+          icon={Save}
+          loading={busy}
+          disabled={busy || !valid || !hasChanges}
+          onPress={() => {
+            Keyboard.dismiss();
+            send(FoodNutritionEvents.Save());
+          }}
+        >
+          Save nutrition
+        </Button>
+      }
+      subtitle={`${food.name} · per ${food.nutritionReference.amount} ${food.nutritionReference.unit === "l" ? "L" : food.nutritionReference.unit}`}
+      title="Nutrition"
+    >
+      <View style={styles.heading}>
+        <Text style={styles.lead}>
+          {usage.mealEntryCount === 0
+            ? "Applies to future entries."
+            : `Applies to ${usage.mealEntryCount} past ${usage.mealEntryCount === 1 ? "entry" : "entries"} and future entries.`}
+        </Text>
+        <Text style={styles.muted}>
+          Blank fields use catalog values. Enter 0 for zero.
+        </Text>
+      </View>
+      <View style={styles.grid}>
+        {nutrientFields.map(({ key, label, unit }) => (
+          <NumberField
+            key={key}
+            style={styles.field}
+            accessibilityLabel={label}
+            label={label}
+            editable={!busy}
+            value={draft[key]}
+            placeholder={food[key]?.toString() ?? "Unknown"}
+            onChangeText={(value) => {
+              send(FoodNutritionEvents.Change({ field: key, value }));
+            }}
+            rightElement={<Text style={styles.muted}>{unit}</Text>}
+            selectTextOnFocus
+          />
+        ))}
+      </View>
+      {!valid ? (
+        <Notice
+          message="Enter a number of zero or more, or leave the field blank."
+          tone="danger"
+        />
+      ) : null}
+      {message === null ? null : (
+        <Notice message={message} tone={hasChanges ? "danger" : "neutral"} />
+      )}
+      {hasCorrections ? (
+        <View style={styles.reset}>
+          <TextAction
+            disabled={busy}
+            icon={RotateCcw}
+            label="Reset to catalog"
+            onPress={() => {
+              Keyboard.dismiss();
+              Alert.alert(
+                "Reset to catalog?",
+                "Restore the original nutrition for all past and future entries using this food.",
+                [
+                  { text: "Cancel", style: "cancel" },
+                  {
+                    text: "Reset",
+                    style: "destructive",
+                    onPress: () => {
+                      send(FoodNutritionEvents.Reset());
+                    },
+                  },
+                ]
+              );
+            }}
+            tone="danger"
           />
         </View>
-      ) : (
-        <>
-          <KeyboardAwareScrollView
-            style={styles.scroll}
-            contentContainerStyle={styles.body}
-            keyboardShouldPersistTaps="handled"
-            bottomOffset={spacing.lg}
-          >
-            <View style={styles.heading}>
-              <Text style={styles.name}>{food.name}</Text>
-              <Text style={styles.muted}>
-                Per {food.nutritionReference.amount}{" "}
-                {food.nutritionReference.unit}
-              </Text>
-              <Text style={styles.muted}>
-                Blank fields use catalog values. Enter 0 for zero.
-              </Text>
-              <Text style={styles.muted}>
-                {usage.mealEntryCount === 0
-                  ? "Applies to future entries."
-                  : `Applies to ${usage.mealEntryCount} past ${usage.mealEntryCount === 1 ? "entry" : "entries"} and future entries.`}
-              </Text>
-            </View>
-            <View style={styles.grid}>
-              {nutrientFields.map(({ key, label, unit }) => (
-                <NumberField
-                  key={key}
-                  style={styles.field}
-                  accessibilityLabel={label}
-                  label={label}
-                  editable={!busy}
-                  value={draft[key]}
-                  placeholder={food[key]?.toString() ?? "Unknown"}
-                  onChangeText={(value) => {
-                    send(FoodNutritionEvents.Change({ field: key, value }));
-                  }}
-                  rightElement={<Text style={styles.muted}>{unit}</Text>}
-                  selectTextOnFocus
-                />
-              ))}
-            </View>
-            {!valid ? (
-              <Notice
-                message="Enter a number of zero or more, or leave the field blank."
-                tone="danger"
-              />
-            ) : null}
-            {message === null ? null : (
-              <Notice
-                message={message}
-                tone={hasChanges ? "danger" : "neutral"}
-              />
-            )}
-            {hasCorrections ? (
-              <Button
-                variant="secondary"
-                icon={RotateCcw}
-                disabled={busy}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  Alert.alert(
-                    "Reset to catalog?",
-                    "Restore the original nutrition for all past and future entries using this food.",
-                    [
-                      { text: "Cancel", style: "cancel" },
-                      {
-                        text: "Reset",
-                        onPress: () => {
-                          send(FoodNutritionEvents.Reset());
-                        },
-                      },
-                    ]
-                  );
-                }}
-              >
-                Reset to catalog
-              </Button>
-            ) : null}
-          </KeyboardAwareScrollView>
-          <BottomActionBar>
-            <Button
-              style={styles.save}
-              icon={Save}
-              loading={busy}
-              disabled={busy || !valid || !hasChanges}
-              onPress={() => {
-                Keyboard.dismiss();
-                send(FoodNutritionEvents.Save());
-              }}
-            >
-              Save nutrition
-            </Button>
-          </BottomActionBar>
-        </>
-      )}
-    </AppScreen>
+      ) : null}
+    </Page>
   );
 }
 
+const _back = {
+  label: "Food",
+  onPress: () => {
+    router.back();
+  },
+};
+
 const styles = StyleSheet.create({
-  screen: { paddingHorizontal: 0, paddingBottom: 0 },
-  scroll: { flex: 1 },
-  body: { padding: spacing.lg, gap: spacing.xl },
-  heading: { gap: spacing.sm },
-  name: {
-    color: color.text,
-    fontSize: tokens.type.size.xl,
-    fontWeight: tokens.type.weight.semibold,
+  heading: { gap: spacing.xs },
+  lead: {
+    ...textStyle.body,
   },
   muted: {
+    ...textStyle.small,
     color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    lineHeight: tokens.type.lineHeight.sm,
   },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.lg },
-  field: { width: "46%", flexGrow: 1 },
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: spacing.md,
+    rowGap: spacing.lg,
+  },
+  field: { minWidth: spacing.huge * 3.5, flexBasis: 0, flexGrow: 1 },
+  reset: { alignItems: "flex-start" },
   save: { flex: 1 },
 });

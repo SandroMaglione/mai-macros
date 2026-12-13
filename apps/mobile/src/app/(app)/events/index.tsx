@@ -1,14 +1,17 @@
-import { AppScreen } from "@/components/ui/app-screen";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
-import { IconButton } from "@/components/ui/icon-button";
+import { Group } from "@/components/ui/group";
+import { iconTileSize } from "@/components/ui/icon-tile";
+import { ListRow } from "@/components/ui/list-row";
 import { LoadingOverlay, LoadingView } from "@/components/ui/loading-view";
-import { AppHeader } from "@/components/ui/mai-header";
-import { Notice } from "@/components/ui/notice";
-import { SectionCard } from "@/components/ui/section-card";
+import { Notice, RetryNotice } from "@/components/ui/notice";
+import { Page, type PageBack } from "@/components/ui/page";
+import { TextAction } from "@/components/ui/text-action";
 import { useMachine, useMachineValue } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { dateKeyFromDate } from "@/lib/date-keys";
+import { dayBackLabel } from "@/lib/date-labels";
 import { MachineAtoms } from "@/lib/machine-runtime";
 import {
   EventTrackerEvents,
@@ -19,7 +22,7 @@ import {
   sortRecordedEvents,
   type PastEventSelection,
 } from "@/machines/events-machine";
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import * as EventDomain from "@mai/event-tracking/domain";
 import * as NutritionDomain from "@mai/nutrition/domain";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
@@ -27,30 +30,24 @@ import { Array, DateTime, Equal, HashMap, Option, Schema } from "effect";
 import { Atom } from "effect/reactivity";
 import { Redirect, router } from "expo-router";
 import {
-  Archive,
   ArchiveRestore,
-  ChevronLeft,
   Minus,
-  Pencil,
   Plus,
-  RotateCcw,
   Save,
+  SlidersHorizontal,
   Trash2,
-  X,
 } from "lucide-react-native";
 import { memo, useMemo } from "react";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
 const EventsSearchParams = Schema.Struct({
   dateKey: Schema.optionalKey(NutritionDomain.DateKey),
@@ -102,44 +99,65 @@ function EventTrackerRoute({
   const state = snapshot.state;
   const managing = view === "manage";
 
+  const back: PageBack = managing
+    ? {
+        label: "Events",
+        onPress: () => {
+          if (router.canGoBack()) {
+            router.back();
+            return;
+          }
+
+          router.replace({
+            pathname: "/events",
+            params:
+              originDateKey === undefined ? {} : { dateKey: originDateKey },
+          });
+        },
+      }
+    : {
+        label:
+          originDateKey === undefined
+            ? "Today"
+            : dayBackLabel({ dateKey: originDateKey }),
+        onPress: () => {
+          if (router.canGoBack()) {
+            router.back();
+            return;
+          }
+
+          if (originDateKey === undefined) {
+            router.replace("/");
+            return;
+          }
+
+          router.replace({
+            pathname: "/days/[dateKey]",
+            params: { dateKey: originDateKey },
+          });
+        },
+      };
+  const title = managing ? "Manage events" : "Events";
+
   if (state.path === "Loading") {
     return (
-      <AppScreen contentStyle={styles.centered}>
+      <Page back={back} title={title}>
         <LoadingView message="Loading events" />
-      </AppScreen>
+      </Page>
     );
   }
 
   if (state.path === "Failure") {
     return (
-      <AppScreen contentStyle={styles.stateScreen}>
-        <AppHeader
-          embedded
-          leading={
-            managing ? (
-              <ManageEventsBackButton originDateKey={originDateKey} />
-            ) : (
-              <EventTrackerBackButton originDateKey={originDateKey} />
-            )
-          }
-          shadow
-          title={managing ? "Manage events" : "Events"}
-        />
-        <Notice
+      <Page back={back} title={title}>
+        <RetryNotice
           message={state.value.message}
-          title="Events unavailable"
-          tone="danger"
-        />
-        <Button
-          icon={RotateCcw}
-          onPress={() => {
+          onRetry={() => {
             send(EventTrackerEvents.Reload());
           }}
-          variant="secondary"
-        >
-          Retry
-        </Button>
-      </AppScreen>
+          title="Events unavailable"
+        />
+      </Page>
     );
   }
 
@@ -157,45 +175,40 @@ function EventTrackerRoute({
 
   return (
     <View style={styles.screen}>
-      <AppScreen
-        contentStyle={styles.content}
-        safeAreaEdges={["top", "bottom"]}
+      <Page
+        back={back}
+        flush={!managing}
+        scroll={managing}
+        subtitle={
+          managing
+            ? "The events you can record, in the order they appear."
+            : undefined
+        }
+        title={title}
+        titleAction={
+          managing ? undefined : (
+            <TextAction
+              icon={SlidersHorizontal}
+              label="Manage"
+              onPress={() => {
+                router.push({
+                  pathname: "/events",
+                  params: {
+                    ...(originDateKey === undefined
+                      ? {}
+                      : { dateKey: originDateKey }),
+                    view: "manage",
+                  },
+                });
+              }}
+            />
+          )
+        }
       >
-        <AppHeader
-          embedded
-          leading={
-            managing ? (
-              <ManageEventsBackButton originDateKey={originDateKey} />
-            ) : (
-              <EventTrackerBackButton originDateKey={originDateKey} />
-            )
-          }
-          shadow
-          title={managing ? "Manage events" : "Events"}
-          trailing={
-            managing ? null : (
-              <IconButton
-                accessibilityLabel="Manage events"
-                icon={Plus}
-                onPress={() => {
-                  router.push({
-                    pathname: "/events",
-                    params: {
-                      ...(originDateKey === undefined
-                        ? {}
-                        : { dateKey: originDateKey }),
-                      view: "manage",
-                    },
-                  });
-                }}
-                variant="ghost"
-              />
-            )
-          }
-        />
-
         {loaded.notice === null ? null : (
-          <Notice message={loaded.notice.message} tone={loaded.notice.tone} />
+          <View style={managing ? undefined : styles.gutter}>
+            <Notice message={loaded.notice.message} tone={loaded.notice.tone} />
+          </View>
         )}
 
         {managing ? (
@@ -287,7 +300,7 @@ function EventTrackerRoute({
             todayDateKey={snapshot.value.todayDateKey}
           />
         )}
-      </AppScreen>
+      </Page>
 
       <LoadingOverlay
         message={EventTrackerViewModel.pendingMessage({
@@ -296,61 +309,6 @@ function EventTrackerRoute({
         visible={busy}
       />
     </View>
-  );
-}
-
-function EventTrackerBackButton({
-  originDateKey,
-}: {
-  readonly originDateKey: NutritionDomain.DateKey | undefined;
-}) {
-  return (
-    <IconButton
-      accessibilityLabel="Back to day"
-      icon={ChevronLeft}
-      onPress={() => {
-        if (router.canGoBack()) {
-          router.back();
-          return;
-        }
-
-        if (originDateKey === undefined) {
-          router.replace("/");
-          return;
-        }
-
-        router.replace({
-          pathname: "/days/[dateKey]",
-          params: { dateKey: originDateKey },
-        });
-      }}
-      variant="ghost"
-    />
-  );
-}
-
-function ManageEventsBackButton({
-  originDateKey,
-}: {
-  readonly originDateKey: NutritionDomain.DateKey | undefined;
-}) {
-  return (
-    <IconButton
-      accessibilityLabel="Back to events"
-      icon={ChevronLeft}
-      onPress={() => {
-        if (router.canGoBack()) {
-          router.back();
-          return;
-        }
-
-        router.replace({
-          pathname: "/events",
-          params: originDateKey === undefined ? {} : { dateKey: originDateKey },
-        });
-      }}
-      variant="ghost"
-    />
   );
 }
 
@@ -448,7 +406,7 @@ function RecordEventsPanel({
           <View style={styles.timelineFooter}>
             {loadingOlder ? (
               <>
-                <ActivityIndicator color={color.primary} size="small" />
+                <ActivityIndicator color={color.accent} size="small" />
                 <Text style={styles.timelineFooterText}>
                   Loading earlier days
                 </Text>
@@ -511,7 +469,7 @@ function RecordEventsPanel({
           </ScrollView>
         ) : (
           <Text style={styles.emptyText}>
-            Create an event in Manage to start recording.
+            Add an event in Manage to start recording.
           </Text>
         )}
       </View>
@@ -616,63 +574,61 @@ const EventTimelineDayRow = memo(
         }}
         style={({ pressed }) => [
           styles.timelineDay,
-          isToday ? styles.timelineDayToday : null,
-          pressed && !dayDisabled ? styles.timelineDayPressed : null,
-          dayDisabled && !isToday ? styles.disabled : null,
+          pressed && !dayDisabled ? styles.pressed : null,
         ]}
       >
         <View style={styles.timelineDate}>
-          <View style={styles.timelineDateCopy}>
-            <Text style={styles.timelineWeekday}>{dayLabel.weekday}</Text>
-            <Text style={styles.timelineDateLabel}>{dayLabel.date}</Text>
-          </View>
-          <Text style={styles.timelineDayCount}>
-            {day.recordedEvents.length}{" "}
-            {day.recordedEvents.length === 1 ? "event" : "events"}
+          <Text
+            style={[
+              styles.timelineWeekday,
+              isToday ? styles.timelineToday : null,
+            ]}
+          >
+            {isToday ? "Today" : dayLabel.weekday}
           </Text>
+          <Text style={styles.timelineDateLabel}>{dayLabel.date}</Text>
         </View>
 
-        {Array.isReadonlyArrayNonEmpty(eventGroups) ? (
-          <>
-            <View style={styles.timelineDivider} />
-            <View style={styles.timelineEvents}>
-              {eventGroups.map((group) => {
-                const recordableEvent = recordableEvents.find(
-                  (candidate) => candidate.id === group.recordableEventId
-                );
+        <View style={styles.timelineEvents}>
+          {Array.isReadonlyArrayNonEmpty(eventGroups) ? (
+            eventGroups.map((group) => {
+              const recordableEvent = recordableEvents.find(
+                (candidate) => candidate.id === group.recordableEventId
+              );
 
-                return (
-                  <Pressable
-                    accessibilityLabel={`${recordableEvent?.name ?? "Event"}, recorded ${group.recordedEvents.length} ${group.recordedEvents.length === 1 ? "time" : "times"}`}
-                    accessibilityRole="button"
-                    disabled={busy}
-                    key={group.recordableEventId}
-                    onPress={(event) => {
-                      event.stopPropagation();
-                      onOpenEvent(group.recordableEventId);
-                    }}
-                    style={({ pressed }) => [
-                      styles.timelineEvent,
-                      pressed && !busy ? styles.pressed : null,
-                      busy ? styles.disabled : null,
-                    ]}
-                  >
-                    <Text style={styles.timelineEventEmoji}>
-                      {recordableEvent?.emoji ?? "•"}
+              return (
+                <Pressable
+                  accessibilityLabel={`${recordableEvent?.name ?? "Event"}, recorded ${group.recordedEvents.length} ${group.recordedEvents.length === 1 ? "time" : "times"}`}
+                  accessibilityRole="button"
+                  disabled={busy}
+                  key={group.recordableEventId}
+                  onPress={(event) => {
+                    event.stopPropagation();
+                    onOpenEvent(group.recordableEventId);
+                  }}
+                  style={({ pressed }) => [
+                    styles.timelineEvent,
+                    pressed && !busy ? styles.pressed : null,
+                    busy ? styles.disabled : null,
+                  ]}
+                >
+                  <Text style={styles.timelineEventEmoji}>
+                    {recordableEvent?.emoji ?? "•"}
+                  </Text>
+                  {group.recordedEvents.length > 1 ? (
+                    <Text style={styles.timelineEventCountText}>
+                      {group.recordedEvents.length}
                     </Text>
-                    {group.recordedEvents.length > 1 ? (
-                      <View style={styles.timelineEventCount}>
-                        <Text style={styles.timelineEventCountText}>
-                          {group.recordedEvents.length}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </>
-        ) : null}
+                  ) : null}
+                </Pressable>
+              );
+            })
+          ) : (
+            <Text style={styles.timelineEmpty}>
+              {dayDisabled ? "Nothing recorded" : "Nothing yet · tap to add"}
+            </Text>
+          )}
+        </View>
       </Pressable>
     );
   },
@@ -712,154 +668,114 @@ function DayEventPickerDialog({
   const total = selections.reduce((sum, selection) => sum + selection.count, 0);
 
   return (
-    <Modal
-      animationType="fade"
-      onRequestClose={() => {
-        if (!busy) {
-          onClose();
-        }
-      }}
-      transparent
-      visible
-    >
-      <Pressable
-        accessibilityLabel="Close event picker"
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={onClose}
-        style={styles.dialogBackdrop}
-      >
-        <View style={styles.eventDialog} onStartShouldSetResponder={() => true}>
-          <View style={styles.dialogHeader}>
-            <View style={styles.dialogTitleCopy}>
-              <Text style={styles.dialogTitle}>
-                {EventTrackerViewModel.formatDateHeading({ dateKey })}
-              </Text>
-              <Text style={styles.dialogSubtitle}>
-                Use + more than once to record repeats.
-              </Text>
-            </View>
-            <IconButton
-              accessibilityLabel="Close event picker"
-              disabled={busy}
-              icon={X}
-              onPress={onClose}
-              variant="ghost"
-            />
-          </View>
-
-          <ScrollView
-            contentContainerStyle={styles.eventPickerList}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
+    <Dialog
+      actions={
+        <>
+          <Button
+            disabled={busy}
+            onPress={onClose}
+            style={styles.dialogAction}
+            variant="secondary"
           >
-            {activeRecordableEvents.map((recordableEvent) => {
-              const count =
-                selections.find(
-                  (selection) =>
-                    selection.recordableEventId === recordableEvent.id
-                )?.count ?? 0;
+            Cancel
+          </Button>
+          <Button
+            disabled={busy || total === 0}
+            onPress={() => {
+              const recordableEventIds = activeRecordableEvents.flatMap(
+                (recordableEvent) =>
+                  globalThis.Array.from(
+                    {
+                      length:
+                        selections.find(
+                          (selection) =>
+                            selection.recordableEventId === recordableEvent.id
+                        )?.count ?? 0,
+                    },
+                    () => recordableEvent.id
+                  )
+              );
 
-              return (
-                <View
-                  key={recordableEvent.id}
-                  style={[
-                    styles.eventPickerTile,
-                    busy ? styles.disabled : null,
+              onCommit(recordableEventIds);
+            }}
+            style={styles.dialogAction}
+          >
+            {total === 0 ? "Add events" : `Add ${total}`}
+          </Button>
+        </>
+      }
+      dismissLabel="Close event picker"
+      onDismiss={busy ? null : onClose}
+      subtitle="Use + more than once to record repeats."
+      title={EventTrackerViewModel.formatDateHeading({ dateKey })}
+    >
+      <ScrollView
+        contentContainerStyle={styles.eventPickerList}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        style={styles.dialogScroll}
+      >
+        {activeRecordableEvents.map((recordableEvent) => {
+          const count =
+            selections.find(
+              (selection) => selection.recordableEventId === recordableEvent.id
+            )?.count ?? 0;
+
+          return (
+            <View
+              key={recordableEvent.id}
+              style={[
+                styles.eventPickerTile,
+                count > 0 ? styles.eventPickerTileSelected : null,
+                busy ? styles.disabled : null,
+              ]}
+            >
+              <Text style={styles.eventPickerEmoji}>
+                {recordableEvent.emoji}
+              </Text>
+              <Text numberOfLines={2} style={styles.eventPickerName}>
+                {recordableEvent.name}
+              </Text>
+              <View style={styles.eventPickerActions}>
+                <Pressable
+                  accessibilityLabel={`Remove one ${recordableEvent.name}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: busy || count === 0 }}
+                  disabled={busy || count === 0}
+                  onPress={() => {
+                    onDecrement(recordableEvent.id);
+                  }}
+                  style={({ pressed }) => [
+                    styles.eventPickerAction,
+                    pressed && !busy && count > 0 ? styles.pressed : null,
+                    count === 0 ? styles.disabled : null,
                   ]}
                 >
-                  <View style={styles.eventPickerIdentity}>
-                    <Text style={styles.eventPickerEmoji}>
-                      {recordableEvent.emoji}
-                    </Text>
-                    <Text numberOfLines={2} style={styles.eventPickerName}>
-                      {recordableEvent.name}
-                    </Text>
-                    {count > 0 ? (
-                      <View
-                        pointerEvents="none"
-                        style={styles.eventPickerCountBadge}
-                      >
-                        <Text style={styles.eventPickerCount}>{count}</Text>
-                      </View>
-                    ) : null}
-                  </View>
-
-                  <View style={styles.eventPickerActions}>
-                    <Pressable
-                      accessibilityLabel={`Remove one ${recordableEvent.name}`}
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: busy || count === 0 }}
-                      disabled={busy || count === 0}
-                      onPress={() => {
-                        onDecrement(recordableEvent.id);
-                      }}
-                      style={({ pressed }) => [
-                        styles.eventPickerAction,
-                        styles.eventPickerRemove,
-                        pressed && !busy && count > 0 ? styles.pressed : null,
-                        count === 0 ? styles.disabled : null,
-                      ]}
-                    >
-                      <Minus color={color.text} size={18} />
-                    </Pressable>
-                    <Pressable
-                      accessibilityLabel={`Add one ${recordableEvent.name}`}
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: busy }}
-                      disabled={busy}
-                      onPress={() => {
-                        onIncrement(recordableEvent.id);
-                      }}
-                      style={({ pressed }) => [
-                        styles.eventPickerAction,
-                        pressed && !busy ? styles.pressed : null,
-                      ]}
-                    >
-                      <Plus color={color.text} size={18} />
-                    </Pressable>
-                  </View>
-                </View>
-              );
-            })}
-          </ScrollView>
-
-          <View style={styles.dialogActions}>
-            <Button
-              disabled={busy}
-              onPress={onClose}
-              style={styles.dialogAction}
-              variant="secondary"
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={busy || total === 0}
-              onPress={() => {
-                const recordableEventIds = activeRecordableEvents.flatMap(
-                  (recordableEvent) =>
-                    globalThis.Array.from(
-                      {
-                        length:
-                          selections.find(
-                            (selection) =>
-                              selection.recordableEventId === recordableEvent.id
-                          )?.count ?? 0,
-                      },
-                      () => recordableEvent.id
-                    )
-                );
-
-                onCommit(recordableEventIds);
-              }}
-              style={styles.dialogAction}
-            >
-              Add {total === 0 ? "events" : total}
-            </Button>
-          </View>
-        </View>
-      </Pressable>
-    </Modal>
+                  <Minus color={color.text} size={18} />
+                </Pressable>
+                <Text style={styles.eventPickerCount}>{count}</Text>
+                <Pressable
+                  accessibilityLabel={`Add one ${recordableEvent.name}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: busy }}
+                  disabled={busy}
+                  onPress={() => {
+                    onIncrement(recordableEvent.id);
+                  }}
+                  style={({ pressed }) => [
+                    styles.eventPickerAction,
+                    styles.eventPickerAdd,
+                    pressed && !busy ? styles.pressed : null,
+                  ]}
+                >
+                  <Plus color={color.accent} size={18} />
+                </Pressable>
+              </View>
+            </View>
+          );
+        })}
+      </ScrollView>
+    </Dialog>
   );
 }
 
@@ -910,99 +826,61 @@ function EventDetailsDialog({
   readonly recordedEvents: readonly EventDomain.RecordedEvent[];
 }) {
   return (
-    <Modal
-      animationType="fade"
-      onRequestClose={() => {
-        if (!busy) {
-          onClose();
-        }
-      }}
-      transparent
-      visible
+    <Dialog
+      actions={
+        <Button
+          disabled={busy}
+          onPress={onClose}
+          style={styles.dialogAction}
+          variant="secondary"
+        >
+          Close
+        </Button>
+      }
+      dismissLabel="Close event details"
+      onDismiss={busy ? null : onClose}
+      subtitle={`Recorded ${recordedEvents.length} ${recordedEvents.length === 1 ? "time" : "times"} on ${EventTrackerViewModel.formatShortDate({ dateKey })}`}
+      title={`${recordableEvent.emoji} ${recordableEvent.name}`}
     >
-      <Pressable
-        accessibilityLabel="Close event details"
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={onClose}
-        style={styles.dialogBackdrop}
-      >
-        <View style={styles.eventDialog} onStartShouldSetResponder={() => true}>
-          <View style={styles.dialogHeader}>
-            <View style={styles.dialogTitleCopy}>
-              <View style={styles.eventDetailTitleRow}>
-                <Text style={styles.eventDetailEmoji}>
-                  {recordableEvent.emoji}
-                </Text>
-                <Text numberOfLines={1} style={styles.dialogTitle}>
-                  {recordableEvent.name}
-                </Text>
-              </View>
-              <Text style={styles.dialogSubtitle}>
-                Recorded {recordedEvents.length}{" "}
-                {recordedEvents.length === 1 ? "time" : "times"} on{" "}
-                {EventTrackerViewModel.formatShortDate({ dateKey })}
-              </Text>
-            </View>
-            <IconButton
-              accessibilityLabel="Close event details"
-              disabled={busy}
-              icon={X}
-              onPress={onClose}
-              variant="ghost"
-            />
-          </View>
-
-          <ScrollView
-            contentContainerStyle={styles.eventOccurrenceList}
-            style={styles.eventOccurrenceScroll}
-          >
-            {recordedEvents.map((recordedEvent, index) => (
-              <View key={recordedEvent.id} style={styles.eventOccurrenceRow}>
-                <View style={styles.eventOccurrenceCopy}>
-                  <Text style={styles.eventOccurrenceLabel}>
-                    Recording {index + 1}
-                  </Text>
-                  <Text style={styles.eventOccurrenceTime}>
-                    {EventTrackerViewModel.formatOccurrenceTime({
-                      recordedEvent,
-                    }) ?? "No exact time"}
-                  </Text>
-                </View>
-                <IconButton
-                  accessibilityLabel={`Remove recording ${index + 1} of ${recordableEvent.name}`}
-                  disabled={busy}
-                  icon={Trash2}
-                  iconColor={color.dangerText}
-                  iconSize={18}
-                  onPress={() => {
-                    Alert.alert(
-                      "Remove this recording?",
-                      `${recordableEvent.emoji} ${recordableEvent.name} will be removed from ${EventTrackerViewModel.formatDateHeading({ dateKey })}.`,
-                      [
-                        { style: "cancel", text: "Cancel" },
-                        {
-                          onPress: () => {
-                            onDelete(recordedEvent.id);
-                          },
-                          style: "destructive",
-                          text: "Remove",
+      <ScrollView style={styles.dialogScroll}>
+        {recordedEvents.map((recordedEvent, index) => (
+          <ListRow
+            detail={
+              EventTrackerViewModel.formatOccurrenceTime({ recordedEvent }) ??
+              "No exact time"
+            }
+            divider={index > 0}
+            key={recordedEvent.id}
+            title={`Recording ${index + 1}`}
+            trailing={
+              <TextAction
+                accessibilityLabel={`Remove recording ${index + 1} of ${recordableEvent.name}`}
+                disabled={busy}
+                icon={Trash2}
+                label="Remove"
+                onPress={() => {
+                  Alert.alert(
+                    "Remove this recording?",
+                    `${recordableEvent.emoji} ${recordableEvent.name} will be removed from ${EventTrackerViewModel.formatDateHeading({ dateKey })}.`,
+                    [
+                      { style: "cancel", text: "Cancel" },
+                      {
+                        onPress: () => {
+                          onDelete(recordedEvent.id);
                         },
-                      ]
-                    );
-                  }}
-                  style={styles.eventOccurrenceDelete}
-                />
-              </View>
-            ))}
-          </ScrollView>
-
-          <Button disabled={busy} onPress={onClose} variant="secondary">
-            Close
-          </Button>
-        </View>
-      </Pressable>
-    </Modal>
+                        style: "destructive",
+                        text: "Remove",
+                      },
+                    ]
+                  );
+                }}
+                tone="danger"
+              />
+            }
+          />
+        ))}
+      </ScrollView>
+    </Dialog>
   );
 }
 
@@ -1055,51 +933,55 @@ function ManageEventsPanel({
   const editing = editingRecordableEventId !== null;
 
   return (
-    <KeyboardAwareScrollView
-      alwaysBounceVertical={false}
-      bottomOffset={spacing.lg}
-      contentContainerStyle={styles.panelContent}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-      style={styles.panelScroll}
-    >
-      <SectionCard
-        subtitle={
+    <>
+      <Group
+        action={
+          editing ? (
+            <TextAction
+              disabled={busy}
+              icon={Plus}
+              label="New"
+              onPress={onBeginCreate}
+            />
+          ) : undefined
+        }
+        description={
           editing
-            ? "Names must be unique. Use exactly one emoji from your device keyboard."
+            ? "Names must be unique. Use exactly one emoji from your keyboard."
             : undefined
         }
-        title={editing ? "Edit event" : undefined}
+        title={editing ? "Edit event" : "New event"}
       >
         <View style={styles.formStack}>
-          <Field
-            autoCapitalize="words"
-            autoCorrect={false}
-            editable={!busy}
-            label="Name"
-            onChangeText={onChangeName}
-            placeholder="Morning walk"
-            value={nameInput}
-          />
-          <Field
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!busy}
-            error={
-              emojiInput.length > 0 && !emojiValid
-                ? "Enter exactly one emoji."
-                : undefined
-            }
-            label="Emoji"
-            onChangeText={onChangeEmoji}
-            placeholder="🚶"
-            value={emojiInput}
-          />
+          <View style={styles.formRow}>
+            <Field
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!busy}
+              error={
+                emojiInput.length > 0 && !emojiValid ? "One emoji" : undefined
+              }
+              label="Emoji"
+              onChangeText={onChangeEmoji}
+              placeholder="🚶"
+              style={styles.emojiField}
+              value={emojiInput}
+            />
+            <Field
+              autoCapitalize="words"
+              autoCorrect={false}
+              editable={!busy}
+              label="Name"
+              onChangeText={onChangeName}
+              placeholder="Morning walk"
+              style={styles.nameField}
+              value={nameInput}
+            />
+          </View>
           <View style={styles.formActions}>
             {editing ? (
               <Button
                 disabled={busy}
-                icon={X}
                 onPress={onCancelEdit}
                 style={styles.formAction}
                 variant="secondary"
@@ -1113,44 +995,24 @@ function ManageEventsPanel({
               onPress={onSave}
               style={styles.formAction}
             >
-              {editing ? "Save changes" : "Create event"}
+              {editing ? "Save changes" : "Add event"}
             </Button>
           </View>
         </View>
-      </SectionCard>
+      </Group>
 
-      <View style={styles.sectionStack}>
-        <View style={styles.manageSectionHeading}>
-          <View style={styles.manageHeadingCopy}>
-            <Text style={styles.sectionTitle}>Active events</Text>
-            <Text style={styles.sectionSubtitle}>
-              Active events keep their order when edited or archived.
-            </Text>
-          </View>
-          {editing ? (
-            <Button
-              disabled={busy}
-              icon={Plus}
-              onPress={onBeginCreate}
-              variant="ghost"
-            >
-              New
-            </Button>
-          ) : null}
-        </View>
-
+      <Group lined title="Active">
         {!Array.isReadonlyArrayNonEmpty(activeRecordableEvents) ? (
-          <Notice
-            message="Create an event above or restore one from the archive."
-            title="No active events"
-            tone="neutral"
-          />
+          <Text style={styles.emptyText}>
+            Add an event above or restore one from the archive.
+          </Text>
         ) : (
-          <View style={styles.definitionList}>
-            {activeRecordableEvents.map((recordableEvent) => (
+          <View>
+            {activeRecordableEvents.map((recordableEvent, index) => (
               <RecordableEventRow
                 archived={false}
                 busy={busy}
+                divider={index > 0}
                 key={recordableEvent.id}
                 onArchive={() => {
                   onArchive(recordableEvent.id);
@@ -1167,24 +1029,22 @@ function ManageEventsPanel({
             ))}
           </View>
         )}
-      </View>
+      </Group>
 
-      <View style={styles.sectionStack}>
-        <View style={styles.sectionHeading}>
-          <Text style={styles.sectionTitle}>Archived events</Text>
-          <Text style={styles.sectionSubtitle}>
-            Archived events stay in history and can be restored.
-          </Text>
-        </View>
-
+      <Group
+        description="Archived events stay in history and can be restored."
+        lined
+        title="Archived"
+      >
         {!Array.isReadonlyArrayNonEmpty(archivedRecordableEvents) ? (
           <Text style={styles.emptyText}>No archived events.</Text>
         ) : (
-          <View style={styles.definitionList}>
-            {archivedRecordableEvents.map((recordableEvent) => (
+          <View>
+            {archivedRecordableEvents.map((recordableEvent, index) => (
               <RecordableEventRow
                 archived
                 busy={busy}
+                divider={index > 0}
                 key={recordableEvent.id}
                 onArchive={() => {
                   onArchive(recordableEvent.id);
@@ -1201,14 +1061,15 @@ function ManageEventsPanel({
             ))}
           </View>
         )}
-      </View>
-    </KeyboardAwareScrollView>
+      </Group>
+    </>
   );
 }
 
 function RecordableEventRow({
   archived,
   busy,
+  divider,
   onArchive,
   onEdit,
   onUnarchive,
@@ -1217,6 +1078,7 @@ function RecordableEventRow({
 }: {
   readonly archived: boolean;
   readonly busy: boolean;
+  readonly divider: boolean;
   readonly onArchive: () => void;
   readonly onEdit: () => void;
   readonly onUnarchive: () => void;
@@ -1224,42 +1086,33 @@ function RecordableEventRow({
   readonly selected: boolean;
 }) {
   return (
-    <View
-      accessibilityLabel={`${recordableEvent.name}, ${archived ? "archived" : "active"}`}
-      style={[
-        styles.definitionRow,
-        selected ? styles.definitionRowSelected : null,
-      ]}
-    >
-      <Text style={styles.definitionEmoji}>{recordableEvent.emoji}</Text>
-      <View style={styles.definitionCopy}>
-        <Text numberOfLines={1} style={styles.definitionName}>
-          {recordableEvent.name}
-        </Text>
-        <Text style={styles.definitionPosition}>
-          Position {recordableEvent.position + 1}
-        </Text>
-      </View>
-      <View style={styles.definitionActions}>
-        <IconButton
-          accessibilityLabel={`Edit ${recordableEvent.name}`}
-          disabled={busy}
-          icon={Pencil}
-          iconSize={18}
-          onPress={onEdit}
-          strokeWidth={2.6}
-        />
-        <IconButton
+    <ListRow
+      accessibilityHint={`Edits ${recordableEvent.name}`}
+      accessibilityLabel={`${recordableEvent.name}, ${archived ? "archived" : "active"}${selected ? ", editing" : ""}`}
+      detail={selected ? "Editing above" : undefined}
+      dimmed={archived}
+      disabled={busy}
+      divider={divider}
+      leading={
+        <View
+          style={[styles.emojiTile, selected ? styles.emojiTileSelected : null]}
+        >
+          <Text style={styles.definitionEmoji}>{recordableEvent.emoji}</Text>
+        </View>
+      }
+      onPress={onEdit}
+      title={recordableEvent.name}
+      trailing={
+        <TextAction
           accessibilityLabel={`${archived ? "Restore" : "Archive"} ${recordableEvent.name}`}
           disabled={busy}
-          icon={archived ? ArchiveRestore : Archive}
-          iconColor={archived ? color.safeText : color.warningText}
-          iconSize={18}
+          icon={archived ? ArchiveRestore : undefined}
+          label={archived ? "Restore" : "Archive"}
           onPress={archived ? onUnarchive : onArchive}
-          strokeWidth={2.6}
+          tone={archived ? "accent" : "muted"}
         />
-      </View>
-    </View>
+      }
+    />
   );
 }
 
@@ -1435,533 +1288,213 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: color.bg,
   },
-  content: {
-    flex: 1,
-    gap: spacing.md,
-    paddingTop: spacing.lg,
-    paddingBottom: 0,
+  gutter: {
+    paddingHorizontal: spacing.gutter,
   },
-  centered: {
-    justifyContent: "center",
+  disabled: {
+    opacity: 0.45,
   },
-  stateScreen: {
-    gap: spacing.lg,
+  pressed: {
+    opacity: 0.7,
+  },
+  emptyText: {
+    ...textStyle.small,
   },
   timelinePanel: {
     minHeight: 0,
     flex: 1,
-    gap: spacing.sm,
   },
   timelineList: {
     flex: 1,
   },
   timelineListContent: {
-    gap: spacing.xs,
+    paddingHorizontal: spacing.gutter,
     paddingBottom: spacing.lg,
   },
   timelineDay: {
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.md,
-    backgroundColor: color.surface,
-    overflow: "hidden",
-  },
-  timelineDayToday: {
-    borderColor: color.primary,
-    borderWidth: 2,
-  },
-  timelineDayPressed: {
-    borderColor: color.primary,
-    backgroundColor: color.primarySoft,
+    minHeight: layout.rowHeight,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: StyleSheet.hairlineWidth * 2,
+    borderBottomColor: color.rule,
   },
   timelineDate: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.lg,
-  },
-  timelineDateCopy: {
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  timelineDivider: {
-    height: 1,
-    backgroundColor: color.sheetBorder,
+    width: spacing.huge * 1.6,
+    gap: spacing.xxs,
   },
   timelineWeekday: {
-    color: color.textSubtle,
-    textTransform: "uppercase",
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
+    ...textStyle.caption,
+  },
+  timelineToday: {
+    color: color.accent,
+    fontWeight: textStyle.bodyStrong.fontWeight,
   },
   timelineDateLabel: {
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
-  },
-  timelineDayCount: {
-    flexShrink: 0,
-    color: color.textSubtle,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
+    ...textStyle.bodyStrong,
   },
   timelineEvents: {
-    minHeight: 60,
+    minWidth: 0,
+    flex: 1,
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
     gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+  },
+  timelineEmpty: {
+    ...textStyle.caption,
   },
   timelineEvent: {
-    width: 42,
-    height: 42,
+    minWidth: layout.minTapTarget,
+    minHeight: layout.minTapTarget,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: color.fieldBorder,
-    borderRadius: radius.pill,
-    backgroundColor: color.field,
+    gap: spacing.xxs,
+    borderRadius: radius.chip,
+    paddingHorizontal: spacing.sm,
+    backgroundColor: color.surface,
   },
   timelineEventEmoji: {
-    fontSize: 21,
-    lineHeight: 27,
-  },
-  timelineEventCount: {
-    position: "absolute",
-    top: -6,
-    right: -6,
-    minWidth: 19,
-    height: 19,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 2,
-    borderColor: color.surface,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.xxs,
-    backgroundColor: color.primary,
+    ...textStyle.heading,
   },
   timelineEventCountText: {
-    color: color.white,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
+    ...textStyle.caption,
+    color: color.text,
+    fontWeight: textStyle.bodyStrong.fontWeight,
   },
   timelineFooter: {
-    minHeight: 54,
+    minHeight: layout.rowHeight,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: spacing.sm,
   },
   timelineFooterText: {
-    color: color.textSubtle,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
+    ...textStyle.caption,
   },
   quickRecordDock: {
-    borderTopWidth: 1,
-    borderTopColor: color.sheetBorder,
-    paddingTop: spacing.sm,
+    gap: spacing.sm,
+    paddingHorizontal: spacing.gutter,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth * 2,
+    borderTopColor: color.rule,
     backgroundColor: color.bg,
   },
-  dialogBackdrop: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: spacing.lg,
-    backgroundColor: color.scrim,
+  quickEventRow: {
+    gap: spacing.sm,
   },
-  eventDialog: {
-    width: "100%",
-    maxHeight: "82%",
-    gap: spacing.lg,
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
+  quickEvent: {
+    minHeight: layout.chipHeight,
+    maxWidth: spacing.huge * 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    borderRadius: radius.chip,
+    paddingHorizontal: spacing.md,
     backgroundColor: color.surface,
   },
-  dialogHeader: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing.md,
+  quickEventPressed: {
+    backgroundColor: color.accentSoft,
   },
-  dialogTitleCopy: {
-    minWidth: 0,
-    flex: 1,
-    gap: spacing.xs,
+  quickEventEmoji: {
+    ...textStyle.heading,
   },
-  dialogTitle: {
-    minWidth: 0,
+  quickEventName: {
+    ...textStyle.small,
     flexShrink: 1,
     color: color.text,
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
+    fontWeight: textStyle.bodyStrong.fontWeight,
   },
-  dialogSubtitle: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
-  },
-  eventPickerList: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.sm,
-    padding: spacing.xs,
-  },
-  eventPickerTile: {
-    width: "30%",
-    minHeight: 124,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: color.fieldBorder,
-    borderRadius: radius.md,
-    backgroundColor: color.field,
-  },
-  eventPickerIdentity: {
-    position: "relative",
-    minHeight: 88,
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.xxs,
-    padding: spacing.sm,
-  },
-  eventPickerCountBadge: {
-    position: "absolute",
-    top: spacing.xs,
-    right: spacing.xs,
-    minWidth: 24,
-    height: 24,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.xs,
-    backgroundColor: color.primary,
-  },
-  eventPickerActions: {
-    height: 36,
-    flexDirection: "row",
-    borderTopWidth: 1,
-    borderTopColor: color.fieldBorder,
-  },
-  eventPickerAction: {
-    minWidth: 0,
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  eventPickerRemove: {
-    borderRightWidth: 1,
-    borderRightColor: color.fieldBorder,
-  },
-  eventPickerEmoji: {
-    textAlign: "center",
-    fontSize: 24,
-    lineHeight: 30,
-  },
-  eventPickerName: {
-    width: "100%",
-    color: color.text,
-    textAlign: "center",
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
-  },
-  eventPickerCount: {
-    color: color.white,
-    textAlign: "center",
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  dialogActions: {
-    flexDirection: "row",
-    gap: spacing.sm,
+  dialogScroll: {
+    flexShrink: 1,
   },
   dialogAction: {
     minWidth: 0,
     flex: 1,
   },
-  eventDetailTitleRow: {
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
+  eventPickerList: {
     gap: spacing.sm,
   },
-  eventDetailEmoji: {
-    flexShrink: 0,
-    fontSize: 30,
-    lineHeight: 38,
-  },
-  eventOccurrenceList: {
-    gap: spacing.sm,
-  },
-  eventOccurrenceScroll: {
-    flexShrink: 1,
-  },
-  eventOccurrenceRow: {
+  eventPickerTile: {
+    minHeight: layout.rowHeight,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    borderWidth: 1,
-    borderColor: color.fieldBorder,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    backgroundColor: color.field,
+    borderRadius: radius.chip,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    backgroundColor: color.bg,
   },
-  eventOccurrenceCopy: {
+  eventPickerTileSelected: {
+    backgroundColor: color.accentSoft,
+  },
+  eventPickerEmoji: {
+    ...textStyle.heading,
+  },
+  eventPickerName: {
+    ...textStyle.bodyStrong,
     minWidth: 0,
     flex: 1,
-    gap: spacing.xxs,
   },
-  eventOccurrenceLabel: {
-    color: color.text,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
-  },
-  eventOccurrenceTime: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  eventOccurrenceDelete: {
-    flexShrink: 0,
-    borderColor: color.dangerBorder,
-    backgroundColor: color.dangerBg,
-  },
-  noticeStack: {
-    gap: spacing.sm,
-  },
-  noticeActions: {
+  eventPickerActions: {
     flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: spacing.sm,
-  },
-  noticeAction: {
-    minWidth: 112,
-  },
-  panelScroll: {
-    flex: 1,
-  },
-  panelContent: {
-    gap: spacing.xxl,
-    paddingBottom: spacing.xxl,
-  },
-  sectionStack: {
-    gap: spacing.md,
-  },
-  sectionHeading: {
+    alignItems: "center",
     gap: spacing.xs,
   },
-  sectionTitle: {
-    color: color.text,
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
-  },
-  sectionSubtitle: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
-  },
-  quickEventRow: {
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  quickEvent: {
-    width: 82,
-    minHeight: 72,
+  eventPickerAction: {
+    width: layout.minTapTarget,
+    height: layout.minTapTarget,
     alignItems: "center",
     justifyContent: "center",
-    gap: spacing.xxs,
-    borderWidth: 1,
-    borderColor: "transparent",
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    backgroundColor: color.primarySoft,
+    borderRadius: radius.chip,
+    backgroundColor: color.surface,
   },
-  quickEventPressed: {
-    borderColor: color.primary,
+  eventPickerAdd: {
+    backgroundColor: color.accentSoft,
   },
-  quickEventEmoji: {
-    fontSize: 27,
-    lineHeight: 34,
-  },
-  quickEventName: {
-    color: color.text,
+  eventPickerCount: {
+    ...textStyle.number,
+    minWidth: spacing.xl,
     textAlign: "center",
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
-  },
-  backdateStack: {
-    gap: spacing.xl,
-  },
-  pastEventRow: {
-    gap: spacing.sm,
-  },
-  pastEventOption: {
-    minWidth: 104,
-    maxWidth: 160,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    borderWidth: 1,
-    borderColor: color.fieldBorder,
-    borderRadius: radius.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    backgroundColor: color.field,
-  },
-  pastEventOptionSelected: {
-    borderColor: color.primary,
-    backgroundColor: color.primarySoft,
-  },
-  pastEventEmoji: {
-    fontSize: 20,
-    lineHeight: 24,
-  },
-  pastEventName: {
-    minWidth: 0,
-    flexShrink: 1,
-    color: color.text,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.bold,
-    lineHeight: tokens.type.lineHeight.sm,
-  },
-  emptyText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
-  },
-  historyStack: {
-    gap: spacing.md,
-  },
-  historyRows: {
-    gap: spacing.md,
-  },
-  historyRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-  },
-  historyEmoji: {
-    width: 34,
-    textAlign: "center",
-    fontSize: 25,
-    lineHeight: 32,
-  },
-  historyCopy: {
-    minWidth: 0,
-    flex: 1,
-    gap: spacing.xxs,
-  },
-  historyName: {
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
-  },
-  historyTime: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  historyDelete: {
-    flexShrink: 0,
-    borderColor: color.dangerBorder,
-    backgroundColor: color.dangerBg,
   },
   formStack: {
     gap: spacing.lg,
   },
+  formRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.md,
+  },
+  emojiField: {
+    width: spacing.huge * 2.2,
+  },
+  nameField: {
+    minWidth: 0,
+    flex: 1,
+  },
   formActions: {
     flexDirection: "row",
-    gap: spacing.sm,
+    gap: spacing.md,
   },
   formAction: {
     minWidth: 0,
     flex: 1,
   },
-  manageSectionHeading: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: spacing.md,
-  },
-  manageHeadingCopy: {
-    minWidth: 0,
-    flex: 1,
-    gap: spacing.xs,
-  },
-  definitionList: {
-    gap: spacing.sm,
-  },
-  definitionRow: {
-    flexDirection: "row",
+  emojiTile: {
+    width: iconTileSize,
+    height: iconTileSize,
     alignItems: "center",
-    gap: spacing.md,
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.md,
-    padding: spacing.md,
+    justifyContent: "center",
+    borderRadius: radius.chip,
     backgroundColor: color.surface,
   },
-  definitionRowSelected: {
-    borderColor: color.primary,
-    backgroundColor: color.primarySoft,
+  emojiTileSelected: {
+    backgroundColor: color.accentSoft,
   },
   definitionEmoji: {
-    width: 38,
-    textAlign: "center",
-    fontSize: 28,
-    lineHeight: 36,
-  },
-  definitionCopy: {
-    minWidth: 0,
-    flex: 1,
-    gap: spacing.xxs,
-  },
-  definitionName: {
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
-  },
-  definitionPosition: {
-    color: color.textSubtle,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-  },
-  definitionActions: {
-    flexShrink: 0,
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  pressed: {
-    opacity: 0.84,
-  },
-  disabled: {
-    opacity: 0.5,
+    ...textStyle.heading,
   },
 });

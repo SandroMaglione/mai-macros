@@ -1,295 +1,262 @@
-import { AppScreen } from "@/components/ui/app-screen";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { IconButton } from "@/components/ui/icon-button";
+import { Group } from "@/components/ui/group";
+import { IconTile } from "@/components/ui/icon-tile";
+import { ListRow } from "@/components/ui/list-row";
 import { LoadingView } from "@/components/ui/loading-view";
-import { AppHeader } from "@/components/ui/mai-header";
-import { Notice } from "@/components/ui/notice";
-import { SectionCard } from "@/components/ui/section-card";
-import { useMachine, useSharedMachine } from "@/hooks/use-machine";
+import { Notice, RetryNotice } from "@/components/ui/notice";
+import { Page } from "@/components/ui/page";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Surface } from "@/components/ui/surface";
+import { TextAction } from "@/components/ui/text-action";
+import { useMachine } from "@/hooks/use-machine";
+import {
+  connectionShortLabel,
+  scopeDescription,
+  scopeLabel,
+  tokenScopeOptions,
+} from "@/lib/account-labels";
 import { MachineAtoms } from "@/lib/machine-runtime";
-import { SessionMachineAtom } from "@/lib/session-machine-atom";
 import {
   AccountEvents,
   AccountMachine,
   AccountStates,
 } from "@/machines/account-machine";
-import type { ApiScope, ConnectionStatus } from "@/machines/services/account";
-import { SessionEvents, SessionStates } from "@/machines/session-machine";
-import { color, spacing, tokens } from "@/theme/tokens";
+import { color, layout, spacing, textStyle } from "@/theme/tokens";
 import { Array, Option } from "effect";
 import { router } from "expo-router";
 import {
   Check,
-  ChevronLeft,
+  ChevronRight,
   KeyRound,
-  LogOut,
-  RefreshCw,
-  Trash2,
-  Unplug,
-  X,
+  Plus,
+  Smartphone,
+  Sparkles,
 } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
-
-const ConnectionLabel: Record<ConnectionStatus, string> = {
-  Connecting: "Connecting…",
-  Live: "Live: changes appear as they happen",
-  Offline: "No connection",
-  Paused: "Paused while Mai is in the background",
-};
-
-const Scopes: readonly { readonly scope: ApiScope; readonly label: string }[] =
-  [
-    { scope: "read", label: "Read" },
-    { scope: "agent", label: "Agent" },
-    { scope: "log", label: "Log" },
-    { scope: "admin", label: "Admin" },
-  ];
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 const _dateTime = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
-  year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",
 });
 
-const ScopeDescription: Record<ApiScope, string> = {
-  read: "Can read everything, change nothing.",
-  agent:
-    "Can read, add entries, weight, water, events and foods, and change or undo only what it added.",
-  log: "Can read and record entries, weight, water, events and foods.",
-  admin: "Can do everything, including plans, imports and tokens.",
-};
-
 export default function AccountScreen() {
-  return (
-    <View style={styles.screen}>
-      <AppScreen
-        contentStyle={styles.content}
-        safeAreaEdges={["top", "bottom"]}
-      >
-        <AppHeader
-          embedded
-          eyebrow="Settings"
-          leading={
-            <IconButton
-              accessibilityLabel="Back"
-              icon={ChevronLeft}
-              onPress={() => {
-                router.back();
-              }}
-              variant="ghost"
-            />
-          }
-          shadow
-          title="Account"
-        />
-        <AccountContent />
-      </AppScreen>
-    </View>
-  );
-}
-
-function AccountContent() {
   const [snapshot, send] = useMachine(() => MachineAtoms.make(AccountMachine));
   const open = AccountStates.get(snapshot, "Open");
   const ready = AccountStates.get(snapshot, "Open.Ready");
   const failed = AccountStates.get(snapshot, "Open.Failed");
+  const connection = Option.match(open, {
+    onNone: () => "Connecting" as const,
+    onSome: (value) => value.connection,
+  });
+
+  return (
+    <Page
+      back={{
+        label: "Settings",
+        onPress: () => {
+          if (router.canGoBack()) {
+            router.back();
+            return;
+          }
+          router.replace("/settings");
+        },
+      }}
+      footer={
+        <Pressable
+          accessibilityHint="Opens the server address, time zone and sign out"
+          accessibilityLabel={`Server and sign-in, ${connectionShortLabel[connection]}`}
+          accessibilityRole="button"
+          onPress={() => {
+            router.push("/settings/server");
+          }}
+          style={({ pressed }) => [
+            styles.serverRow,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          <Text style={styles.serverLabel}>Server & sign-in</Text>
+          <View style={styles.serverStatus}>
+            <View
+              style={[
+                styles.statusDot,
+                {
+                  backgroundColor:
+                    connection === "Live"
+                      ? color.ok
+                      : connection === "Offline"
+                        ? color.dangerText
+                        : color.textMuted,
+                },
+              ]}
+            />
+            <Text style={styles.serverValue}>
+              {connectionShortLabel[connection]}
+            </Text>
+            <ChevronRight color={color.textMuted} size={16} strokeWidth={2} />
+          </View>
+        </Pressable>
+      }
+      title="Account"
+    >
+      {Option.isSome(failed) ? (
+        <RetryNotice
+          message={failed.value.message}
+          onRetry={() => send(AccountEvents.Retry())}
+          title="Account unavailable"
+        />
+      ) : Option.isNone(ready) ? (
+        <LoadingView message="Loading account" />
+      ) : (
+        <AccountContent send={send} snapshot={snapshot} />
+      )}
+    </Page>
+  );
+}
+
+function AccountContent({
+  send,
+  snapshot,
+}: {
+  readonly send: (
+    event: ReturnType<
+      Extract<
+        (typeof AccountEvents)[keyof typeof AccountEvents],
+        (...args: never[]) => unknown
+      >
+    >
+  ) => void;
+  readonly snapshot: Parameters<typeof AccountStates.get>[0];
+}) {
+  const ready = AccountStates.get(snapshot, "Open.Ready");
   const created = AccountStates.get(snapshot, "Open.Ready.Created");
+  const confirmingRevoke = AccountStates.get(
+    snapshot,
+    "Open.Ready.ConfirmingRevoke"
+  );
   const revoking = AccountStates.get(snapshot, "Open.Ready.Revoking");
-  const confirming = AccountStates.get(
+  const pendingRevoke = Option.orElse(
+    Option.map(confirmingRevoke, (state) => state.credentialId),
+    () => Option.map(revoking, (state) => state.credentialId)
+  );
+  const confirmingDisconnect = AccountStates.get(
     snapshot,
     "Open.Ready.ConfirmingDisconnect"
   );
   const disconnecting = AccountStates.get(snapshot, "Open.Ready.Disconnecting");
   const pendingDisconnect = Option.orElse(
-    Option.map(confirming, (state) => state.connectionId),
+    Option.map(confirmingDisconnect, (state) => state.connectionId),
     () => Option.map(disconnecting, (state) => state.connectionId)
   );
+  const composing = AccountStates.matches(snapshot, "Open.Ready.Composing");
   const creating = AccountStates.matches(snapshot, "Open.Ready.Creating");
   const idle = AccountStates.matches(snapshot, "Open.Ready.Idle");
 
-  if (Option.isSome(failed)) {
-    return (
-      <View style={styles.body}>
-        <Notice
-          message={failed.value.message}
-          title="Account unavailable"
-          tone="danger"
-        />
-        <Button
-          icon={RefreshCw}
-          onPress={() => send(AccountEvents.Retry())}
-          variant="secondary"
-        >
-          Try again
-        </Button>
-        <SignOutSection />
-      </View>
-    );
-  }
-
   if (Option.isNone(ready)) {
-    return <LoadingView message="Loading account" />;
+    return null;
   }
 
   const account = ready.value;
+  const tokens = account.credentials.filter(
+    (credential) => credential.kind === "token"
+  );
+  const devices = account.credentials.filter(
+    (credential) => credential.kind === "session"
+  );
+
   return (
-    <KeyboardAwareScrollView
-      bottomOffset={spacing.lg}
-      contentContainerStyle={styles.body}
-      keyboardShouldPersistTaps="handled"
-    >
-      <Text style={styles.sectionTitle}>Server</Text>
-      <SectionCard style={styles.card}>
-        <Row label="Address" value={account.serverUrl} />
-        <Row
-          label="Signed in as"
-          value={`Owner, on ${account.profile.caller.name}`}
-        />
-        <Row
-          label="Connection"
-          value={Option.match(open, {
-            onNone: () => ConnectionLabel.Connecting,
-            onSome: (value) => ConnectionLabel[value.connection],
-          })}
-        />
-        <Row
-          label="Time zone"
-          value={account.profile.timeZone ?? "Not reported yet"}
-        />
-      </SectionCard>
+    <>
+      <Group title="Connected AI apps">
+        {Array.isReadonlyArrayNonEmpty(account.apps) ? (
+          <View>
+            {account.apps.map((app, index) => {
+              const pending = Option.contains(pendingDisconnect, app.id);
 
-      <SignOutSection />
-
-      <Text style={styles.sectionTitle}>Connected apps</Text>
-      <SectionCard style={styles.card}>
-        <Text style={styles.helperText}>
-          Apps you approved to use your data, such as Claude. Each keeps access
-          until you disconnect it.
-        </Text>
-        {Array.isReadonlyArrayNonEmpty(account.apps) ? null : (
-          <Notice
-            message="No apps are connected. An app asks for your approval when it connects."
-            tone="neutral"
-          />
-        )}
-        {account.apps.map((app) => (
-          <View key={app.id} style={styles.app}>
-            <View style={styles.credential}>
-              <View style={styles.credentialText}>
-                <Text style={styles.credentialName}>{app.clientName}</Text>
-                <Text style={styles.credentialMeta}>
-                  {app.scope === "read" ? "Read only" : "Agent"}
-                  {" · via "}
-                  {app.redirectHost}
-                </Text>
-                <Text style={styles.credentialMeta}>
-                  {`Connected ${_dateTime.format(new Date(app.createdAt))} · `}
-                  {app.lastUsedAt === null
-                    ? "not used yet"
-                    : `last used ${_dateTime.format(new Date(app.lastUsedAt))}`}
-                </Text>
-              </View>
-              {Option.contains(pendingDisconnect, app.id) ? null : (
-                <IconButton
-                  accessibilityLabel={`Disconnect ${app.clientName}`}
-                  disabled={!idle}
-                  icon={Unplug}
-                  onPress={() =>
-                    send(AccountEvents.AskDisconnect({ connectionId: app.id }))
+              return (
+                <ListRow
+                  below={
+                    pending ? (
+                      <ConfirmRemoval
+                        busy={Option.isSome(disconnecting)}
+                        confirmLabel="Disconnect"
+                        message={`${app.clientName} loses access at once and must be approved again to come back. What it already wrote stays.`}
+                        onCancel={() => send(AccountEvents.CancelDisconnect())}
+                        onConfirm={() =>
+                          send(AccountEvents.ConfirmDisconnect())
+                        }
+                        title={`Disconnect ${app.clientName}?`}
+                      />
+                    ) : (
+                      <Text style={styles.description}>
+                        {scopeDescription[app.scope]}
+                        {"\n"}
+                        {app.lastUsedAt === null
+                          ? "Not used yet"
+                          : `Last used ${_dateTime.format(new Date(app.lastUsedAt))}`}
+                      </Text>
+                    )
                   }
-                  variant="ghost"
+                  detail={scopeLabel[app.scope]}
+                  divider={index > 0}
+                  key={app.id}
+                  leading={<IconTile icon={Sparkles} tone="violet" />}
+                  title={app.clientName}
+                  trailing={
+                    pending ? null : (
+                      <TextAction
+                        accessibilityLabel={`Disconnect ${app.clientName}`}
+                        disabled={!idle}
+                        label="Disconnect"
+                        onPress={() =>
+                          send(
+                            AccountEvents.AskDisconnect({
+                              connectionId: app.id,
+                            })
+                          )
+                        }
+                        tone="danger"
+                      />
+                    )
+                  }
                 />
-              )}
-            </View>
-            {Option.contains(pendingDisconnect, app.id) ? (
-              <View style={styles.confirm}>
-                <Notice
-                  message={`${app.clientName} loses access at once: its next request is refused, and it must be approved again to come back. What it already wrote stays.`}
-                  title={`Disconnect ${app.clientName}?`}
-                  tone="warning"
-                />
-                <View style={styles.confirmActions}>
-                  <Button
-                    disabled={Option.isSome(disconnecting)}
-                    icon={X}
-                    onPress={() => send(AccountEvents.CancelDisconnect())}
-                    style={styles.confirmAction}
-                    variant="secondary"
-                  >
-                    Keep
-                  </Button>
-                  <Button
-                    icon={Unplug}
-                    loading={Option.isSome(disconnecting)}
-                    onPress={() => send(AccountEvents.ConfirmDisconnect())}
-                    style={styles.confirmAction}
-                    variant="danger"
-                  >
-                    Disconnect
-                  </Button>
-                </View>
-              </View>
-            ) : null}
+              );
+            })}
           </View>
-        ))}
+        ) : (
+          <Text style={styles.empty}>
+            No apps connected. An app asks for your approval when it connects.
+          </Text>
+        )}
         {account.appsNotice === null ? null : (
           <Notice message={account.appsNotice} tone="danger" />
         )}
-      </SectionCard>
+      </Group>
 
-      <Text style={styles.sectionTitle}>API tokens</Text>
-      <SectionCard style={styles.card}>
-        <Text style={styles.helperText}>
-          A token lets a script or an agent use your data without signing in.
-          Mai shows a new token once.
-        </Text>
-        {account.credentials.map((credential) => (
-          <View key={credential.id} style={styles.credential}>
-            <View style={styles.credentialText}>
-              <Text style={styles.credentialName}>{credential.name}</Text>
-              <Text style={styles.credentialMeta}>
-                {credential.kind === "session" ? "Signed-in device" : "Token"}
-                {" · "}
-                {credential.scope}
-                {credential.id === account.profile.caller.id
-                  ? " · this phone"
-                  : ""}
-              </Text>
-            </View>
-            {credential.id === account.profile.caller.id ? null : (
-              <IconButton
-                accessibilityLabel={`Revoke ${credential.name}`}
-                disabled={!idle}
-                icon={Trash2}
-                onPress={() =>
-                  send(
-                    AccountEvents.RevokeToken({ credentialId: credential.id })
-                  )
-                }
-                variant="ghost"
-              />
-            )}
-          </View>
-        ))}
-        {Option.isSome(revoking) ? (
-          <Text style={styles.helperText}>Revoking…</Text>
-        ) : null}
-      </SectionCard>
-
-      <Text style={styles.sectionTitle}>New token</Text>
-      <SectionCard style={styles.card}>
-        {Option.isSome(created) ? (
-          <View style={styles.created}>
-            <Notice
-              message="Copy it now. Mai cannot show it again."
-              title={`Token “${created.value.name}” created`}
-              tone="success"
+      <Group
+        action={
+          composing || creating || Option.isSome(created) ? undefined : (
+            <TextAction
+              disabled={!idle}
+              icon={Plus}
+              label="New token"
+              onPress={() => send(AccountEvents.StartToken())}
             />
+          )
+        }
+        lined
+        title="API tokens"
+      >
+        {Option.isSome(created) ? (
+          <Surface style={styles.created} tone="cool">
+            <Text style={styles.createdTitle}>
+              {`“${created.value.name}” is ready`}
+            </Text>
+            <Text style={styles.description}>
+              Copy it now. Mai shows a token only once.
+            </Text>
             <Text selectable style={styles.token}>
               {created.value.token}
             </Text>
@@ -299,177 +266,300 @@ function AccountContent() {
             >
               I copied it
             </Button>
-          </View>
-        ) : (
-          <>
+          </Surface>
+        ) : null}
+        {composing || creating ? (
+          <View style={styles.form}>
             <Field
               autoCapitalize="none"
               autoCorrect={false}
+              autoFocus
               editable={!creating}
               label="Name"
               maxLength={64}
-              placeholder="Agent on my laptop"
-              value={account.tokenName}
               onChangeText={(name) =>
                 send(AccountEvents.ChangeTokenName({ name }))
               }
+              placeholder="Agent on my laptop"
+              value={account.tokenName}
             />
-            <View style={styles.scopes}>
-              {Scopes.map((option) => (
-                <Button
-                  key={option.scope}
-                  disabled={creating}
-                  onPress={() =>
-                    send(
-                      AccountEvents.ChangeTokenScope({ scope: option.scope })
-                    )
-                  }
-                  style={styles.scope}
-                  variant={
-                    option.scope === account.tokenScope
-                      ? "primary"
-                      : "secondary"
-                  }
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </View>
-            <Text style={styles.helperText}>
-              {ScopeDescription[account.tokenScope]}
+            <SegmentedControl
+              accessibilityRole="radiogroup"
+              disabled={creating}
+              onSelect={(scope) =>
+                send(AccountEvents.ChangeTokenScope({ scope }))
+              }
+              options={tokenScopeOptions}
+              selected={account.tokenScope}
+              tone="neutral"
+            />
+            <Text style={styles.description}>
+              {scopeDescription[account.tokenScope]}
             </Text>
-            <Button
-              disabled={account.tokenName.trim().length === 0 || !idle}
-              icon={KeyRound}
-              loading={creating}
-              onPress={() => send(AccountEvents.CreateToken())}
-            >
-              Create token
-            </Button>
-          </>
+            {account.notice === null ? null : (
+              <Notice message={account.notice} tone="danger" />
+            )}
+            <View style={styles.actions}>
+              <Button
+                disabled={creating}
+                onPress={() => send(AccountEvents.CancelToken())}
+                style={styles.action}
+                variant="secondary"
+              >
+                Cancel
+              </Button>
+              <Button
+                disabled={account.tokenName.trim().length === 0}
+                icon={KeyRound}
+                loading={creating}
+                onPress={() => send(AccountEvents.CreateToken())}
+                style={styles.action}
+              >
+                Create
+              </Button>
+            </View>
+          </View>
+        ) : null}
+        {Array.isReadonlyArrayNonEmpty(tokens) ? (
+          <View>
+            {tokens.map((credential, index) => (
+              <CredentialRow
+                busy={Option.isSome(revoking)}
+                canRevoke={idle}
+                confirming={Option.contains(pendingRevoke, credential.id)}
+                detail={scopeLabel[credential.scope]}
+                divider={index > 0}
+                key={credential.id}
+                kind="token"
+                name={credential.name}
+                onAsk={() =>
+                  send(
+                    AccountEvents.RevokeToken({ credentialId: credential.id })
+                  )
+                }
+                onCancel={() => send(AccountEvents.CancelRevoke())}
+                onConfirm={() => send(AccountEvents.ConfirmRevoke())}
+              />
+            ))}
+          </View>
+        ) : composing || creating ? null : (
+          <Text style={styles.empty}>
+            No tokens. A token lets a script or an agent use your data without
+            signing in.
+          </Text>
         )}
-        {account.notice === null ? null : (
+        {composing || creating || account.notice === null ? null : (
           <Notice message={account.notice} tone="danger" />
         )}
-      </SectionCard>
-    </KeyboardAwareScrollView>
+      </Group>
+
+      <Group lined title="Signed-in devices">
+        <View>
+          {devices.map((credential, index) => {
+            const own = credential.id === account.profile.caller.id;
+
+            return own ? (
+              <ListRow
+                detail="This phone"
+                divider={index > 0}
+                key={credential.id}
+                leading={<IconTile icon={Smartphone} tone="cool" />}
+                title={credential.name}
+              />
+            ) : (
+              <CredentialRow
+                busy={Option.isSome(revoking)}
+                canRevoke={idle}
+                confirming={Option.contains(pendingRevoke, credential.id)}
+                detail={
+                  credential.lastUsedAt === null
+                    ? "Signed in"
+                    : `Last used ${_dateTime.format(new Date(credential.lastUsedAt))}`
+                }
+                divider={index > 0}
+                key={credential.id}
+                kind="device"
+                name={credential.name}
+                onAsk={() =>
+                  send(
+                    AccountEvents.RevokeToken({ credentialId: credential.id })
+                  )
+                }
+                onCancel={() => send(AccountEvents.CancelRevoke())}
+                onConfirm={() => send(AccountEvents.ConfirmRevoke())}
+              />
+            );
+          })}
+        </View>
+      </Group>
+    </>
   );
 }
 
-function SignOutSection() {
-  const [snapshot, send] = useSharedMachine(SessionMachineAtom);
-  return (
-    <Button
-      icon={LogOut}
-      loading={SessionStates.matches(snapshot, "SignedIn.SigningOut")}
-      onPress={() => send(SessionEvents.SignOut())}
-      variant="danger"
-    >
-      Sign out
-    </Button>
-  );
-}
-
-function Row({
-  label,
-  value,
+function CredentialRow({
+  busy,
+  canRevoke,
+  confirming,
+  detail,
+  divider,
+  kind,
+  name,
+  onAsk,
+  onCancel,
+  onConfirm,
 }: {
-  readonly label: string;
-  readonly value: string;
+  readonly busy: boolean;
+  readonly canRevoke: boolean;
+  readonly confirming: boolean;
+  readonly detail: string;
+  readonly divider: boolean;
+  readonly kind: "device" | "token";
+  readonly name: string;
+  readonly onAsk: () => void;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
 }) {
   return (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text selectable style={styles.rowValue}>
-        {value}
-      </Text>
+    <ListRow
+      below={
+        confirming ? (
+          <ConfirmRemoval
+            busy={busy}
+            confirmLabel={kind === "token" ? "Revoke" : "Sign out"}
+            message={
+              kind === "token"
+                ? `Anything using ${name} is refused from its next request. What it already wrote stays.`
+                : `${name} is signed out at its next request.`
+            }
+            onCancel={onCancel}
+            onConfirm={onConfirm}
+            title={kind === "token" ? `Revoke ${name}?` : `Sign out ${name}?`}
+          />
+        ) : null
+      }
+      detail={detail}
+      divider={divider}
+      leading={
+        <IconTile
+          icon={kind === "token" ? KeyRound : Smartphone}
+          tone={kind === "token" ? "warm" : "cool"}
+        />
+      }
+      title={name}
+      trailing={
+        confirming ? null : (
+          <TextAction
+            accessibilityLabel={`${kind === "token" ? "Revoke" : "Sign out"} ${name}`}
+            disabled={!canRevoke}
+            label={kind === "token" ? "Revoke" : "Sign out"}
+            onPress={onAsk}
+            tone="danger"
+          />
+        )
+      }
+    />
+  );
+}
+
+function ConfirmRemoval({
+  busy,
+  confirmLabel,
+  message,
+  onCancel,
+  onConfirm,
+  title,
+}: {
+  readonly busy: boolean;
+  readonly confirmLabel: string;
+  readonly message: string;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+  readonly title: string;
+}) {
+  return (
+    <View style={styles.confirm}>
+      <Notice message={message} title={title} tone="warning" />
+      <View style={styles.actions}>
+        <Button
+          disabled={busy}
+          onPress={onCancel}
+          style={styles.action}
+          variant="secondary"
+        >
+          Keep
+        </Button>
+        <Button
+          loading={busy}
+          onPress={onConfirm}
+          style={styles.action}
+          variant="danger"
+        >
+          {confirmLabel}
+        </Button>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: color.bg,
+  description: {
+    ...textStyle.small,
   },
-  content: {
-    flex: 1,
+  empty: {
+    ...textStyle.small,
+    paddingVertical: spacing.sm,
   },
-  body: {
+  form: {
+    gap: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  created: {
     gap: spacing.md,
-    padding: spacing.lg,
-    paddingBottom: spacing.xxl,
+    paddingVertical: spacing.lg,
   },
-  sectionTitle: {
-    color: color.textSubtle,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    marginTop: spacing.sm,
+  createdTitle: {
+    ...textStyle.bodyStrong,
   },
-  card: {
-    gap: spacing.md,
-    padding: spacing.lg,
-  },
-  row: {
-    gap: spacing.xs,
-  },
-  rowLabel: {
-    color: color.textSubtle,
-    fontSize: tokens.type.size.xs,
-  },
-  rowValue: {
+  token: {
+    ...textStyle.small,
     color: color.text,
-    fontSize: tokens.type.size.md,
+    fontFamily: "Menlo",
   },
-  helperText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    lineHeight: tokens.type.lineHeight.md,
+  confirm: {
+    gap: spacing.md,
   },
-  credential: {
+  actions: {
+    flexDirection: "row",
+    gap: spacing.md,
+  },
+  action: {
+    flex: 1,
+  },
+  serverRow: {
+    minHeight: layout.minTapTarget + spacing.md,
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
+  },
+  serverLabel: {
+    ...textStyle.body,
+  },
+  serverStatus: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
   },
-  credentialText: {
-    flex: 1,
-    gap: spacing.xs,
+  statusDot: {
+    width: spacing.sm,
+    height: spacing.sm,
+    borderRadius: spacing.xs,
   },
-  credentialName: {
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
+  serverValue: {
+    ...textStyle.small,
   },
-  credentialMeta: {
-    color: color.textSubtle,
-    fontSize: tokens.type.size.xs,
-  },
-  created: {
-    gap: spacing.md,
-  },
-  app: {
-    gap: spacing.md,
-  },
-  confirm: {
-    gap: spacing.sm,
-  },
-  confirmActions: {
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  confirmAction: {
-    flex: 1,
-  },
-  token: {
-    color: color.text,
-    fontFamily: "Menlo",
-    fontSize: tokens.type.size.sm,
-  },
-  scopes: {
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  scope: {
-    flex: 1,
+  pressed: {
+    opacity: 0.72,
   },
 });

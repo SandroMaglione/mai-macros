@@ -1,11 +1,12 @@
-import { AppScreen } from "@/components/ui/app-screen";
 import { Button } from "@/components/ui/button";
+import { DisclosureCard } from "@/components/ui/disclosure-card";
 import { Field } from "@/components/ui/field";
-import { IconButton } from "@/components/ui/icon-button";
+import { Group } from "@/components/ui/group";
+import { IconTile } from "@/components/ui/icon-tile";
+import { ListRow } from "@/components/ui/list-row";
 import { LoadingOverlay } from "@/components/ui/loading-view";
-import { AppHeader } from "@/components/ui/mai-header";
 import { Notice } from "@/components/ui/notice";
-import { SectionCard } from "@/components/ui/section-card";
+import { Page } from "@/components/ui/page";
 import { DataReplacementSummary } from "@/components/data-replacement";
 import { useMachine } from "@/hooks/use-machine";
 import { BackupMachineAtoms } from "@/lib/backup-runtime-client";
@@ -21,12 +22,12 @@ import {
   CatalogImportMachine,
   CatalogImportStates,
 } from "@/machines/backup-machine";
-import { color, spacing, tokens } from "@/theme/tokens";
+import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import { FoodCatalogTransfer } from "@mai/nutrition";
 import { HashSet, Option } from "effect";
 import { router } from "expo-router";
 import {
-  ChevronLeft,
+  BookCopy,
   Download,
   Square,
   SquareCheckBig,
@@ -34,49 +35,48 @@ import {
   Upload,
   X,
 } from "lucide-react-native";
-import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
 export default function BackupScreen() {
   return (
-    <View style={styles.screen}>
-      <AppScreen
-        contentStyle={styles.content}
-        safeAreaEdges={["top", "bottom"]}
-      >
-        <AppHeader
-          embedded
-          eyebrow="Server data"
-          leading={
-            <IconButton
-              accessibilityLabel="Back"
-              icon={ChevronLeft}
-              onPress={() => {
-                router.back();
-              }}
-              variant="ghost"
-            />
+    <Page
+      back={{
+        label: "Settings",
+        onPress: () => {
+          if (router.canGoBack()) {
+            router.back();
+            return;
           }
-          shadow
-          title="Data & backup"
+          router.replace("/settings");
+        },
+      }}
+      subtitle="Everything here works on the data stored on the server."
+      title="Data & backup"
+    >
+      <ExportBackupSection />
+      <ImportBackupSection />
+      <Group lined title="This phone">
+        <ListRow
+          accessibilityHint="Opens the upload of data recorded on this phone before it used the server"
+          detail="Data recorded before this phone used the server"
+          divider={false}
+          leading={<IconTile icon={Smartphone} tone="cool" />}
+          onPress={() => {
+            router.push("/device-data");
+          }}
+          title="Upload this phone's data"
         />
-
-        <KeyboardAwareScrollView
-          alwaysBounceVertical={false}
-          bottomOffset={spacing.lg}
-          contentContainerStyle={styles.settingsScrollContent}
-          keyboardShouldPersistTaps="handled"
-          style={styles.settingsScroll}
-        >
-          <ExportBackupSection />
-          <ImportBackupSection />
-          <PhoneDataSection />
-          <CatalogExportSection />
-          <CatalogImportSection />
-        </KeyboardAwareScrollView>
-      </AppScreen>
-    </View>
+      </Group>
+      <DisclosureCard
+        detail="Share foods with another Mai"
+        icon={BookCopy}
+        title="Food catalog"
+        tone="violet"
+      >
+        <CatalogExportSection />
+        <CatalogImportSection />
+      </DisclosureCard>
+    </Page>
   );
 }
 
@@ -87,7 +87,10 @@ function ExportBackupSection() {
   const exporting = snapshot.state.path === "Exporting";
   return (
     <>
-      <BackupSettingsSection divider={false} title="Export">
+      <Group
+        description="Downloads all of the server's data to a backup file."
+        title="Back up"
+      >
         <View style={styles.sectionBody}>
           <Field
             autoCapitalize="words"
@@ -100,9 +103,6 @@ function ExportBackupSection() {
               send(BackupExportEvents.ChangeBackupName({ backupName: value }))
             }
           />
-          <Text style={styles.helperText}>
-            Downloads all of the server&apos;s data to a backup file.
-          </Text>
           <Button
             disabled={exporting}
             icon={Download}
@@ -124,7 +124,7 @@ function ExportBackupSection() {
             />
           )}
         </View>
-      </BackupSettingsSection>
+      </Group>
 
       <LoadingOverlay
         message="Downloading the server's data"
@@ -153,10 +153,10 @@ function ImportBackupSection() {
   const isImporting = Option.isSome(importing);
   return (
     <>
-      <BackupSettingsSection divider title="Import">
+      <Group lined title="Restore">
         <View style={styles.sectionBody}>
           <Text style={styles.warningText}>
-            Import replaces all of the server&apos;s data with a backup file.
+            Replaces all of the server&apos;s data with a backup file.
           </Text>
           {Option.isNone(selected) ? (
             <Button
@@ -226,7 +226,7 @@ function ImportBackupSection() {
             />
           )}
         </View>
-      </BackupSettingsSection>
+      </Group>
 
       <LoadingOverlay
         message={
@@ -238,28 +238,6 @@ function ImportBackupSection() {
   );
 }
 
-function PhoneDataSection() {
-  return (
-    <BackupSettingsSection divider title="This phone">
-      <View style={styles.sectionBody}>
-        <Text style={styles.helperText}>
-          Data recorded on this phone before it used the server stays on the
-          phone until you upload it.
-        </Text>
-        <Button
-          icon={Smartphone}
-          onPress={() => {
-            router.push("/device-data");
-          }}
-          variant="secondary"
-        >
-          Upload this phone&apos;s data
-        </Button>
-      </View>
-    </BackupSettingsSection>
-  );
-}
-
 function CatalogExportSection() {
   const [snapshot, send] = useMachine(() =>
     BackupMachineAtoms.make(CatalogExportMachine)
@@ -267,30 +245,29 @@ function CatalogExportSection() {
   const isExporting = snapshot.state.path === "ExportingCatalog";
   return (
     <>
-      <BackupSettingsSection divider title="Export catalog">
-        <View style={styles.sectionBody}>
-          <Button
-            disabled={isExporting}
-            icon={Download}
-            loading={isExporting}
-            onPress={() => send(CatalogExportEvents.ExportCatalog())}
-          >
-            Export catalog file
-          </Button>
+      <View style={styles.sectionBody}>
+        <Button
+          disabled={isExporting}
+          icon={Download}
+          loading={isExporting}
+          onPress={() => send(CatalogExportEvents.ExportCatalog())}
+          variant="secondary"
+        >
+          Export catalog file
+        </Button>
 
-          {snapshot.state.path === "Success" && (
-            <Notice message={snapshot.state.value.message} tone="success" />
-          )}
+        {snapshot.state.path === "Success" && (
+          <Notice message={snapshot.state.value.message} tone="success" />
+        )}
 
-          {snapshot.state.path === "Failed" && (
-            <Notice
-              message={snapshot.state.value.message}
-              title="Export catalog failed"
-              tone="danger"
-            />
-          )}
-        </View>
-      </BackupSettingsSection>
+        {snapshot.state.path === "Failed" && (
+          <Notice
+            message={snapshot.state.value.message}
+            title="Export catalog failed"
+            tone="danger"
+          />
+        )}
+      </View>
 
       <LoadingOverlay message="Exporting catalog" visible={isExporting} />
     </>
@@ -324,35 +301,34 @@ function CatalogImportSection() {
   );
   return (
     <>
-      <BackupSettingsSection divider title="Import catalog">
-        <View style={styles.sectionBody}>
-          <Button
-            disabled={isBusy}
-            icon={Upload}
-            loading={isPreviewing}
-            onPress={() =>
-              send(CatalogImportEvents.OpenPreviewCatalogImportFile())
-            }
-          >
-            Choose catalog file
-          </Button>
+      <View style={styles.sectionBody}>
+        <Button
+          disabled={isBusy}
+          icon={Upload}
+          loading={isPreviewing}
+          onPress={() =>
+            send(CatalogImportEvents.OpenPreviewCatalogImportFile())
+          }
+          variant="secondary"
+        >
+          Choose catalog file
+        </Button>
 
-          {Option.isSome(importSuccess) && (
-            <Notice message={importSuccess.value.message} tone="success" />
-          )}
+        {Option.isSome(importSuccess) && (
+          <Notice message={importSuccess.value.message} tone="success" />
+        )}
 
-          {Option.isSome(importFailure) && (
-            <Notice
-              message={importFailure.value.message}
-              title="Import catalog failed"
-              tone="danger"
-            />
-          )}
-        </View>
-      </BackupSettingsSection>
+        {Option.isSome(importFailure) && (
+          <Notice
+            message={importFailure.value.message}
+            title="Import catalog failed"
+            tone="danger"
+          />
+        )}
+      </View>
 
       {Option.isSome(preview) && (
-        <BackupSettingsSection divider title="Preview">
+        <Group title="Preview">
           <View style={styles.sectionBody}>
             <View style={styles.catalogMetricRow}>
               <Text style={styles.catalogMetricText}>
@@ -399,7 +375,7 @@ function CatalogImportSection() {
               Import selected
             </Button>
           </View>
-        </BackupSettingsSection>
+        </Group>
       )}
 
       <LoadingOverlay
@@ -443,7 +419,7 @@ function CatalogCandidateRow({
       ]}
     >
       <CheckboxIcon
-        color={selected ? color.primary : color.textSubtle}
+        color={selected ? color.accent : color.textSubtle}
         size={22}
         strokeWidth={2.8}
       />
@@ -495,28 +471,6 @@ function CatalogBadge({
   );
 }
 
-function BackupSettingsSection({
-  children,
-  divider,
-  title,
-}: {
-  readonly children: ReactNode;
-  readonly divider: boolean;
-  readonly title: string;
-}) {
-  return (
-    <View
-      style={[
-        styles.settingsSection,
-        divider ? null : styles.settingsSectionWithoutDivider,
-      ]}
-    >
-      <Text style={styles.settingsSectionTitle}>{title}</Text>
-      <SectionCard style={styles.card}>{children}</SectionCard>
-    </View>
-  );
-}
-
 const CatalogCandidateStatusLabel: Record<
   FoodCatalogTransfer.FoodCatalogImportCandidateStatus,
   string
@@ -536,77 +490,35 @@ const CatalogCandidateStatusTone: Record<
 };
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: color.bg,
-  },
-  content: {
-    flex: 1,
-    gap: spacing.lg,
-    paddingBottom: 0,
-  },
-  card: {
-    backgroundColor: color.surface,
-  },
-  settingsScroll: {
-    flex: 1,
-  },
-  settingsScrollContent: {
-    gap: spacing.xxl,
-    paddingBottom: spacing.xxl,
-  },
-  settingsSection: {
-    gap: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: color.divider,
-    paddingTop: spacing.xl,
-  },
-  settingsSectionWithoutDivider: {
-    borderTopWidth: 0,
-    paddingTop: 0,
-  },
-  settingsSectionTitle: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
-  },
   sectionBody: {
     gap: spacing.md,
   },
   helperText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.small,
   },
   catalogMetricRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: spacing.sm,
+    gap: spacing.md,
   },
   catalogMetricText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.small,
+    fontWeight: textStyle.bodyStrong.fontWeight,
   },
   catalogCandidateList: {
     gap: spacing.sm,
   },
   catalogCandidate: {
-    minHeight: 86,
+    minHeight: layout.itemRowHeight,
     flexDirection: "row",
     alignItems: "flex-start",
     gap: spacing.md,
-    borderWidth: 1,
-    borderColor: color.divider,
-    borderRadius: 6,
+    borderRadius: radius.chip,
     padding: spacing.md,
-    backgroundColor: color.field,
+    backgroundColor: color.bg,
   },
   catalogCandidateSelected: {
-    borderColor: color.primary,
-    backgroundColor: color.primarySoft,
+    backgroundColor: color.accentSoft,
   },
   catalogCandidateDisabled: {
     opacity: 0.62,
@@ -617,16 +529,10 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   catalogCandidateName: {
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
+    ...textStyle.bodyStrong,
   },
   catalogCandidateBrand: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.caption,
   },
   catalogBadgeRow: {
     flexDirection: "row",
@@ -634,30 +540,24 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   catalogBadge: {
-    minHeight: 24,
     justifyContent: "center",
-    borderWidth: 1,
-    borderRadius: 4,
+    borderRadius: radius.pill,
     paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
+    paddingVertical: spacing.xxs,
   },
   catalogBadgeText: {
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
+    ...textStyle.micro,
   },
   inlineActions: {
     flexDirection: "row",
-    gap: spacing.sm,
+    gap: spacing.md,
   },
   inlineAction: {
     flex: 1,
   },
   warningText: {
+    ...textStyle.small,
     color: color.dangerText,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
   },
   pressed: {
     opacity: 0.86,
@@ -666,19 +566,15 @@ const styles = StyleSheet.create({
 
 const catalogBadgeToneStyles = StyleSheet.create({
   danger: {
-    borderColor: color.dangerBorder,
     backgroundColor: color.dangerBg,
   },
   neutral: {
-    borderColor: color.divider,
-    backgroundColor: color.statusNeutralSoft,
+    backgroundColor: color.surface,
   },
   success: {
-    borderColor: color.successBorder,
-    backgroundColor: color.successBg,
+    backgroundColor: color.okSoft,
   },
   warning: {
-    borderColor: color.warningBorder,
     backgroundColor: color.warningBg,
   },
 });

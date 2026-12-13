@@ -1,20 +1,18 @@
-import { AppScreen } from "@/components/ui/app-screen";
-import { NavigationRow } from "@/components/ui/navigation-row";
-import { IconButton } from "@/components/ui/icon-button";
-import { AppHeader } from "@/components/ui/mai-header";
+import { IconTile } from "@/components/ui/icon-tile";
+import { ListRow } from "@/components/ui/list-row";
+import { Page } from "@/components/ui/page";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
-import { color, spacing } from "@/theme/tokens";
+import { dayBackLabel } from "@/lib/date-labels";
 import { Domain } from "@mai/nutrition";
 import { Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
 import {
-  ChevronLeft,
   ClipboardList,
   Database,
   History,
   UserRound,
 } from "lucide-react-native";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 
 const SettingsSearchParams = Schema.Struct({
   dateKey: Schema.optionalKey(Domain.DateKey),
@@ -30,107 +28,73 @@ export default function SettingsScreen() {
   const dateKey = search.value.dateKey;
 
   return (
-    <View style={styles.screen}>
-      <AppScreen
-        contentStyle={styles.content}
-        safeAreaEdges={["top", "bottom"]}
-        scroll
-        topSafeAreaColor={color.header}
-      >
-        <AppHeader
-          embedded
-          leading={
-            <IconButton
-              accessibilityLabel="Back to day"
-              icon={ChevronLeft}
-              onPress={() => {
-                if (router.canGoBack()) {
-                  router.back();
-                  return;
-                }
-
-                if (dateKey === undefined) {
-                  router.replace("/");
-                  return;
-                }
-
-                router.replace({
-                  pathname: "/days/[dateKey]",
-                  params: { dateKey },
-                });
-              }}
-              variant="ghost"
-            />
+    <Page
+      back={{
+        label: dateKey === undefined ? "Today" : dayBackLabel({ dateKey }),
+        onPress: () => {
+          if (router.canGoBack()) {
+            router.back();
+            return;
           }
-          shadow
-          subtitle={dateKey}
-          title="Settings"
+
+          if (dateKey === undefined) {
+            router.replace("/");
+            return;
+          }
+
+          router.replace({ pathname: "/days/[dateKey]", params: { dateKey } });
+        },
+      }}
+      title="Settings"
+    >
+      <View>
+        <ListRow
+          accessibilityLabel="Meal plans"
+          detail="Targets and meals of each day"
+          divider={false}
+          leading={<IconTile icon={ClipboardList} tone="accent" />}
+          onPress={() => {
+            router.push({
+              pathname: "/plans",
+              params:
+                dateKey === undefined
+                  ? { source: "settings" }
+                  : { dateKey, source: "settings" },
+            });
+          }}
+          title="Meal plans"
         />
-
-        <View style={styles.sections}>
-          <NavigationRow
-            title="Meal plans"
-            description="Daily targets and meal structure"
-            icon={ClipboardList}
-            onPress={() => {
-              if (dateKey === undefined) {
-                router.push({
-                  pathname: "/plans",
-                  params: { source: "settings" },
-                });
-                return;
-              }
-
-              router.push({
-                pathname: "/plans",
-                params: { dateKey, source: "settings" },
-              });
-            }}
-          />
-
-          <NavigationRow
-            title="Activity"
-            description="What this phone, tokens and apps wrote, with undo"
-            icon={History}
-            onPress={() => {
-              router.push("/settings/activity");
-            }}
-          />
-
-          <NavigationRow
-            title="Account"
-            description="Server, sign-in, API tokens and connected apps"
-            icon={UserRound}
-            onPress={() => {
-              router.push("/settings/account");
-            }}
-          />
-
-          <NavigationRow
-            title="Data & backup"
-            description="Export, import and upload this phone's data"
-            icon={Database}
-            onPress={() => {
-              router.push("/backup");
-            }}
-          />
-        </View>
-      </AppScreen>
-    </View>
+        <ListRow
+          accessibilityLabel="Activity"
+          detail="Who changed your log, with undo"
+          divider
+          leading={<IconTile icon={History} tone="violet" />}
+          onPress={() => {
+            router.push("/settings/activity");
+          }}
+          title="Activity"
+        />
+        <ListRow
+          accessibilityLabel="Account"
+          detail="Connected apps, tokens and sign-in"
+          divider
+          leading={<IconTile icon={UserRound} tone="cool" />}
+          onPress={() => {
+            router.push("/settings/account");
+          }}
+          title="Account"
+        />
+        <ListRow
+          accessibilityLabel="Data and backup"
+          detail="Export, import and old phone data"
+          divider
+          leading={<IconTile icon={Database} tone="warm" />}
+          onPress={() => {
+            router.push("/backup");
+          }}
+          title="Data & backup"
+        />
+      </View>
+    </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: color.bg,
-  },
-  content: {
-    gap: spacing.lg,
-    paddingTop: spacing.lg,
-  },
-  sections: {
-    gap: spacing.lg,
-    paddingBottom: spacing.xxl,
-  },
-});

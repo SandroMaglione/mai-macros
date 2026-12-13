@@ -9,6 +9,7 @@ import {
   CredentialSummary,
   OwnerProfile,
 } from "./services/account.ts";
+import { AppActivity } from "./services/app-activity.ts";
 
 const MaxTokenNameLength = 64;
 
@@ -32,8 +33,12 @@ export const AccountStates = Machine.state({
           },
           states: {
             Idle: {},
+            Composing: {},
             Creating: {},
             Created: { fields: { name: Schema.String, token: Schema.String } },
+            ConfirmingRevoke: {
+              fields: { credentialId: CredentialSummary.fields.id },
+            },
             Revoking: { fields: { credentialId: CredentialSummary.fields.id } },
             ConfirmingDisconnect: {
               fields: { connectionId: ConnectionSummary.fields.id },
@@ -50,11 +55,15 @@ export const AccountStates = Machine.state({
 
 export const AccountEvents = Machine.events({
   Retry: {},
+  StartToken: {},
+  CancelToken: {},
   ChangeTokenName: { name: Schema.String },
   ChangeTokenScope: { scope: ApiScope },
   CreateToken: {},
   DismissToken: {},
   RevokeToken: { credentialId: CredentialSummary.fields.id },
+  ConfirmRevoke: {},
+  CancelRevoke: {},
   AskDisconnect: { connectionId: ConnectionSummary.fields.id },
   ConfirmDisconnect: {},
   CancelDisconnect: {},
@@ -98,6 +107,34 @@ export const AccountMachine = Machine.make({
       }),
   },
   streams: {
+    refreshOnActivation: Stream.unwrap(
+      Effect.gen(function* () {
+        const appActivity = yield* AppActivity;
+        const account = yield* Account;
+        return appActivity.activations.pipe(
+          Stream.switchMap(() =>
+            Stream.fromEffect(
+              Effect.all(
+                {
+                  credentials: account.credentials,
+                  apps: account.connectedApps,
+                },
+                { concurrency: "unbounded" }
+              )
+            ).pipe(
+              Stream.catchCause((cause) =>
+                Stream.fromEffect(
+                  Effect.logWarning(
+                    "Could not refresh the account after the app became active",
+                    cause
+                  )
+                ).pipe(Stream.drain)
+              )
+            )
+          )
+        );
+      })
+    ),
     connection: Stream.unwrap(
       Effect.gen(function* () {
         const account = yield* Account;
@@ -143,8 +180,61 @@ export const AccountMachine = Machine.make({
         Failed: { on: { Retry: { target: "Open.Loading" } } },
         Ready: {
           initial: { target: "Open.Ready.Idle" },
+          invoke: {
+            src: "refreshOnActivation",
+            onElement: {
+              update: {
+                "Open.Ready": ({ element, state }) => ({
+                  ...state,
+                  credentials: element.credentials,
+                  apps: element.apps,
+                }),
+              },
+            },
+            onDone: { stay: true },
+          },
           states: {
             Idle: {
+              on: {
+                StartToken: {
+                  target: "Open.Ready.Composing",
+                  update: {
+                    "Open.Ready": ({ ancestors }) => ({
+                      ...ancestors["Open.Ready"],
+                      notice: null,
+                    }),
+                  },
+                },
+                AskDisconnect: {
+                  target: "Open.Ready.ConfirmingDisconnect",
+                  guard: ({ ancestors, event }) =>
+                    ancestors["Open.Ready"].apps.some(
+                      (app) => app.id === event.connectionId
+                    ),
+                  data: ({ event }) => ({ connectionId: event.connectionId }),
+                  update: {
+                    "Open.Ready": ({ ancestors }) => ({
+                      ...ancestors["Open.Ready"],
+                      appsNotice: null,
+                    }),
+                  },
+                },
+                RevokeToken: {
+                  target: "Open.Ready.ConfirmingRevoke",
+                  guard: ({ ancestors, event }) =>
+                    event.credentialId !==
+                    ancestors["Open.Ready"].profile.caller.id,
+                  data: ({ event }) => ({ credentialId: event.credentialId }),
+                  update: {
+                    "Open.Ready": ({ ancestors }) => ({
+                      ...ancestors["Open.Ready"],
+                      notice: null,
+                    }),
+                  },
+                },
+              },
+            },
+            Composing: {
               on: {
                 ChangeTokenName: {
                   update: {
@@ -175,26 +265,8 @@ export const AccountMachine = Machine.make({
                     }),
                   },
                 },
-                AskDisconnect: {
-                  target: "Open.Ready.ConfirmingDisconnect",
-                  guard: ({ ancestors, event }) =>
-                    ancestors["Open.Ready"].apps.some(
-                      (app) => app.id === event.connectionId
-                    ),
-                  data: ({ event }) => ({ connectionId: event.connectionId }),
-                  update: {
-                    "Open.Ready": ({ ancestors }) => ({
-                      ...ancestors["Open.Ready"],
-                      appsNotice: null,
-                    }),
-                  },
-                },
-                RevokeToken: {
-                  target: "Open.Ready.Revoking",
-                  guard: ({ ancestors, event }) =>
-                    event.credentialId !==
-                    ancestors["Open.Ready"].profile.caller.id,
-                  data: ({ event }) => ({ credentialId: event.credentialId }),
+                CancelToken: {
+                  target: "Open.Ready.Idle",
                   update: {
                     "Open.Ready": ({ ancestors }) => ({
                       ...ancestors["Open.Ready"],
@@ -226,7 +298,7 @@ export const AccountMachine = Machine.make({
                   },
                 },
                 onFailure: {
-                  target: "Open.Ready.Idle",
+                  target: "Open.Ready.Composing",
                   update: {
                     "Open.Ready": ({ ancestors, error }) => ({
                       ...ancestors["Open.Ready"],
@@ -237,6 +309,15 @@ export const AccountMachine = Machine.make({
               },
             },
             Created: { on: { DismissToken: { target: "Open.Ready.Idle" } } },
+            ConfirmingRevoke: {
+              on: {
+                ConfirmRevoke: {
+                  target: "Open.Ready.Revoking",
+                  data: ({ state }) => ({ credentialId: state.credentialId }),
+                },
+                CancelRevoke: { target: "Open.Ready.Idle" },
+              },
+            },
             ConfirmingDisconnect: {
               on: {
                 ConfirmDisconnect: {

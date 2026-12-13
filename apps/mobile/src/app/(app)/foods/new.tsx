@@ -1,6 +1,7 @@
 import { FoodForm } from "@/components/nutrition/food-form";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
+import { dayBackLabel } from "@/lib/date-labels";
 import { MachineAtoms } from "@/lib/machine-runtime";
 import {
   CreateFoodMachine,
@@ -53,6 +54,15 @@ export default function NewFoodScreen() {
           : null
       }
       meal={meal}
+      backLabel={
+        search._tag === "Valid" && search.source === "foods"
+          ? "Foods"
+          : dateKey === undefined
+            ? "Today"
+            : meal !== undefined
+              ? "Meal"
+              : dayBackLabel({ dateKey })
+      }
       mode="screen"
       returnToFoods={search._tag === "Valid" && search.source === "foods"}
       onBack={() => {
@@ -93,6 +103,7 @@ export default function NewFoodScreen() {
 }
 
 export function CreateFoodPanel({
+  backLabel,
   dateKey,
   initialNotice,
   meal,
@@ -100,6 +111,7 @@ export function CreateFoodPanel({
   onBack,
   returnToFoods = false,
 }: {
+  readonly backLabel: string;
   readonly dateKey: Domain.DateKey | undefined;
   readonly initialNotice: string | null;
   readonly meal: Domain.MealId | undefined;
@@ -145,6 +157,7 @@ export function CreateFoodPanel({
   return (
     <FoodForm
       action="create"
+      backLabel={backLabel}
       disabled={isSubmitting}
       feedback={feedback}
       foodForm={machine.child(FoodFormMachine.FoodFormChild)}

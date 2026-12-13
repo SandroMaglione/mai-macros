@@ -19,6 +19,7 @@ import {
   OwnerProfile,
 } from "@/machines/services/account";
 import type { ApiScope, ConnectionStatus } from "@/machines/services/account";
+import { AppActivity } from "@/machines/services/app-activity";
 
 const _phoneId = CredentialId.make("phone0001");
 const _agentId = CredentialId.make("agent0001");
@@ -73,60 +74,65 @@ interface AccountLog {
 }
 
 const _accountLayer = ({
+  activations = Stream.never,
   log,
   connection,
 }: {
+  readonly activations?: Stream.Stream<void>;
   readonly log: AccountLog;
   readonly connection: Stream.Stream<ConnectionStatus>;
 }) =>
-  Layer.succeed(Account, {
-    serverUrl: Effect.succeed("https://mai.example.com"),
-    profile: Effect.succeed(_profile),
-    credentials: Effect.sync(() => [...log.credentials]),
-    createToken: (input) =>
-      Effect.suspend(() => {
-        if (log.failNextWrite) {
-          log.failNextWrite = false;
-          return Effect.fail(
-            new AccountFailure({ message: "No connection. Try again." })
+  Layer.mergeAll(
+    Layer.succeed(AppActivity, { activations }),
+    Layer.succeed(Account, {
+      serverUrl: Effect.succeed("https://mai.example.com"),
+      profile: Effect.succeed(_profile),
+      credentials: Effect.sync(() => [...log.credentials]),
+      createToken: (input) =>
+        Effect.suspend(() => {
+          if (log.failNextWrite) {
+            log.failNextWrite = false;
+            return Effect.fail(
+              new AccountFailure({ message: "No connection. Try again." })
+            );
+          }
+          log.created.push(input);
+          const credential = _credential({
+            id: CredentialId.make("token0001"),
+            kind: "token",
+            name: input.name,
+            scope: input.scope,
+          });
+          log.credentials = [...log.credentials, credential];
+          return Effect.succeed(
+            new IssuedCredential({ token: "mai_token0001_secret", credential })
           );
-        }
-        log.created.push(input);
-        const credential = _credential({
-          id: CredentialId.make("token0001"),
-          kind: "token",
-          name: input.name,
-          scope: input.scope,
-        });
-        log.credentials = [...log.credentials, credential];
-        return Effect.succeed(
-          new IssuedCredential({ token: "mai_token0001_secret", credential })
-        );
-      }),
-    revoke: (id) =>
-      Effect.sync(() => {
-        log.revoked.push(id);
-        log.credentials = log.credentials.filter(
-          (credential) => credential.id !== id
-        );
-      }),
-    connectedApps: Effect.sync(() => [...log.apps]),
-    disconnectApp: (id) =>
-      Effect.suspend(() => {
-        if (log.failNextDisconnect) {
-          log.failNextDisconnect = false;
-          return Effect.fail(
-            new AccountFailure({
-              message: "No connection. Mai cannot reach the server.",
-            })
+        }),
+      revoke: (id) =>
+        Effect.sync(() => {
+          log.revoked.push(id);
+          log.credentials = log.credentials.filter(
+            (credential) => credential.id !== id
           );
-        }
-        log.disconnected.push(id);
-        log.apps = log.apps.filter((app) => app.id !== id);
-        return Effect.void;
-      }),
-    connection,
-  });
+        }),
+      connectedApps: Effect.sync(() => [...log.apps]),
+      disconnectApp: (id) =>
+        Effect.suspend(() => {
+          if (log.failNextDisconnect) {
+            log.failNextDisconnect = false;
+            return Effect.fail(
+              new AccountFailure({
+                message: "No connection. Mai cannot reach the server.",
+              })
+            );
+          }
+          log.disconnected.push(id);
+          log.apps = log.apps.filter((app) => app.id !== id);
+          return Effect.void;
+        }),
+      connection,
+    })
+  );
 
 const _log = (): AccountLog => ({
   credentials: [
@@ -161,9 +167,16 @@ describe("AccountMachine", () => {
       const trace = yield* MachineTest.run(AccountMachine, {
         events: [
           AccountEvents.Retry(),
+          AccountEvents.StartToken(),
+          AccountEvents.CancelToken(),
+          AccountEvents.StartToken(),
           AccountEvents.ChangeTokenName({ name: "Laptop" }),
           AccountEvents.CreateToken(),
           AccountEvents.DismissToken(),
+          AccountEvents.RevokeToken({ credentialId: _agentId }),
+          AccountEvents.CancelRevoke(),
+          AccountEvents.RevokeToken({ credentialId: _agentId }),
+          AccountEvents.ConfirmRevoke(),
           AccountEvents.AskDisconnect({ connectionId: _assistantId }),
           AccountEvents.CancelDisconnect(),
           AccountEvents.AskDisconnect({ connectionId: _assistantId }),
@@ -218,6 +231,7 @@ describe("AccountMachine", () => {
           );
           expect(blank).toBe(false);
 
+          yield* account.send(AccountEvents.StartToken());
           yield* account.send(
             AccountEvents.ChangeTokenName({ name: " Laptop " })
           );
@@ -267,6 +281,7 @@ describe("AccountMachine", () => {
       yield* Machine.waitFor(account, ({ state }) =>
         AccountStates.matches(state, "Open.Ready.Idle")
       );
+      yield* account.send(AccountEvents.StartToken());
       yield* account.send(AccountEvents.ChangeTokenName({ name: "Laptop" }));
       yield* account.send(AccountEvents.CreateToken());
       const failed = yield* Machine.waitFor(account, ({ state }) =>
@@ -287,11 +302,108 @@ describe("AccountMachine", () => {
           tokenName: "Laptop",
         })
       );
+      expect(AccountStates.matches(failed.state, "Open.Ready.Composing")).toBe(
+        true
+      );
     }).pipe(
       Effect.provide(_accountLayer({ log, connection: Stream.never })),
       Effect.scoped
     );
   });
+
+  it.live("revokes a credential only after it is confirmed", () => {
+    const log = _log();
+    return Effect.gen(function* () {
+      const account = yield* LocalMachine.start(AccountMachine);
+      yield* Machine.waitFor(account, ({ state }) =>
+        AccountStates.matches(state, "Open.Ready.Idle")
+      );
+
+      yield* account.send(
+        AccountEvents.RevokeToken({ credentialId: _agentId })
+      );
+      yield* Machine.waitFor(account, ({ state }) =>
+        AccountStates.matches(state, "Open.Ready.ConfirmingRevoke")
+      );
+      yield* account.send(AccountEvents.CancelRevoke());
+      const kept = yield* Machine.waitFor(account, ({ state }) =>
+        AccountStates.matches(state, "Open.Ready.Idle")
+      );
+
+      expect(log.revoked).toEqual([]);
+      expect(
+        Option.map(AccountStates.get(kept.state, "Open.Ready"), (value) =>
+          value.credentials.map(({ name }) => name)
+        )
+      ).toEqual(Option.some(["iPhone", "Agent"]));
+    }).pipe(
+      Effect.provide(_accountLayer({ log, connection: Stream.never })),
+      Effect.scoped
+    );
+  });
+
+  it.live(
+    "shows an app connected while away when the app becomes active, keeping the typed name",
+    () => {
+      const log = _log();
+      return Effect.gen(function* () {
+        const activations = yield* Queue.unbounded<void>();
+
+        yield* Effect.gen(function* () {
+          const account = yield* LocalMachine.start(AccountMachine);
+          yield* Machine.waitFor(account, ({ state }) =>
+            AccountStates.matches(state, "Open.Ready.Idle")
+          );
+          yield* account.send(AccountEvents.StartToken());
+          yield* account.send(
+            AccountEvents.ChangeTokenName({ name: "Laptop" })
+          );
+
+          log.apps = [
+            ...log.apps,
+            _app({
+              id: ConnectionId.make("99887766554433221100"),
+              clientName: "Kitchen Helper",
+              scope: "agent",
+            }),
+          ];
+          yield* Queue.offer(activations, undefined);
+          const refreshed = yield* Machine.waitFor(account, ({ state }) =>
+            Option.exists(
+              AccountStates.get(state, "Open.Ready"),
+              (value) => value.apps.length === 3
+            )
+          );
+
+          expect(
+            Option.map(
+              AccountStates.get(refreshed.state, "Open.Ready"),
+              (value) => ({
+                apps: value.apps.map(({ clientName }) => clientName),
+                tokenName: value.tokenName,
+              })
+            )
+          ).toEqual(
+            Option.some({
+              apps: ["Pocket Assistant", "Meal Notebook", "Kitchen Helper"],
+              tokenName: "Laptop",
+            })
+          );
+          expect(
+            AccountStates.matches(refreshed.state, "Open.Ready.Composing")
+          ).toBe(true);
+        }).pipe(
+          Effect.provide(
+            _accountLayer({
+              activations: Stream.fromQueue(activations),
+              log,
+              connection: Stream.never,
+            })
+          )
+        );
+      }).pipe(Effect.scoped);
+    }
+  );
 
   it.live("revokes another credential but never this phone's own", () => {
     const log = _log();
@@ -312,6 +424,10 @@ describe("AccountMachine", () => {
       yield* account.send(
         AccountEvents.RevokeToken({ credentialId: _agentId })
       );
+      yield* Machine.waitFor(account, ({ state }) =>
+        AccountStates.matches(state, "Open.Ready.ConfirmingRevoke")
+      );
+      yield* account.send(AccountEvents.ConfirmRevoke());
       const revoked = yield* Machine.waitFor(
         account,
         ({ state }) =>

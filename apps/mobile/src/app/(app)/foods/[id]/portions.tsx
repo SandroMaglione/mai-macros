@@ -1,15 +1,17 @@
 import { MeasurementUnitSelect } from "@/components/nutrition/measurement-unit-select";
-import { AppScreen } from "@/components/ui/app-screen";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { Field, NumberField } from "@/components/ui/field";
-import { IconButton } from "@/components/ui/icon-button";
+import { Group } from "@/components/ui/group";
+import { IconTile } from "@/components/ui/icon-tile";
+import { ListRow } from "@/components/ui/list-row";
 import { LoadingView } from "@/components/ui/loading-view";
-import { AppHeader } from "@/components/ui/mai-header";
-import { Notice } from "@/components/ui/notice";
-import { SectionCard } from "@/components/ui/section-card";
+import { Notice, RetryNotice } from "@/components/ui/notice";
+import { Page } from "@/components/ui/page";
+import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
-import { formatShortDate } from "@/lib/format";
+import { formatNumber, formatShortDate } from "@/lib/format";
 import { MachineAtoms } from "@/lib/machine-runtime";
 import {
   FoodPortionsEvents,
@@ -21,21 +23,19 @@ import {
   type PortionFormField,
   type PortionFormValues,
 } from "@/machines/food-portions-machine";
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { color, spacing, textStyle } from "@/theme/tokens";
 import { Domain, Foods } from "@mai/nutrition";
 import { Array, Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
 import {
-  ChevronLeft,
   CopyPlus,
-  Pencil,
   Plus,
-  RotateCcw,
+  Ruler,
   Save,
   ShieldAlert,
   Trash2,
 } from "lucide-react-native";
-import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 
 const RouteParams = Schema.Struct({ id: Domain.FoodId });
 
@@ -73,9 +73,9 @@ function FoodPortionsLoader({ foodId }: { readonly foodId: Domain.FoodId }) {
 
 function PortionsLoading() {
   return (
-    <AppScreen contentStyle={styles.centered}>
+    <Page back={_back} title="Portions">
       <LoadingView message="Loading portions" />
-    </AppScreen>
+    </Page>
   );
 }
 
@@ -87,15 +87,13 @@ function PortionsLoadFailure({
   readonly onRetry: () => void;
 }) {
   return (
-    <AppScreen contentStyle={styles.centered}>
-      <Notice message={message} tone="danger" />
-      <Button icon={RotateCcw} onPress={onRetry}>
-        Try again
-      </Button>
-      <Button onPress={() => router.back()} variant="secondary">
-        Back
-      </Button>
-    </AppScreen>
+    <Page back={_back} title="Portions">
+      <RetryNotice
+        message={message}
+        onRetry={onRetry}
+        title="Portions unavailable"
+      />
+    </Page>
   );
 }
 
@@ -135,88 +133,110 @@ function FoodPortionsScreen({ data }: { readonly data: FoodPortionsData }) {
 
   if (FoodPortionsStates.matches(snapshot, "Loaded.Listing")) {
     return (
-      <PortionPage food={food} title="Manage portions">
-        <Notice
-          message="Portions are managed separately from nutrition and other food details."
-          tone="neutral"
-        />
+      <Page
+        back={_back}
+        subtitle={_foodLabel(food)}
+        title="Portions"
+        titleAction={
+          <TextAction
+            icon={Plus}
+            label="New portion"
+            onPress={() => {
+              send(FoodPortionsEvents.Add());
+            }}
+          />
+        }
+      >
         {message === null ? null : (
           <Notice message={message} tone={messageTone} />
         )}
         {Array.isReadonlyArrayNonEmpty(food.portions) ? (
-          <View style={styles.stack}>
-            {food.portions.map((portion) => {
+          <View>
+            {food.portions.map((portion, index) => {
               const portionUsage = usage.portions.find(
                 (candidate) => candidate.portionId === portion.id
               );
-              const isUsed = (portionUsage?.mealEntryCount ?? 0) > 0;
+              const usedCount = portionUsage?.mealEntryCount ?? 0;
               return (
-                <SectionCard
+                <ListRow
+                  accessibilityHint={
+                    usedCount > 0
+                      ? "Opens the portion to change it everywhere it is used"
+                      : "Opens the portion to change it"
+                  }
+                  detail={`${formatNumber({ maximumFractionDigits: 2, value: portion.size.amount })} ${portion.size.unit === "l" ? "L" : portion.size.unit}`}
+                  divider={index > 0}
                   key={portion.id}
-                  subtitle={`${portion.size.amount} ${portion.size.unit}`}
+                  leading={<IconTile icon={Ruler} tone="cool" />}
+                  meta={
+                    usedCount === 0
+                      ? "Not used yet"
+                      : `Used in ${usedCount} ${usedCount === 1 ? "entry" : "entries"}`
+                  }
+                  onPress={() => {
+                    send(
+                      FoodPortionsEvents.EditPortion({ portionId: portion.id })
+                    );
+                  }}
                   title={portion.name}
-                >
-                  <View style={styles.portionCardBody}>
-                    <Text style={styles.metaText}>
-                      {portionUsage === undefined ||
-                      portionUsage.mealEntryCount === 0
-                        ? "Never used — can be edited or removed freely."
-                        : `Used in ${portionUsage.mealEntryCount} meal ${portionUsage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(portionUsage)}.`}
-                    </Text>
-                    <View style={styles.actions}>
-                      <Button
-                        icon={Pencil}
+                  trailing={
+                    usedCount > 0 ? (
+                      <TextAction
+                        accessibilityLabel={`Copy ${portion.name} as a new portion`}
+                        icon={CopyPlus}
+                        label="Copy"
                         onPress={() => {
                           send(
-                            FoodPortionsEvents.EditPortion({
+                            FoodPortionsEvents.CreateFromPortion({
                               portionId: portion.id,
                             })
                           );
                         }}
-                        style={styles.action}
-                        variant={isUsed ? "primary" : "secondary"}
-                      >
-                        {isUsed ? "Edit everywhere" : "Edit"}
-                      </Button>
-                      <Button
-                        icon={isUsed ? CopyPlus : Trash2}
+                      />
+                    ) : (
+                      <TextAction
+                        accessibilityLabel={`Remove ${portion.name}`}
+                        icon={Trash2}
+                        label="Remove"
                         onPress={() => {
-                          send(
-                            isUsed
-                              ? FoodPortionsEvents.CreateFromPortion({
-                                  portionId: portion.id,
-                                })
-                              : FoodPortionsEvents.RemovePortion({
-                                  portionId: portion.id,
-                                })
+                          Alert.alert(
+                            `Remove ${portion.name}?`,
+                            "It is not used in any entry.",
+                            [
+                              { style: "cancel", text: "Keep" },
+                              {
+                                onPress: () => {
+                                  send(
+                                    FoodPortionsEvents.RemovePortion({
+                                      portionId: portion.id,
+                                    })
+                                  );
+                                },
+                                style: "destructive",
+                                text: "Remove",
+                              },
+                            ]
                           );
                         }}
-                        style={styles.action}
-                        variant={isUsed ? "secondary" : "danger"}
-                      >
-                        {isUsed ? "Copy" : "Remove"}
-                      </Button>
-                    </View>
-                  </View>
-                </SectionCard>
+                        tone="danger"
+                      />
+                    )
+                  }
+                />
               );
             })}
           </View>
         ) : (
-          <Notice
-            message="This food has no custom portions yet."
-            tone="neutral"
-          />
+          <View style={styles.empty}>
+            <IconTile icon={Ruler} tone="cool" />
+            <Text style={styles.emptyTitle}>No portions yet</Text>
+            <Text style={styles.muted}>
+              Add a name you use for this food, such as a slice or a scoop, and
+              how much it is.
+            </Text>
+          </View>
         )}
-        <Button
-          icon={Plus}
-          onPress={() => {
-            send(FoodPortionsEvents.Add());
-          }}
-        >
-          Add a portion
-        </Button>
-      </PortionPage>
+      </Page>
     );
   }
 
@@ -232,30 +252,9 @@ function FoodPortionsScreen({ data }: { readonly data: FoodPortionsData }) {
       exceptPortionId: undefined,
     });
     return (
-      <PortionPage food={food} title="Add portion">
-        <Notice
-          message="This creates a new portion. Previous meal entries will not change."
-          tone="neutral"
-        />
-        <PortionFields
-          disabled={saving}
-          form={form}
-          onChange={(field, value) => {
-            send(FoodPortionsEvents.ChangeForm({ field, value }));
-          }}
-        />
-        {message === null ? null : <Notice message={message} tone="danger" />}
-        <View style={styles.actions}>
-          <Button
-            disabled={saving}
-            onPress={() => {
-              send(FoodPortionsEvents.Cancel());
-            }}
-            style={styles.action}
-            variant="secondary"
-          >
-            Cancel
-          </Button>
+      <PortionForm
+        food={food}
+        footer={
           <Button
             disabled={!formIsValid}
             icon={Save}
@@ -267,32 +266,47 @@ function FoodPortionsScreen({ data }: { readonly data: FoodPortionsData }) {
           >
             Add portion
           </Button>
-        </View>
-      </PortionPage>
+        }
+        onBack={() => {
+          send(FoodPortionsEvents.Cancel());
+        }}
+        title="New portion"
+      >
+        <Text style={styles.muted}>
+          Entries already logged stay as they are.
+        </Text>
+        <PortionFields
+          disabled={saving}
+          form={form}
+          onChange={(field, value) => {
+            send(FoodPortionsEvents.ChangeForm({ field, value }));
+          }}
+        />
+        {message === null ? null : <Notice message={message} tone="danger" />}
+      </PortionForm>
     );
   }
 
   if (selectedPortion === undefined || selectedUsage === undefined) {
     return (
-      <AppScreen contentStyle={styles.centered}>
+      <PortionForm
+        food={food}
+        onBack={() => {
+          send(FoodPortionsEvents.Back());
+        }}
+        title="Portion"
+      >
         <Notice message="This portion could not be found." tone="danger" />
-        <Button
-          onPress={() => {
-            send(FoodPortionsEvents.Back());
-          }}
-        >
-          Back to portions
-        </Button>
-      </AppScreen>
+      </PortionForm>
     );
   }
 
   const isUsed = selectedUsage.mealEntryCount > 0;
   if (FoodPortionsStates.matches(snapshot, "Loaded.Removing")) {
     return (
-      <AppScreen contentStyle={styles.centered}>
+      <Page back={_back} title="Portions">
         <LoadingView message={`Removing ${selectedPortion.name}`} />
-      </AppScreen>
+      </Page>
     );
   }
 
@@ -326,36 +340,9 @@ function FoodPortionsScreen({ data }: { readonly data: FoodPortionsData }) {
     }
     return (
       <>
-        <PortionPage food={food} title={isNew ? "Add portion" : "Edit portion"}>
-          <Notice
-            message={
-              isNew
-                ? "This creates a new portion. Previous meal entries will not change."
-                : isUsed
-                  ? `Saving will update ${selectedUsage.mealEntryCount} historical meal ${selectedUsage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(selectedUsage)}.`
-                  : "This portion has never been used, so you can edit it freely."
-            }
-            tone={isUsed && !isNew ? "warning" : "neutral"}
-          />
-          <PortionFields
-            disabled={saving || reviewing}
-            form={form}
-            onChange={(field, value) => {
-              send(FoodPortionsEvents.ChangeForm({ field, value }));
-            }}
-          />
-          {message === null ? null : <Notice message={message} tone="danger" />}
-          <View style={styles.actions}>
-            <Button
-              disabled={saving || reviewing}
-              onPress={() => {
-                send(FoodPortionsEvents.Cancel());
-              }}
-              style={styles.action}
-              variant="secondary"
-            >
-              Cancel
-            </Button>
+        <PortionForm
+          food={food}
+          footer={
             <Button
               disabled={!formIsValid}
               icon={Save}
@@ -367,8 +354,33 @@ function FoodPortionsScreen({ data }: { readonly data: FoodPortionsData }) {
             >
               {isNew ? "Add portion" : isUsed ? "Review changes" : "Save"}
             </Button>
-          </View>
-        </PortionPage>
+          }
+          onBack={() => {
+            send(FoodPortionsEvents.Cancel());
+          }}
+          title={isNew ? "New portion" : selectedPortion.name}
+        >
+          {isUsed && !isNew ? (
+            <Notice
+              message={`Saving updates ${selectedUsage.mealEntryCount} logged ${selectedUsage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(selectedUsage)}.`}
+              tone="warning"
+            />
+          ) : (
+            <Text style={styles.muted}>
+              {isNew
+                ? "Entries already logged stay as they are."
+                : "Not used yet, so changes touch no logged entry."}
+            </Text>
+          )}
+          <PortionFields
+            disabled={saving || reviewing}
+            form={form}
+            onChange={(field, value) => {
+              send(FoodPortionsEvents.ChangeForm({ field, value }));
+            }}
+          />
+          {message === null ? null : <Notice message={message} tone="danger" />}
+        </PortionForm>
         <ConfirmationDialog
           confirmLabel="Continue"
           message={`This portion is used in ${selectedUsage.mealEntryCount} meal ${selectedUsage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(selectedUsage)}. Any saved changes will apply to all of them.`}
@@ -403,43 +415,28 @@ function FoodPortionsScreen({ data }: { readonly data: FoodPortionsData }) {
   return <Redirect href="/foods" />;
 }
 
-function PortionPage({
+function PortionForm({
   children,
   food,
+  footer,
+  onBack,
   title,
 }: {
   readonly children: React.ReactNode;
   readonly food: Domain.Food;
+  readonly footer?: React.ReactNode;
+  readonly onBack: () => void;
   readonly title: string;
 }) {
   return (
-    <AppScreen
-      contentStyle={styles.pageContent}
-      safeAreaEdges={["top"]}
-      scroll
-      topSafeAreaColor={color.header}
+    <Page
+      back={{ label: "Portions", onPress: onBack }}
+      footer={footer}
+      subtitle={_foodLabel(food)}
+      title={title}
     >
-      <AppHeader
-        embedded
-        leading={
-          <IconButton
-            accessibilityLabel="Back"
-            icon={ChevronLeft}
-            onPress={() => router.back()}
-            variant="ghost"
-          />
-        }
-        shadow
-        title={title}
-      />
-      <View style={styles.foodHeading}>
-        <Text style={styles.foodName}>{food.name}</Text>
-        {food.brand === undefined ? null : (
-          <Text style={styles.foodBrand}>{food.brand}</Text>
-        )}
-      </View>
-      <View style={styles.body}>{children}</View>
-    </AppScreen>
+      {children}
+    </Page>
   );
 }
 
@@ -453,7 +450,7 @@ function PortionFields({
   readonly onChange: (field: PortionFormField, value: string) => void;
 }) {
   return (
-    <SectionCard title="Portion details">
+    <Group title="Portion">
       <View style={styles.stack}>
         <Field
           editable={!disabled}
@@ -479,7 +476,7 @@ function PortionFields({
           value={form.amount}
         />
       </View>
-    </SectionCard>
+    </Group>
   );
 }
 
@@ -499,37 +496,26 @@ function ConfirmationDialog({
   readonly visible: boolean;
 }) {
   return (
-    <Modal
-      animationType="fade"
-      onRequestClose={onCancel}
-      transparent
+    <Dialog
+      actions={
+        <>
+          <Button onPress={onCancel} style={styles.action} variant="secondary">
+            Cancel
+          </Button>
+          <Button onPress={onConfirm} style={styles.action}>
+            {confirmLabel}
+          </Button>
+        </>
+      }
+      icon={{ icon: ShieldAlert, tone: "warm" }}
+      onDismiss={onCancel}
+      title={title}
       visible={visible}
     >
-      <View style={styles.dialogBackdrop}>
-        <View style={styles.dialog}>
-          <ShieldAlert color={color.warningText} size={28} strokeWidth={2.5} />
-          <Text style={styles.dialogTitle}>{title}</Text>
-          <ScrollView
-            contentContainerStyle={styles.dialogScrollContent}
-            style={styles.dialogScroll}
-          >
-            <Text style={styles.dialogMessage}>{message}</Text>
-          </ScrollView>
-          <View style={styles.actions}>
-            <Button
-              onPress={onCancel}
-              style={styles.action}
-              variant="secondary"
-            >
-              Cancel
-            </Button>
-            <Button onPress={onConfirm} style={styles.action}>
-              {confirmLabel}
-            </Button>
-          </View>
-        </View>
-      </View>
-    </Modal>
+      <ScrollView style={styles.dialogScroll}>
+        <Text style={styles.dialogMessage}>{message}</Text>
+      </ScrollView>
+    </Dialog>
   );
 }
 
@@ -549,57 +535,49 @@ function ReviewDialog({
   readonly visible: boolean;
 }) {
   return (
-    <Modal
-      animationType="fade"
-      onRequestClose={onCancel}
-      transparent
+    <Dialog
+      actions={
+        <>
+          <Button
+            disabled={loading}
+            onPress={onCancel}
+            style={styles.action}
+            variant="secondary"
+          >
+            Back
+          </Button>
+          <Button
+            disabled={!Array.isReadonlyArrayNonEmpty(changes)}
+            loading={loading}
+            onPress={onConfirm}
+            style={styles.action}
+            variant="danger"
+          >
+            Confirm changes
+          </Button>
+        </>
+      }
+      icon={{ icon: ShieldAlert, tone: "warm" }}
+      onDismiss={loading ? null : onCancel}
+      subtitle={
+        usage.mealEntryCount === 0
+          ? "No logged entry changes."
+          : `Updates ${usage.mealEntryCount} logged ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}. This cannot be undone.`
+      }
+      title="Review portion changes"
       visible={visible}
     >
-      <View style={styles.dialogBackdrop}>
-        <View style={styles.dialog}>
-          <ShieldAlert color={color.warningText} size={28} strokeWidth={2.5} />
-          <Text style={styles.dialogTitle}>Review portion changes</Text>
-          <ScrollView
-            contentContainerStyle={styles.dialogScrollContent}
-            style={styles.dialogScroll}
-          >
-            <Text style={styles.dialogMessage}>
-              {usage.mealEntryCount === 0
-                ? "No previous meal entries will change."
-                : `These changes will update ${usage.mealEntryCount} previous meal ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}.`}
-            </Text>
-            {changes.map((change) => (
-              <Text
-                key={change}
-                style={styles.dialogMessage}
-              >{`• ${change}`}</Text>
-            ))}
-            <Text style={styles.dialogMessage}>
-              This operation cannot be undone.
-            </Text>
-          </ScrollView>
-          <View style={styles.actions}>
-            <Button
-              disabled={loading}
-              onPress={onCancel}
-              style={styles.action}
-              variant="secondary"
-            >
-              Back to editing
-            </Button>
-            <Button
-              disabled={!Array.isReadonlyArrayNonEmpty(changes)}
-              loading={loading}
-              onPress={onConfirm}
-              style={styles.action}
-              variant="danger"
-            >
-              Confirm changes
-            </Button>
-          </View>
-        </View>
-      </View>
-    </Modal>
+      <ScrollView
+        contentContainerStyle={styles.dialogScrollContent}
+        style={styles.dialogScroll}
+      >
+        {changes.map((change) => (
+          <Text key={change} style={styles.dialogChange}>
+            {change}
+          </Text>
+        ))}
+      </ScrollView>
+    </Dialog>
   );
 }
 
@@ -635,73 +613,40 @@ function _usageDateRange(usage: Foods.FoodPortionUsage) {
     : ` between ${first} and ${formatShortDate({ dateKey: usage.lastDateKey })}`;
 }
 
+const _back = {
+  label: "Food",
+  onPress: () => {
+    router.back();
+  },
+};
+
+function _foodLabel(food: Domain.Food) {
+  return [food.name, food.brand]
+    .filter((part) => part !== undefined)
+    .join(" · ");
+}
+
 const styles = StyleSheet.create({
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.lg,
-    padding: spacing.xl,
-  },
-  pageContent: { gap: spacing.lg, paddingHorizontal: 0 },
-  foodHeading: { gap: spacing.xs, paddingHorizontal: spacing.lg },
-  foodName: {
-    color: color.text,
-    fontSize: tokens.type.size.xl,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xl,
-  },
-  foodBrand: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
-  },
-  body: {
-    gap: spacing.lg,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xxl,
-  },
-  stack: { gap: spacing.md },
-  portionCardBody: { gap: spacing.md },
-  metaText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
-  },
-  actions: { flexDirection: "row", gap: spacing.md },
+  stack: { gap: spacing.lg },
   action: { minWidth: 0, flex: 1 },
-  dialogBackdrop: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: spacing.xl,
-    backgroundColor: color.overlay,
+  empty: {
+    alignItems: "flex-start",
+    gap: spacing.sm,
   },
-  dialog: {
-    width: "100%",
-    maxHeight: "88%",
-    maxWidth: 480,
-    gap: spacing.lg,
-    borderWidth: 1,
-    borderColor: color.warningBorder,
-    borderRadius: radius.md,
-    padding: spacing.xl,
-    backgroundColor: color.sheet,
+  emptyTitle: {
+    ...textStyle.heading,
+  },
+  muted: {
+    ...textStyle.small,
+    color: color.textMuted,
   },
   dialogScroll: { flexGrow: 0 },
-  dialogScrollContent: { gap: spacing.md },
-  dialogTitle: {
-    color: color.text,
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
+  dialogScrollContent: { gap: spacing.sm },
+  dialogChange: {
+    ...textStyle.body,
   },
   dialogMessage: {
+    ...textStyle.body,
     color: color.textMuted,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.medium,
-    lineHeight: tokens.type.lineHeight.md,
   },
 });

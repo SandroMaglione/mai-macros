@@ -1,4 +1,4 @@
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { color, radius, spacing, textStyle } from "@/theme/tokens";
 import type { DataCounts } from "@/machines/services/device-data";
 import { StyleSheet, Text, View } from "react-native";
 
@@ -48,27 +48,25 @@ export function DataReplacementSummary({
 
 const styles = StyleSheet.create({
   table: {
-    gap: spacing.xs,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: color.divider,
-    padding: spacing.md,
+    gap: spacing.sm,
+    borderRadius: radius.card,
+    padding: spacing.lg,
+    backgroundColor: color.surface,
   },
   explanation: {
+    ...textStyle.small,
     color: color.warningText,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
     marginBottom: spacing.xs,
   },
   row: {
+    minHeight: spacing.xxl,
     flexDirection: "row",
     alignItems: "center",
   },
   cell: {
+    ...textStyle.small,
     flex: 1,
     color: color.text,
-    fontSize: tokens.type.size.sm,
     fontVariant: ["tabular-nums"],
     textAlign: "right",
   },
@@ -77,8 +75,7 @@ const styles = StyleSheet.create({
     textAlign: "left",
   },
   head: {
-    color: color.textSubtle,
-    fontWeight: tokens.type.weight.semibold,
+    ...textStyle.caption,
   },
   removed: {
     color: color.dangerText,

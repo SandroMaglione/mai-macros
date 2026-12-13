@@ -1,6 +1,6 @@
 import { NumberField } from "@/components/ui/field";
-import { SectionCard } from "@/components/ui/section-card";
-import { color, spacing, tokens } from "@/theme/tokens";
+import { Group } from "@/components/ui/group";
+import { spacing, textStyle } from "@/theme/tokens";
 import type { Domain } from "@mai/nutrition";
 import { StyleSheet, Text, View } from "react-native";
 
@@ -35,7 +35,7 @@ export function FoodPriceFields({
   readonly title?: string | undefined;
 }) {
   return (
-    <SectionCard subtitle={subtitle} title={title}>
+    <Group description={subtitle} title={title}>
       <FoodPriceInputFields
         disabled={disabled}
         onPriceChange={onPriceChange}
@@ -47,7 +47,7 @@ export function FoodPriceFields({
         quantityError={quantityError}
         quantityUnit={quantityUnit}
       />
-    </SectionCard>
+    </Group>
   );
 }
 
@@ -96,9 +96,7 @@ export function FoodPriceInputFields({
 
 const styles = StyleSheet.create({
   currency: {
-    color: color.text,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
+    ...textStyle.bodyStrong,
   },
   fields: { gap: spacing.md },
 });

@@ -9,6 +9,7 @@ import type {
 import { Match } from "effect";
 
 import { dateKeyFromDate, shiftDateKey } from "./date-keys.ts";
+import { formatNumber } from "./format.ts";
 
 export interface ActivityIdentity {
   readonly ownCredentialId: string | null;
@@ -16,12 +17,11 @@ export interface ActivityIdentity {
   readonly connectionIds: readonly string[];
 }
 
-const _kcal = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
+const _kilograms = (value: number) =>
+  `${formatNumber({ maximumFractionDigits: 1, minimumFractionDigits: 1, value })} kg`;
 
-const _kilograms = new Intl.NumberFormat("en-GB", {
-  maximumFractionDigits: 1,
-  minimumFractionDigits: 1,
-});
+const _litres = (servings: number) =>
+  `${formatNumber({ maximumFractionDigits: 2, value: servings / 4 })} L`;
 
 const _dayFormat = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -46,7 +46,9 @@ const _plural = ({
 }) => `${count} ${count === 1 ? one : many}`;
 
 const _energy = (kcal: number | null) =>
-  kcal === null ? null : `${_kcal.format(kcal)} kcal`;
+  kcal === null
+    ? null
+    : `${formatNumber({ maximumFractionDigits: 0, value: kcal })} kcal`;
 
 const _join = (parts: readonly (string | null)[]) =>
   parts.filter((part): part is string => part !== null).join(" · ");
@@ -110,16 +112,15 @@ const _plainLine = (
         `${deleted.mealName ?? "Meal"}: ${deleted.description} removed`,
         _energy(deleted.energyKcal),
       ]),
-    WeightSaved: (weight) =>
-      `Weight ${_kilograms.format(weight.weightKilograms)} kg`,
+    WeightSaved: (weight) => `Weight ${_kilograms(weight.weightKilograms)}`,
     WeightDeleted: (weight) =>
-      `Weight ${_kilograms.format(weight.weightKilograms)} kg removed`,
+      `Weight ${_kilograms(weight.weightKilograms)} removed`,
     WeightsImported: (imported) =>
       `${_plural({ count: imported.count, one: "weight", many: "weights" })} imported`,
     WaterSet: (water) =>
       water.servings === null
         ? "Water cleared"
-        : `Water ${_plural({ count: water.servings, one: "glass", many: "glasses" })}`,
+        : `Water ${_litres(water.servings)}`,
     DayModeSet: (day) => `Day marked ${DayModeLabel[day.mode]}`,
     DayChanged: (day) => DayChangeLabel[day.change],
     EventsRecorded: (recorded) =>
@@ -164,7 +165,7 @@ export const summaryDetail = (summary: ActivitySummary): string | null =>
         _dayOf(weight.dateKey),
         weight.previousWeightKilograms === null
           ? null
-          : `was ${_kilograms.format(weight.previousWeightKilograms)} kg`,
+          : `was ${_kilograms(weight.previousWeightKilograms)}`,
       ])
     ),
     Match.tag(
@@ -185,6 +186,68 @@ export const summaryDetail = (summary: ActivitySummary): string | null =>
     ),
     Match.orElse(() => null)
   );
+
+const _headline = (
+  summary: Exclude<ActivitySummary, { readonly _tag: "Undone" }>
+): { readonly title: string; readonly detail: string | null } =>
+  Match.value(summary).pipe(
+    Match.tag("MealLogged", (meal) => ({
+      title: `${meal.mealName ?? "Meal"} added`,
+      detail: _join([
+        _plural({ count: meal.itemCount, one: "item", many: "items" }),
+        _energy(meal.energyKcal),
+        meal.estimatedCount > 0 ? `${meal.estimatedCount} estimated` : null,
+      ]),
+    })),
+    Match.tag("MealEntryEdited", (edited) => ({
+      title: `${edited.mealName ?? "Meal"} updated`,
+      detail: _join([
+        `${edited.description} changed`,
+        _energy(edited.energyKcal),
+      ]),
+    })),
+    Match.tag("MealEntryDeleted", (deleted) => ({
+      title: `${deleted.mealName ?? "Meal"}: item removed`,
+      detail: _join([deleted.description, _energy(deleted.energyKcal)]),
+    })),
+    Match.tag("WeightSaved", (weight) => ({
+      title: "Weight logged",
+      detail: _kilograms(weight.weightKilograms),
+    })),
+    Match.tag("WeightDeleted", (weight) => ({
+      title: "Weight removed",
+      detail: _kilograms(weight.weightKilograms),
+    })),
+    Match.tag("WaterSet", (water) => ({
+      title: water.servings === null ? "Water cleared" : "Water logged",
+      detail: water.servings === null ? null : _litres(water.servings),
+    })),
+    Match.orElse((other) => ({ title: _plainLine(other), detail: null }))
+  );
+
+export const activityHeadline = (
+  summary: ActivitySummary
+): { readonly title: string; readonly detail: string | null } => {
+  const context = summaryDetail(summary);
+  if (summary._tag === "Undone") {
+    if (summary.undoneSummary._tag === "Undone") {
+      return {
+        title: `Redid ${summary.undoneSummary.undoneOperation}`,
+        detail: context,
+      };
+    }
+    const undone = _headline(summary.undoneSummary);
+    return {
+      title: `Undid: ${undone.title}`,
+      detail: _join([undone.detail, context]) || null,
+    };
+  }
+  const headline = _headline(summary);
+  return {
+    title: headline.title,
+    detail: _join([headline.detail, context]) || null,
+  };
+};
 
 export const actorLabel = ({
   actor,

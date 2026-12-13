@@ -295,6 +295,13 @@ export const FoodPricesMachine = Machine.make({
               target: "Listing",
               update: { root: ({ root }) => ({ ...root, message: null }) },
             },
+            Remove: {
+              target: "Removing",
+              data: ({ containingState }) => ({
+                priceId: containingState.priceId,
+              }),
+              update: { root: ({ root }) => ({ ...root, message: null }) },
+            },
             Submit: { target: "Editing.Saving" },
           },
         },

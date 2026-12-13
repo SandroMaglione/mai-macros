@@ -1,4 +1,4 @@
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import { useRef, type ReactNode } from "react";
 import {
   StyleSheet,
@@ -124,45 +124,36 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   label: {
-    color: color.text,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.medium,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.small,
   },
   inputShell: {
-    minHeight: 50,
+    minHeight: layout.fieldHeight,
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: color.fieldBorder,
-    borderRadius: radius.sm,
-    backgroundColor: color.field,
+    borderColor: color.transparent,
+    borderRadius: radius.field,
+    backgroundColor: color.surface,
   },
   inputShellError: {
     borderColor: color.dangerBorder,
   },
   input: {
+    ...textStyle.body,
     minWidth: 0,
     flex: 1,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.medium,
-    lineHeight: tokens.type.lineHeight.md,
   },
   inputMultiline: {
-    minHeight: 108,
+    minHeight: layout.fieldHeight * 2,
   },
   rightElement: {
     flexShrink: 0,
     paddingRight: spacing.md,
   },
   supportingText: {
-    color: color.textSubtle,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.medium,
-    lineHeight: tokens.type.lineHeight.xs,
+    ...textStyle.caption,
   },
   errorText: {
     color: color.dangerText,

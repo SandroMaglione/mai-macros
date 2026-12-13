@@ -1,19 +1,16 @@
-import { AppScreen } from "@/components/ui/app-screen";
-import { BottomActionBar } from "@/components/ui/bottom-action-bar";
 import { Button } from "@/components/ui/button";
 import { DisclosureCard } from "@/components/ui/disclosure-card";
 import { Field, NumberField } from "@/components/ui/field";
-import { IconButton } from "@/components/ui/icon-button";
-import { AppHeader } from "@/components/ui/mai-header";
+import { Group } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
-import { SectionCard } from "@/components/ui/section-card";
+import { Page } from "@/components/ui/page";
 import { useChildMachine } from "@/hooks/use-machine";
 import {
   foodNutrientOverviewFromFormValues,
   foodNutrientOverviewPrimaryLabel,
 } from "@/lib/format";
 import { measurementUnitFromValue } from "@/lib/food-measurements";
-import { color, radius, shadow, spacing, tokens } from "@/theme/tokens";
+import { color, spacing, textStyle } from "@/theme/tokens";
 import { nutrientFieldColors } from "@/theme/nutrient-field-colors";
 import { useAtomSet } from "@effect/atom-react";
 import { FoodFormMachine } from "@mai/machines";
@@ -23,7 +20,7 @@ import { Array, Option } from "effect";
 import type { ReactNode } from "react";
 import {
   BadgeEuro,
-  ChevronLeft,
+  ListPlus,
   Plus,
   RotateCcw,
   Save,
@@ -123,6 +120,7 @@ const nutritionFields: readonly FoodNutrientField[] = [
 
 export function FoodForm({
   action,
+  backLabel = "Back",
   disabled,
   feedback,
   hasFailed,
@@ -137,6 +135,7 @@ export function FoodForm({
   intro,
 }: {
   readonly action: "create" | "edit";
+  readonly backLabel?: string;
   readonly disabled: boolean;
   readonly feedback?: {
     readonly message: string;
@@ -204,7 +203,6 @@ export function FoodForm({
       />
 
       <View style={styles.reviewSection}>
-        <View style={styles.reviewDivider} />
         <FoodFormOverview values={formValues} />
       </View>
 
@@ -253,35 +251,13 @@ export function FoodForm({
   }
 
   return (
-    <View style={styles.screen}>
-      <AppScreen
-        safeAreaEdges={["top"]}
-        scroll
-        contentStyle={styles.content}
-        topSafeAreaColor={color.header}
-        scrollProps={{
-          keyboardShouldPersistTaps: "handled",
-        }}
-      >
-        <AppHeader
-          embedded
-          leading={
-            <IconButton
-              accessibilityLabel="Back"
-              icon={ChevronLeft}
-              onPress={onBack}
-              variant="ghost"
-            />
-          }
-          shadow
-          title={title}
-        />
-
-        {form}
-      </AppScreen>
-
-      <BottomActionBar>{submitButton}</BottomActionBar>
-    </View>
+    <Page
+      back={{ label: backLabel, onPress: onBack }}
+      footer={submitButton}
+      title={title}
+    >
+      {form}
+    </Page>
   );
 }
 
@@ -317,7 +293,7 @@ function FoodFormFields({
 
   return (
     <>
-      <SectionCard style={styles.card}>
+      <Group title="Food">
         <View style={styles.fieldGroup}>
           <Field
             autoCapitalize="words"
@@ -354,9 +330,9 @@ function FoodFormFields({
             value={values.brand}
           />
         </View>
-      </SectionCard>
+      </Group>
 
-      <SectionCard style={styles.card}>
+      <Group title="Nutrition">
         <View style={styles.fieldGroup}>
           <NumberField
             editable={!disabled}
@@ -391,23 +367,49 @@ function FoodFormFields({
             }
             value={values.nutritionReferenceAmount}
           />
-          {nutritionFields.map((field) => (
-            <FoodNutrientInput
-              foodForm={foodForm}
-              disabled={disabled}
-              field={field}
-              key={field.name}
-              value={values[field.name]}
-            />
-          ))}
+          <View style={styles.nutrientGrid}>
+            {nutritionFields
+              .filter((field) => field.required)
+              .map((field) => (
+                <FoodNutrientInput
+                  foodForm={foodForm}
+                  disabled={disabled}
+                  field={field}
+                  key={field.name}
+                  value={values[field.name]}
+                />
+              ))}
+          </View>
         </View>
-      </SectionCard>
+        <DisclosureCard
+          detail={nutritionFields
+            .filter((field) => !field.required)
+            .map((field) => field.label)
+            .join(", ")}
+          icon={ListPlus}
+          title="More nutrients"
+          tone="accent"
+        >
+          <View style={styles.nutrientGrid}>
+            {nutritionFields
+              .filter((field) => !field.required)
+              .map((field) => (
+                <FoodNutrientInput
+                  foodForm={foodForm}
+                  disabled={disabled}
+                  field={field}
+                  key={field.name}
+                  value={values[field.name]}
+                />
+              ))}
+          </View>
+        </DisclosureCard>
+      </Group>
 
       {showPortions ? (
-        <SectionCard
-          style={styles.card}
-          subtitle="Define any name you use for this food and the physical amount that one portion represents."
-          title="Custom portions"
+        <Group
+          description="A name you use for this food, and the amount one portion is."
+          title="Portions"
         >
           <View style={styles.fieldGroup}>
             {portions.map((portion, index) => {
@@ -514,11 +516,16 @@ function FoodFormFields({
               Add portion
             </Button>
           </View>
-        </SectionCard>
+        </Group>
       ) : null}
 
       {showInitialPrice ? (
-        <DisclosureCard icon={BadgeEuro} title="Initial price">
+        <DisclosureCard
+          detail="Optional"
+          icon={BadgeEuro}
+          title="Price"
+          tone="warm"
+        >
           <FoodPriceInputFields
             disabled={disabled}
             onPriceChange={(value) => {
@@ -558,12 +565,16 @@ function FoodFormFields({
       ) : null}
 
       {showMassVolumeConversion ? (
-        <DisclosureCard icon={Scale} title="Weight and volume conversion">
+        <DisclosureCard
+          detail="Optional, for example 1 kg = 1 L"
+          icon={Scale}
+          title="Weight and volume"
+          tone="ok"
+        >
           <View style={styles.disclosureContent}>
             <Text style={styles.helperText}>
-              Optional. Define how weight and volume compare for this food, for
-              example 1 kg = 1 L. This also lets volume-based prices resolve
-              food logged by weight, and vice versa.
+              How weight and volume compare for this food. Prices by volume then
+              also work for food logged by weight, and the other way round.
             </Text>
             <View style={styles.fieldGroup}>
               <NumberField
@@ -721,75 +732,62 @@ function _optionalTrimmedText(value: string) {
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: color.bg,
-  },
-  content: {
-    gap: spacing.lg,
-    paddingBottom: spacing.xxxl,
-  },
   form: {
-    gap: spacing.lg,
+    gap: spacing.section,
   },
   embeddedScroll: {
     flex: 1,
   },
   embeddedContent: {
-    gap: spacing.lg,
-    paddingHorizontal: spacing.lg,
+    gap: spacing.section,
+    paddingHorizontal: spacing.gutter,
     paddingBottom: spacing.xxl,
   },
   inlineSubmit: {
     flexDirection: "row",
   },
-  card: {
-    borderRadius: radius.md,
-    backgroundColor: color.surface,
-    ...shadow.card,
-  },
   fieldGroup: {
-    gap: spacing.md,
+    gap: spacing.lg,
+  },
+  nutrientGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: spacing.md,
+    rowGap: spacing.lg,
   },
   disclosureContent: {
-    gap: spacing.xl,
+    gap: spacing.lg,
   },
   helperText: {
-    color: color.textSubtle,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.small,
   },
   portionCard: {
     gap: spacing.md,
-    paddingTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: color.divider,
+    paddingTop: spacing.lg,
+    borderTopWidth: StyleSheet.hairlineWidth * 2,
+    borderTopColor: color.rule,
   },
   nutrientField: {
+    minWidth: spacing.huge * 3.5,
+    flexBasis: 0,
+    flexGrow: 1,
     gap: spacing.xs,
   },
   nutrientLabel: {
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.small,
+    fontWeight: textStyle.bodyStrong.fontWeight,
   },
   unit: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
+    ...textStyle.caption,
   },
   noticeStack: {
     gap: spacing.sm,
   },
   reviewSection: {
-    gap: spacing.xxl,
+    gap: spacing.xl,
     paddingTop: spacing.xl,
-  },
-  reviewDivider: {
-    height: 1,
-    backgroundColor: color.divider,
+    borderTopWidth: StyleSheet.hairlineWidth * 2,
+    borderTopColor: color.rule,
   },
   footerButton: {
     flex: 1,

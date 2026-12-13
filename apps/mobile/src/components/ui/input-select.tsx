@@ -1,4 +1,4 @@
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import { useMachine } from "@/hooks/use-machine";
 import {
   InputSelectDialogEvents,
@@ -103,7 +103,7 @@ export function InputSelect<Value extends string>({
           {triggerLabel ?? selectedOption?.label ?? selectedValue}
         </Text>
         <ChevronDown
-          color={variant === "header" ? color.white : color.textSubtle}
+          color={variant === "header" ? color.white : color.accent}
           size={14}
           strokeWidth={3}
         />
@@ -149,7 +149,7 @@ export function InputSelect<Value extends string>({
                   >
                     <Text style={styles.dialogOptionLabel}>{option.label}</Text>
                     {selected ? (
-                      <Check color={color.text} size={18} strokeWidth={3} />
+                      <Check color={color.accent} size={18} strokeWidth={3} />
                     ) : null}
                   </Pressable>
                 );
@@ -164,8 +164,8 @@ export function InputSelect<Value extends string>({
 
 const styles = StyleSheet.create({
   selector: {
-    minWidth: 56,
-    minHeight: 44,
+    minWidth: layout.minTapTarget,
+    minHeight: layout.minTapTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
@@ -177,7 +177,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.surfaceRaised,
   },
   selectorHeader: {
-    minWidth: 70,
+    minWidth: layout.minTapTarget + spacing.xl,
     backgroundColor: color.pressedOverlay,
   },
   selectorHeaderPressed: {
@@ -187,10 +187,9 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   selectorLabel: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.small,
+    color: color.accent,
+    fontWeight: textStyle.bodyStrong.fontWeight,
   },
   selectorLabelHeader: {
     color: color.white,
@@ -202,45 +201,40 @@ const styles = StyleSheet.create({
     backgroundColor: color.overlay,
   },
   dialog: {
+    width: "100%",
+    maxWidth: layout.maxContentWidth,
     maxHeight: "80%",
-    gap: spacing.sm,
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.md,
-    padding: spacing.md,
+    alignSelf: "center",
+    gap: spacing.md,
+    borderRadius: radius.card + spacing.xs,
+    padding: spacing.lg,
     backgroundColor: color.sheet,
   },
   dialogTitle: {
+    ...textStyle.title2,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
-    color: color.text,
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
   },
   dialogOptions: {
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   dialogOption: {
-    minHeight: 48,
+    minHeight: layout.chipHeight,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    borderRadius: radius.sm,
+    borderRadius: radius.chip,
     paddingHorizontal: spacing.md,
   },
   dialogOptionSelected: {
-    backgroundColor: color.surfaceRaised,
+    backgroundColor: color.accentSoft,
   },
   dialogOptionPressed: {
     opacity: 0.86,
   },
   dialogOptionLabel: {
+    ...textStyle.bodyStrong,
     minWidth: 0,
     flex: 1,
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
   },
 });

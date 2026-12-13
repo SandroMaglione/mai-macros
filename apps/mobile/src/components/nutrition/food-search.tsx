@@ -1,5 +1,5 @@
 import { formatNumber } from "@/lib/format";
-import { color, radius, spacing, tokens } from "@/theme/tokens";
+import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import { useChildMachine, useMachine } from "@/hooks/use-machine";
 import {
   FoodSearchOrderDialogEvents,
@@ -509,7 +509,6 @@ function FoodSearchResult({
         .map((meta) => meta.accessibilityLabel)
         .join(", ");
   const isDefaultFood = food.origin === "app-default";
-  const isUserFood = food.origin === "user";
   const defaultFoodAccessibilityLabel = isDefaultFood
     ? ", pre-installed food"
     : "";
@@ -535,7 +534,6 @@ function FoodSearchResult({
       onPress={onPress}
       style={({ pressed }) => [
         styles.result,
-        isUserFood ? styles.resultUser : null,
         selected ? styles.resultSelected : null,
         pressed && !disabled ? styles.resultPressed : null,
         disabled ? styles.resultDisabled : null,
@@ -624,25 +622,22 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   searchShell: {
-    minHeight: 48,
+    minHeight: layout.fieldHeight,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    borderRadius: radius.sm,
-    paddingHorizontal: spacing.md,
-    backgroundColor: color.field,
+    borderRadius: radius.field,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: color.surface,
   },
   searchInput: {
+    ...textStyle.body,
     minWidth: 0,
     flex: 1,
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.medium,
-    lineHeight: tokens.type.lineHeight.md,
   },
   orderSelector: {
-    minWidth: 44,
-    height: 44,
+    minWidth: layout.minTapTarget,
+    height: layout.minTapTarget,
     flexShrink: 0,
     flexDirection: "row",
     alignItems: "center",
@@ -657,9 +652,9 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   orderSelectorDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: spacing.sm + spacing.xxs,
+    height: spacing.sm + spacing.xxs,
+    borderRadius: radius.pill,
   },
   orderDialogBackdrop: {
     flex: 1,
@@ -670,50 +665,42 @@ const styles = StyleSheet.create({
   orderDialog: {
     maxHeight: "80%",
     gap: spacing.sm,
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.md,
-    padding: spacing.md,
+    borderRadius: radius.card,
+    padding: spacing.lg,
     backgroundColor: color.sheet,
   },
   orderDialogOptions: {
     gap: spacing.sm,
   },
   orderDialogTitle: {
+    ...textStyle.title2,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
-    color: color.text,
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
   },
   orderDialogOption: {
-    minHeight: 48,
+    minHeight: layout.chipHeight,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    borderRadius: radius.sm,
+    borderRadius: radius.chip,
     paddingHorizontal: spacing.md,
   },
   orderDialogOptionSelected: {
-    backgroundColor: color.surfaceRaised,
+    backgroundColor: color.accentSoft,
   },
   orderDialogOptionPressed: {
     opacity: 0.86,
   },
   orderDialogOptionDot: {
-    width: 10,
-    height: 10,
+    width: spacing.sm + spacing.xxs,
+    height: spacing.sm + spacing.xxs,
     flexShrink: 0,
-    borderRadius: 5,
+    borderRadius: radius.pill,
   },
   orderDialogOptionLabel: {
+    ...textStyle.bodyStrong,
     minWidth: 0,
     flex: 1,
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.medium,
-    lineHeight: tokens.type.lineHeight.md,
   },
   list: {
     flex: 1,
@@ -731,35 +718,30 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
   },
   emptyText: {
-    color: color.textMuted,
+    ...textStyle.small,
     textAlign: "center",
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
   },
   result: {
-    minHeight: 88,
+    minHeight: layout.itemRowHeight,
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
-  },
-  resultUser: {
-    backgroundColor: color.surface,
+    gap: spacing.md,
+    paddingHorizontal: spacing.gutter,
+    paddingVertical: spacing.md,
   },
   resultSelected: {
-    backgroundColor: color.primarySoft,
+    backgroundColor: color.accentSoft,
   },
   resultPressed: {
-    opacity: 0.86,
+    opacity: 0.72,
   },
   resultDisabled: {
     opacity: 0.58,
   },
   separator: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: color.hairline,
+    height: StyleSheet.hairlineWidth * 2,
+    marginHorizontal: spacing.gutter,
+    backgroundColor: color.rule,
   },
   resultCopy: {
     minWidth: 0,
@@ -773,59 +755,48 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   resultTitle: {
+    ...textStyle.bodyStrong,
     minWidth: 0,
     flexShrink: 1,
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.medium,
-    lineHeight: tokens.type.lineHeight.md,
   },
   nameGroupBadge: {
     flexShrink: 0,
-    borderWidth: 1,
     borderRadius: radius.pill,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xxs,
   },
   nameGroupBadgeNewest: {
-    borderColor: color.successBorder,
-    backgroundColor: color.successBg,
+    backgroundColor: color.okSoft,
   },
   nameGroupBadgeOlder: {
-    borderColor: color.divider,
-    backgroundColor: color.field,
+    backgroundColor: color.surface,
   },
   nameGroupBadgeText: {
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
+    ...textStyle.micro,
   },
   nameGroupBadgeTextNewest: {
-    color: color.successText,
+    color: color.ok,
   },
   nameGroupBadgeTextOlder: {
     color: color.textMuted,
   },
   resultSummary: {
+    ...textStyle.small,
     minWidth: 0,
     flexShrink: 1,
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.regular,
-    lineHeight: tokens.type.lineHeight.sm,
   },
   summaryRow: {
-    minHeight: tokens.type.lineHeight.md,
+    minHeight: textStyle.small.lineHeight,
     minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
   },
   macronutrientDot: {
-    width: 6,
-    height: 6,
+    width: spacing.xs + spacing.xxs,
+    height: spacing.xs + spacing.xxs,
     flexShrink: 0,
-    borderRadius: 3,
+    borderRadius: radius.pill,
   },
   macronutrientDots: {
     flexShrink: 0,
@@ -833,26 +804,17 @@ const styles = StyleSheet.create({
     gap: spacing.xxs,
   },
   resultMetrics: {
-    width: 112,
+    maxWidth: "40%",
     flexShrink: 0,
     alignItems: "flex-end",
-    gap: spacing.xs,
+    gap: spacing.xxs,
   },
   primaryMetric: {
-    maxWidth: 112,
-    color: color.text,
+    ...textStyle.number,
     textAlign: "right",
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
   },
   secondaryMetric: {
-    minHeight: tokens.type.lineHeight.md,
-    maxWidth: 112,
-    color: color.textMuted,
+    ...textStyle.caption,
     textAlign: "right",
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.medium,
-    lineHeight: tokens.type.lineHeight.md,
   },
 });
