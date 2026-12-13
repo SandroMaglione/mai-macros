@@ -3,7 +3,7 @@ import { Domain, Foods, MealEntries, Store } from "@mai/nutrition";
 import * as DailyLogs from "@mai/nutrition/services/daily-logs";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import { Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import type { Href } from "expo-router";
 
 import {
@@ -13,7 +13,10 @@ import {
   MacroDetailsSelectionEvents,
   MacroDetailsSelectionMachine,
 } from "@/machines/macro-details-machine";
+import { DataChanges } from "@/machines/services/data-changes";
 import { Navigation } from "@/machines/services/navigation";
+
+import { makeCatalogMealEntry } from "./meal-entry-machine-fixtures.ts";
 
 const _dateKey = Domain.DateKey.make("2026-01-15");
 
@@ -42,22 +45,27 @@ const _fixtures = Effect.gen(function* () {
 const _servicesLayer = ({
   day,
   replaced,
+  entries = Effect.succeed([]),
+  changes = Stream.never,
 }: {
   readonly day: Effect.Effect<
     DailyLogs.Day,
     DailyLogs.NoMealPlans | Store.NutritionStoreError
   >;
   readonly replaced: Href[];
+  readonly entries?: Effect.Effect<Domain.MealEntry[]>;
+  readonly changes?: Stream.Stream<void>;
 }) =>
   Layer.mergeAll(
     Layer.mock(DailyLogs.DailyLogs, { open: () => day }),
     Layer.mock(Foods.Foods, { getMany: () => Effect.succeed([]) }),
     Layer.mock(MealEntries.MealEntries, {
-      listForDay: () => Effect.succeed([]),
+      listForDay: () => entries,
     }),
     Layer.mock(Navigation, {
       replace: (href) => Effect.sync(() => replaced.push(href)),
-    })
+    }),
+    Layer.succeed(DataChanges, { changes })
   );
 
 const _openedDay = Effect.map(
@@ -93,6 +101,8 @@ describe("MacroDetailsRouteMachine", () => {
         "Loading loadMacroDetails done",
         "Loading loadMacroDetails failure",
         "Ready Reload",
+        "Ready reloadMacroDetails done",
+        "Ready reloadMacroDetails element",
         "Redirected redirectToNewPlan done",
       ]);
     })
@@ -129,6 +139,52 @@ describe("MacroDetailsRouteMachine", () => {
       Effect.scoped
     )
   );
+
+  it.live("shows an entry logged elsewhere while it is open", () => {
+    const stored: { entries: Domain.MealEntry[] } = { entries: [] };
+    return Effect.gen(function* () {
+      const changes = yield* Queue.unbounded<void>();
+      const logged = yield* makeCatalogMealEntry({
+        dateKey: _dateKey,
+        foodId: Domain.FoodId.make("33333333-3333-4333-8333-333333333333"),
+        id: "44444444-4444-4444-8444-444444444444",
+        mealId: Domain.MealId.make("breakfast"),
+      });
+      yield* Effect.gen(function* () {
+        const route = yield* LocalMachine.start(MacroDetailsRouteMachine, {
+          dateKey: _dateKey,
+          meal: Domain.MealId.make("breakfast"),
+        });
+        yield* Machine.waitFor(route, ({ state }) =>
+          MacroDetailsRouteStates.matches(state, "Ready")
+        );
+        stored.entries = [logged];
+        yield* Queue.offer(changes, undefined);
+        const reloaded = yield* Machine.waitFor(route, ({ state }) =>
+          Option.exists(
+            MacroDetailsRouteStates.get(state, "Ready"),
+            ({ data }) => data.mealEntries.length === 1
+          )
+        );
+
+        expect(
+          Option.map(
+            MacroDetailsRouteStates.get(reloaded.state, "Ready"),
+            ({ data }) => data.mealEntries.map((entry) => entry.id)
+          )
+        ).toEqual(Option.some([logged.id]));
+      }).pipe(
+        Effect.provide(
+          _servicesLayer({
+            day: _openedDay,
+            replaced: [],
+            entries: Effect.sync(() => stored.entries),
+            changes: Stream.fromQueue(changes),
+          })
+        )
+      );
+    }).pipe(Effect.scoped);
+  });
 
   it.live("rejects a meal that is not part of the day plan", () =>
     Effect.gen(function* () {
