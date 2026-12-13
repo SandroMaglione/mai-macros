@@ -36,6 +36,12 @@ export const authorize = Effect.fn("authorize")(
           failures.record(options.clientAddress)
         )
       );
+    if (caller.kind === "connection") {
+      return yield* new Unauthenticated({
+        message:
+          "This token was issued to an MCP connection and is valid only at /mcp.",
+      });
+    }
     const required = Context.get(options.annotations, RequiredScope);
     if (!scopeAllows({ granted: caller.scope, required })) {
       return yield* new Forbidden({

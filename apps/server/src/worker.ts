@@ -1,7 +1,16 @@
+import {
+  AuthorizationServerMetadataPath,
+  McpPath,
+  McpProtectedResourceMetadataPath,
+  OAuthRegisterPath,
+  OAuthTokenPath,
+  ProtectedResourceMetadataPath,
+} from "@mai/api/http/oauth";
 import { Context, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { ClientAddressHeader, bodyLimitFor, routePath } from "./limits.ts";
+import { mcpChallenge } from "./mcp/challenge.ts";
 import { hasServerToken, unauthenticatedResponse } from "./unauthenticated.ts";
 import { WorkerEnv } from "./worker-env.ts";
 import type { MaiWorkerBindings } from "./worker-env.ts";
@@ -9,6 +18,15 @@ import type { MaiWorkerBindings } from "./worker-env.ts";
 export { MaiData } from "./data-object.ts";
 
 const OwnerObjectName = "owner";
+
+const OAuthMachinePaths: Record<string, string> = {
+  [ProtectedResourceMetadataPath]: "oauth-discovery",
+  [McpProtectedResourceMetadataPath]: "oauth-discovery",
+  [AuthorizationServerMetadataPath]: "oauth-discovery",
+  [OAuthRegisterPath]: "oauth-register",
+  [OAuthTokenPath]: "oauth-token",
+  [McpPath]: "mcp-unauthenticated",
+};
 
 const _json = ({
   status,
@@ -43,11 +61,23 @@ const Forward = HttpRouter.add("*", "/*", (request) =>
     const authorization = request.headers.authorization;
     const web = yield* HttpServerRequest.toWeb(request);
     if (authorization === undefined || !hasServerToken(authorization)) {
+      const machineClass = Option.fromNullishOr(OAuthMachinePaths[path]);
       const outcome = yield* Effect.promise(() =>
-        env.AUTH_THROTTLE.limit({ key: `unauthenticated:${client}` })
+        Option.match(machineClass, {
+          onNone: () =>
+            env.AUTH_THROTTLE.limit({ key: `unauthenticated:${client}` }),
+          onSome: (name) =>
+            env.OAUTH_THROTTLE.limit({ key: `${name}:${client}` }),
+        })
       );
       if (!outcome.success) {
         return _json({ status: 429, error: "rate_limited" });
+      }
+      if (path === McpPath) {
+        return mcpChallenge({
+          origin: new URL(web.url).origin,
+          invalidToken: authorization !== undefined,
+        });
       }
       if (authorization !== undefined) {
         return yield* unauthenticatedResponse({

@@ -20,6 +20,8 @@ import { build } from "rolldown";
 
 export const BaseUrl = "http://mai.test";
 export const OwnerGitHubAccountId = "4242";
+export const OAuthRateLimit = 120;
+
 export const AuthRateLimit = 40;
 
 const _bundle = Effect.promise(() =>
@@ -174,6 +176,10 @@ export class TestServer extends Context.Service<
                         namespace_id: "1001",
                         simple: { limit: AuthRateLimit, period: 60 },
                       },
+                      OAUTH_THROTTLE: {
+                        namespace_id: "1002",
+                        simple: { limit: OAuthRateLimit, period: 60 },
+                      },
                     },
                     outboundService: (request: MiniflareRequest) =>
                       new URL(request.url).hostname === "exp.host"
@@ -309,6 +315,10 @@ const InspectableStub = Schema.Struct({
     (value: unknown): value is () => Promise<void> =>
       typeof value === "function"
   ),
+  restart: Schema.declare(
+    (value: unknown): value is () => Promise<void> =>
+      typeof value === "function"
+  ),
 });
 
 export const ownerObject = Effect.gen(function* () {
@@ -326,5 +336,11 @@ export const ownerObject = Effect.gen(function* () {
     setNow: (millis: number | null) => call(() => stub.setNow(millis)),
     scheduledAlarm: call(() => stub.scheduledAlarm()),
     fireAlarm: call(() => stub.fireAlarm()),
+    restart: call(() =>
+      stub.restart().then(
+        () => "kept-running",
+        () => "restarted"
+      )
+    ),
   };
 });

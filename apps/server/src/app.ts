@@ -11,6 +11,10 @@ import { AuthFailures } from "./services/auth-failures.ts";
 import { HttpApiRoutes } from "./http.ts";
 import { runServerMigrations } from "./migrations.ts";
 import { DataObjectRouterConfig } from "./limits.ts";
+import { McpRoutes } from "./mcp/server.ts";
+import { makeMcpSessionRestore } from "./mcp/sessions.ts";
+import { OAuthConfig } from "./oauth/config.ts";
+import { OAuthStore } from "./oauth/store.ts";
 import { RpcRoutes } from "./rpc.ts";
 import { Activities, ActivityLogLayer } from "./services/activity.ts";
 import { Credentials } from "./services/credentials.ts";
@@ -136,10 +140,14 @@ export const makeAppLayers = ({
     PushDevicesLayer,
     RemindersLayer
   );
-  const Services = Layer.mergeAll(Sync, Auth, Features).pipe(
+  const OAuth = OAuthStore.layer.pipe(
+    Layer.provideMerge(OAuthConfig.layer.pipe(Layer.provide(configProvider))),
+    Layer.provideMerge(Auth)
+  );
+  const Services = Layer.mergeAll(Sync, OAuth, Features).pipe(
     Layer.provideMerge(Engine)
   );
-  const Routes = Layer.mergeAll(RpcRoutes, HttpApiRoutes).pipe(
+  const Routes = Layer.mergeAll(RpcRoutes, HttpApiRoutes, McpRoutes).pipe(
     Layer.provide(
       Layer.mergeAll(ReschedulingOwnerSettings, RefreshingPushDevices)
     ),
@@ -155,9 +163,16 @@ export const makeApp = (options: AppOptions) => {
     disableLogger: true,
     memoMap: runtime.memoMap,
     routerConfig: DataObjectRouterConfig,
+    middleware: (effect) =>
+      options.clock === undefined
+        ? effect
+        : Effect.provideService(effect, Clock.Clock, options.clock),
   });
+  const handler = makeMcpSessionRestore((request: Request) =>
+    web.handler(request)
+  );
   return {
-    handler: (request: Request) => web.handler(request),
+    handler,
     alarm: (): Promise<void> =>
       runtime.runPromise(
         Effect.gen(function* () {
