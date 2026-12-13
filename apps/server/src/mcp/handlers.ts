@@ -6,10 +6,15 @@ import {
   AddedWater,
   ChangedEntry,
   CreatedFood,
+  DayView,
   LoggedMeal,
+  PeriodSummaryView,
   ReadTools,
+  RecentActivity,
   RecordedEvent,
+  RepeatableMeals,
   SavedWeight,
+  SearchFoods,
   UndoneWrite,
   WriteTools,
 } from "@mai/api/mcp/tools";
@@ -33,7 +38,7 @@ import {
   weekPeriodRange,
   weightReportRangeForPeriod,
 } from "@mai/nutrition/period-summary";
-import { NutrientNames } from "@mai/nutrition/reporting";
+import { NutrientNames, makeNutrientTarget } from "@mai/nutrition/reporting";
 import type { NutrientName } from "@mai/nutrition/reporting";
 import { BodyWeightReports } from "@mai/nutrition/services/body-weight-reports";
 import { BodyWeights } from "@mai/nutrition/services/body-weights";
@@ -58,18 +63,21 @@ import {
   Option,
   Order,
   Predicate,
+  Record,
   Schema,
 } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
-import { pushText } from "../activity/push-text.ts";
 import { Activities } from "../services/activity.ts";
 import { Secrets } from "../services/secrets.ts";
 import { Writes } from "../services/writes.ts";
+import { activityText, actorText, waterLitres } from "./activity-text.ts";
+import { toolAnswer } from "./answers.ts";
 import { OwnerDay, refuse } from "./owner-day.ts";
 import {
   describeMaintenance,
+  maintenanceRefusalText,
   nutrientValue,
   oneOffNutrients,
 } from "./explain.ts";
@@ -164,7 +172,10 @@ const _refusals = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       }
       if (error instanceof UndoRefused) {
         return Effect.fail(
-          refuse({ reason: "undo-refused", message: error.message })
+          refuse({
+            reason: "undo-refused",
+            message: `Activity ${error.activityId} could not be undone, so nothing was undone.`,
+          })
         );
       }
       const refusal =
@@ -226,6 +237,15 @@ const _kcal = (value: number | null) =>
 
 const UndoTargetRow = Schema.Struct({ id: Schema.Int });
 
+const WriterRow = Schema.Struct({ callerId: Schema.String });
+
+const StepBackRow = Schema.Struct({
+  id: Schema.Int,
+  undoState: Schema.String,
+  undoneById: Schema.NullOr(Schema.Int),
+  undoneByCallerId: Schema.NullOr(Schema.String),
+});
+
 const _toolContext = Effect.context<
   | Foods
   | MealEntries
@@ -253,8 +273,10 @@ const _services = Effect.gen(function* () {
   const ownerDay = yield* OwnerDay;
   const recordableEvents = yield* RecordableEvents;
 
-  const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provide(effect, context);
+  const answer =
+    <A, I>(success: Schema.Codec<A, I>) =>
+    <E, R>(effect: Effect.Effect<A, E, R>) =>
+      toolAnswer({ success, effect: Effect.provide(effect, context) });
 
   const openPlan = (dateKey: DateKey) =>
     _refusals(dailyLogs.open({ input: { dateKey } })).pipe(
@@ -557,7 +579,7 @@ const _services = Effect.gen(function* () {
         targets: targetsOf({ plan: options.plan, breakdown: dayBreakdown }),
         activityId: options.activityId,
         replayed: false,
-        summary: `${options.verb} ${recorded.length} ${recorded.length === 1 ? "item" : "items"} (${_kcal(recordedTotals.energyKcal)}) in ${options.mealName} on ${options.dateKey}${options.resolvedFrom === "time-of-day" ? `, chosen from the time of day` : ""}${estimatedCount > 0 ? `; ${estimatedCount} marked estimated` : ""}. Undo with activity ${options.activityId}.`,
+        summary: `${options.verb} ${recorded.length} ${recorded.length === 1 ? "item" : "items"} (${_kcal(recordedTotals.energyKcal)}) in ${options.mealName} on ${options.dateKey}${options.resolvedFrom === "time-of-day" ? `, chosen from the time of day` : ""}${estimatedCount > 0 ? `; ${estimatedCount} marked estimated` : ""}. To reverse it, call undo with activityId ${options.activityId}.`,
       };
     });
 
@@ -601,7 +623,7 @@ const _services = Effect.gen(function* () {
         targets: targetsOf({ plan, breakdown }),
         activityId: options.activityId,
         replayed: false,
-        summary: `${options.verb} ${view.name} (${view.amount}) in ${mealName} on ${dateKey}. The day is now at ${_kcal(nutrientsOf(breakdown).energyKcal)}. Undo with activity ${options.activityId}.`,
+        summary: `${options.verb} ${view.name} (${view.amount}) in ${mealName} on ${dateKey}. The day is now at ${_kcal(nutrientsOf(breakdown).energyKcal)}. To reverse it, call undo with activityId ${options.activityId}.`,
       };
     });
 
@@ -659,7 +681,7 @@ const _services = Effect.gen(function* () {
     });
 
   return {
-    provide,
+    answer,
     openPlan,
     foodsFor,
     dayEntries,
@@ -688,7 +710,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
     const mealEntries = yield* MealEntries;
     const activities = yield* Activities;
     const sql = yield* SqlClient.SqlClient;
-    const { provide } = services;
+    const { answer } = services;
 
     const resolveRange = (options: {
       readonly period: string;
@@ -768,7 +790,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
 
     return {
       search_foods: ({ query, limit }) =>
-        provide(
+        answer(SearchFoods.successSchema)(
           Effect.gen(function* () {
             const size = Math.min(Math.max(Math.round(limit ?? 8), 1), 20);
             if (!Array.isReadonlyArrayNonEmpty(textWords(query))) {
@@ -781,7 +803,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
           })
         ),
       get_day: ({ date }) =>
-        provide(
+        answer(DayView)(
           _refusals(
             Effect.gen(function* () {
               const owner = yield* ownerDay.now;
@@ -816,8 +838,11 @@ export const ReadToolsLayer = ReadTools.toLayer(
                 targets: targetsOf({ plan, breakdown }),
                 weightKilograms:
                   weight === null ? null : weight.weightKilograms,
-                waterServings:
-                  day._tag === "OpenedDay" ? day.dailyLog.waterServings : null,
+                waterLitres:
+                  day._tag === "OpenedDay" &&
+                  day.dailyLog.waterServings !== null
+                    ? waterLitres(day.dailyLog.waterServings)
+                    : null,
                 events: recorded.flatMap((event) =>
                   Option.toArray(
                     Option.map(
@@ -837,7 +862,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
           )
         ),
       get_period_summary: ({ period, startDate, endDate }) =>
-        provide(
+        answer(PeriodSummaryView)(
           _refusals(
             Effect.gen(function* () {
               const owner = yield* ownerDay.now;
@@ -863,9 +888,50 @@ export const ReadToolsLayer = ReadTools.toLayer(
                 endDate: summary.endDateKey,
                 today: summary.todayDateKey,
                 accounting: summary.dayAccounting,
-                nutrients: summary.nutrients,
+                nutrients: Record.map(summary.nutrients, (nutrient, name) => {
+                  const band =
+                    nutrient.averageTarget === null
+                      ? null
+                      : makeNutrientTarget({
+                          amount: nutrient.averageTarget,
+                          nutrientName: name,
+                          semantics: nutrient.semantics,
+                        });
+                  return {
+                    ...nutrient,
+                    onTargetFrom: band?.lowerBound ?? null,
+                    onTargetUpTo: band?.upperBound ?? null,
+                  };
+                }),
                 weight: summary.weight,
-                maintenance: summary.maintenance,
+                maintenance:
+                  summary.maintenance._tag === "MaintenanceEstimateAvailable"
+                    ? {
+                        estimate: {
+                          maintenanceKcalPerDay:
+                            summary.maintenance.maintenanceKcalPerDay,
+                          averageIntakeKcal:
+                            summary.maintenance.averageIntakeKcal,
+                          intakeDayCount: summary.maintenance.intakeDayCount,
+                          weightChangeKilograms:
+                            summary.maintenance.weightChangeKilograms,
+                          weightSpanDays: summary.maintenance.weightSpanDays,
+                          weighInCount: summary.maintenance.weighInCount,
+                          energyBalanceKcalPerDay:
+                            summary.maintenance.energyBalanceKcalPerDay,
+                          energyPerKilogramKcal:
+                            summary.maintenance.energyPerKilogramKcal,
+                          estimatedEnergyShare:
+                            summary.maintenance.estimatedEnergyShare,
+                        },
+                        missing: [],
+                      }
+                    : {
+                        estimate: null,
+                        missing: summary.maintenance.reasons.map(
+                          maintenanceRefusalText
+                        ),
+                      },
                 maintenanceExplanation: describeMaintenance(
                   summary.maintenance
                 ),
@@ -894,7 +960,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
           )
         ),
       list_repeatable_meals: ({ date }) =>
-        provide(
+        answer(RepeatableMeals)(
           _refusals(
             Effect.gen(function* () {
               const dateKey = yield* ownerDay.resolveDate({
@@ -947,7 +1013,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
           )
         ),
       recent_activity: ({ limit }) =>
-        provide(
+        answer(RecentActivity.successSchema)(
           Effect.gen(function* () {
             const caller = yield* CurrentCaller;
             const size = Math.min(Math.max(Math.round(limit ?? 10), 1), 50);
@@ -967,12 +1033,12 @@ export const ReadToolsLayer = ReadTools.toLayer(
               entries.flatMap((entry) => Option.toArray(entry)),
               (entry) =>
                 Effect.gen(function* () {
-                  const text = pushText(entry);
+                  const text = yield* activityText(entry);
                   return {
                     activityId: entry.id,
                     at: yield* ownerDay.localDateTime(entry.at),
                     title: text.title,
-                    detail: text.body,
+                    detail: text.detail,
                     undo:
                       entry.undo._tag === "UndoAvailable"
                         ? ("available" as const)
@@ -999,12 +1065,13 @@ export const WriteToolsLayer = WriteTools.toLayer(
     const recordedEvents = yield* RecordedEvents;
     const foods = yield* Foods;
     const activityLog = yield* ActivityLog;
+    const activities = yield* Activities;
     const sql = yield* SqlClient.SqlClient;
-    const { provide } = services;
+    const { answer } = services;
 
     return {
       log_meal: (params) =>
-        provide(
+        answer(LoggedMeal)(
           Effect.gen(function* () {
             if (
               !Array.isReadonlyArrayNonEmpty(params.entries) ||
@@ -1066,7 +1133,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
           })
         ),
       repeat_meal: (params) =>
-        provide(
+        answer(LoggedMeal)(
           Effect.gen(function* () {
             const fromDateKey = yield* ownerDay.resolveDate({
               date: params.fromDate,
@@ -1124,7 +1191,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
           })
         ),
       log_weight: (params) =>
-        provide(
+        answer(SavedWeight)(
           Effect.gen(function* () {
             const kilograms = yield* _inRange({
               value: params.kilograms,
@@ -1142,6 +1209,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
               idempotencyKey: params.idempotencyKey,
               params,
               success: SavedWeight,
+              notOwnData: `The owner already recorded a weight for ${dateKey}, and this connection may change only a weight it recorded itself, so nothing was saved. Tell the owner the new weight; they can change it in the Mai app.`,
               write: _refusals(
                 bodyWeights.save({
                   input: { dateKey, weightKilograms: String(kilograms) },
@@ -1153,22 +1221,24 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   weightKilograms: kilograms,
                   activityId,
                   replayed: false,
-                  summary: `Recorded ${kilograms} kg on ${dateKey}. Undo with activity ${activityId}.`,
+                  summary: `Recorded ${kilograms} kg on ${dateKey}. To reverse it, call undo with activityId ${activityId}.`,
                 }),
             });
           })
         ),
       add_water: (params) =>
-        provide(
+        answer(AddedWater)(
           Effect.gen(function* () {
+            const servings = Math.round(params.litres * 4);
             if (
-              !Number.isInteger(params.servings) ||
-              params.servings < 1 ||
-              params.servings > MaxWaterServings
+              !Number.isFinite(params.litres) ||
+              Math.abs(servings - params.litres * 4) > 1e-9 ||
+              servings < 1 ||
+              servings > MaxWaterServings
             ) {
               return yield* refuse({
                 reason: "amount-out-of-range",
-                message: `servings must be a whole number from 1 to ${MaxWaterServings} (250 ml each); got ${params.servings}.`,
+                message: `litres must be from 0.25 to ${waterLitres(MaxWaterServings)}, in steps of 0.25 litres (250 ml, the step the Mai app counts); got ${params.litres}.`,
               });
             }
             const dateKey = yield* ownerDay.resolveDate({
@@ -1190,30 +1260,31 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   return yield* dailyLogs.setWaterServings({
                     input: {
                       dateKey,
-                      waterServings: current + params.servings,
+                      waterServings: current + servings,
                     },
                   });
                 })
               ),
               respond: ({ result, activityId }) => {
-                const total =
+                const total = waterLitres(
                   result instanceof ChangedWaterServings
-                    ? (result.dailyLog.waterServings ?? params.servings)
-                    : params.servings;
+                    ? (result.dailyLog.waterServings ?? servings)
+                    : servings
+                );
                 return Effect.succeed({
                   date: dateKey,
-                  addedServings: params.servings,
-                  waterServings: total,
+                  addedLitres: waterLitres(servings),
+                  waterLitres: total,
                   activityId,
                   replayed: false,
-                  summary: `Added ${params.servings * 250} ml of water on ${dateKey}; the day is at ${total} servings (${total * 250} ml). Undo with activity ${activityId}.`,
+                  summary: `Added ${waterLitres(servings)} litres of water on ${dateKey}; the day is at ${total} litres. To reverse it, call undo with activityId ${activityId}.`,
                 });
               },
             });
           })
         ),
       record_event: (params) =>
-        provide(
+        answer(RecordedEvent)(
           Effect.gen(function* () {
             const owner = yield* ownerDay.now;
             const dateKey = yield* ownerDay.resolveDate({
@@ -1243,13 +1314,13 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   event: event.name,
                   activityId,
                   replayed: false,
-                  summary: `Recorded ${event.name} on ${dateKey}. Undo with activity ${activityId}.`,
+                  summary: `Recorded ${event.name} on ${dateKey}. To reverse it, call undo with activityId ${activityId}.`,
                 }),
             });
           })
         ),
       create_food: (params) =>
-        provide(
+        answer(CreatedFood)(
           Effect.gen(function* () {
             const name = params.name.trim();
             const brand =
@@ -1391,13 +1462,13 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   food: foodMatch({ food: result.food, lastLogged: null }),
                   activityId,
                   replayed: false,
-                  summary: `Added ${result.food.name}${result.food.brand === undefined ? "" : ` (${result.food.brand})`} to the catalog. Undo with activity ${activityId}.`,
+                  summary: `Added ${result.food.name}${result.food.brand === undefined ? "" : ` (${result.food.brand})`} to the catalog. To reverse it, call undo with activityId ${activityId}.`,
                 }),
             });
           })
         ),
       edit_entry: (params) =>
-        provide(
+        answer(ChangedEntry)(
           Effect.gen(function* () {
             const entry = yield* services.ownEntry(params.entryId);
             const amountGiven =
@@ -1510,7 +1581,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
           })
         ),
       delete_entry: (params) =>
-        provide(
+        answer(ChangedEntry)(
           Effect.gen(function* () {
             const entry = yield* services.ownEntry(params.entryId);
             return yield* runToolWrite({
@@ -1532,42 +1603,178 @@ export const WriteToolsLayer = WriteTools.toLayer(
           })
         ),
       undo: (params) =>
-        provide(
+        answer(UndoneWrite)(
           Effect.gen(function* () {
             const caller = yield* CurrentCaller;
+            const writer = (activityId: number) =>
+              SqlSchema.findOneOption({
+                Request: Schema.Int,
+                Result: WriterRow,
+                execute: (id) => sql`
+                  SELECT caller_id AS callerId FROM mai_server_activity
+                  WHERE id = ${id}
+                `,
+              })(activityId).pipe(
+                Effect.orDie,
+                Effect.map(Option.map((row) => row.callerId))
+              );
+            const isOwn = (activityId: number) =>
+              Effect.map(
+                writer(activityId),
+                (callerId) =>
+                  Option.isSome(callerId) && callerId.value === caller.id
+              );
+            const whoDid = (activityId: number) =>
+              activities.find(activityId).pipe(
+                Effect.orDie,
+                Effect.map((entry) =>
+                  Option.match(entry, {
+                    onNone: () => "someone else",
+                    onSome: (found) => actorText(found.actor),
+                  })
+                )
+              );
+            const undoneElsewhere = (options: {
+              readonly activityId: number;
+              readonly undoneBy: number;
+            }) =>
+              Effect.gen(function* () {
+                return yield* refuse({
+                  reason: "undo-refused",
+                  message: `Activity ${options.activityId} was already undone by ${yield* whoDid(options.undoneBy)}, so nothing was undone. This connection cannot bring it back; if the owner wants it back, they can restore it in the Mai app.`,
+                });
+              });
+            const latest = Effect.gen(function* () {
+              const rows = yield* SqlSchema.findAll({
+                Request: Schema.Struct({}),
+                Result: StepBackRow,
+                execute: () => sql`
+                  SELECT activity.id, activity.undo_state AS undoState,
+                    activity.undone_by_id AS undoneById,
+                    undoer.caller_id AS undoneByCallerId
+                  FROM mai_server_activity AS activity
+                  LEFT JOIN mai_server_activity AS undoer
+                    ON undoer.id = activity.undone_by_id
+                  WHERE activity.caller_id = ${caller.id}
+                    AND activity.undoes_id IS NULL
+                  ORDER BY activity.id DESC LIMIT 200
+                `,
+              })({}).pipe(Effect.orDie);
+              const next = Array.findFirst(
+                rows,
+                (row) =>
+                  row.undoneById === null || row.undoneByCallerId !== caller.id
+              );
+              if (Option.isNone(next)) {
+                return yield* refuse({
+                  reason: "nothing-to-undo",
+                  message:
+                    "This connection has no write left to undo: it undid all of its writes already. To redo one, call undo with the activityId of that undo (recent_activity lists them).",
+                });
+              }
+              const row = next.value;
+              if (row.undoneById !== null) {
+                return yield* undoneElsewhere({
+                  activityId: row.id,
+                  undoneBy: row.undoneById,
+                });
+              }
+              if (row.undoState !== "available") {
+                return yield* refuse({
+                  reason: "undo-refused",
+                  message: `This connection's latest write, activity ${row.id}, can no longer be undone, so nothing was undone. To undo an earlier write, pass its activityId (recent_activity lists them).`,
+                });
+              }
+              return row.id;
+            });
             const target =
               params.activityId === undefined
-                ? yield* SqlSchema.findAll({
-                    Request: Schema.Struct({}),
-                    Result: UndoTargetRow,
-                    execute: () => sql`
-                      SELECT id FROM mai_server_activity
-                      WHERE caller_id = ${caller.id}
-                        AND undo_state = 'available'
-                        AND undone_by_id IS NULL
-                        AND undoes_id IS NULL
-                      ORDER BY id DESC LIMIT 1
-                    `,
-                  })({}).pipe(
-                    Effect.orDie,
-                    Effect.map((rows) =>
-                      Option.map(Array.head(rows), (row) => row.id)
-                    )
-                  )
-                : Option.some(params.activityId);
-            if (Option.isNone(target)) {
-              return yield* refuse({
-                reason: "nothing-to-undo",
-                message: "This connection has no write left to undo.",
-              });
-            }
-            if (!Number.isInteger(target.value) || target.value < 1) {
+                ? yield* latest
+                : params.activityId;
+            if (!Number.isInteger(target) || target < 1) {
               return yield* refuse({
                 reason: "unknown-activity",
                 message: "activityId must be a positive whole number.",
               });
             }
-            const activityId = ActivityId.make(target.value);
+            const activityId = ActivityId.make(target);
+            const refusal = (error: UndoRefused) =>
+              Effect.gen(function* () {
+                if (error.reason === "not-own-write") {
+                  return refuse({
+                    reason: "not-allowed",
+                    message: `Activity ${activityId} was made by ${yield* whoDid(activityId)}, and this connection may undo only its own writes (recent_activity lists them), so nothing was undone. If the owner wants it reversed, they can undo it in the Mai app.`,
+                  });
+                }
+                if (error.reason === "already-undone") {
+                  const undoneBy = (yield* activities
+                    .find(activityId)
+                    .pipe(Effect.orDie)).pipe(
+                    Option.flatMap((entry) =>
+                      entry.undo._tag === "Undone"
+                        ? Option.some(entry.undo.undoneBy)
+                        : Option.none()
+                    )
+                  );
+                  if (Option.isNone(undoneBy)) {
+                    return refuse({
+                      reason: "undo-refused",
+                      message: `Activity ${activityId} was already undone, so nothing was undone.`,
+                    });
+                  }
+                  if (yield* isOwn(undoneBy.value)) {
+                    return refuse({
+                      reason: "undo-refused",
+                      message: `This connection already undid activity ${activityId} with activity ${undoneBy.value}, so nothing was undone. To bring the write back, call undo with activityId ${undoneBy.value}.`,
+                    });
+                  }
+                  return yield* Effect.flip(
+                    undoneElsewhere({ activityId, undoneBy: undoneBy.value })
+                  );
+                }
+                if (error.reason === "changed-since") {
+                  const changers = Array.dedupe(
+                    error.conflicts.flatMap((conflict) =>
+                      conflict.changedBy === null ? [] : [conflict.changedBy]
+                    )
+                  );
+                  const own = yield* Effect.filter(changers, isOwn);
+                  const allOwn =
+                    own.length === changers.length &&
+                    error.conflicts.every(
+                      (conflict) => conflict.changedBy !== null
+                    );
+                  return allOwn
+                    ? refuse({
+                        reason: "undo-refused",
+                        message: `Later writes of this connection changed the same data: activity ${Array.sort(own, Order.flip(Order.Number)).join(", activity ")}. Nothing was undone. Undo those first, newest first, then undo activity ${activityId}.`,
+                      })
+                    : refuse({
+                        reason: "undo-refused",
+                        message: `The owner changed the same data later, in the Mai app, so undoing activity ${activityId} would overwrite their change. Nothing was undone. If the owner still wants it reversed, they can change it in the Mai app.`,
+                      });
+                }
+                return Match.value(error.reason).pipe(
+                  Match.when("would-break-references", () =>
+                    refuse({
+                      reason: "undo-refused",
+                      message: `Data recorded later depends on what activity ${activityId} added, such as entries that use a food it created, so nothing was undone. If this connection recorded that later data, delete it or undo it first; data the owner recorded can only be changed in the Mai app.`,
+                    })
+                  ),
+                  Match.when("would-collide", () =>
+                    refuse({
+                      reason: "undo-refused",
+                      message: `Bringing back what activity ${activityId} removed would clash with data recorded since, such as another weight on the same day, so nothing was undone. Tell the owner; they can sort it out in the Mai app.`,
+                    })
+                  ),
+                  Match.orElse(() =>
+                    refuse({
+                      reason: "undo-refused",
+                      message: `Activity ${activityId} can no longer be undone: the server no longer keeps what it replaced. Nothing was undone.`,
+                    })
+                  )
+                );
+              });
             return yield* runToolWrite({
               tool: "undo",
               idempotencyKey: params.idempotencyKey,
@@ -1575,30 +1782,32 @@ export const WriteToolsLayer = WriteTools.toLayer(
               payload: { activityId },
               success: UndoneWrite,
               write: _refusals(
-                activityLog.undo({ input: { activityId } }).pipe(
-                  Effect.catchTag("UndoRefused", (error) =>
-                    Effect.fail(
-                      refuse({
-                        reason:
-                          error.reason === "not-own-write"
-                            ? "not-allowed"
-                            : "undo-refused",
-                        message: error.message,
-                      })
+                activityLog
+                  .undo({ input: { activityId } })
+                  .pipe(
+                    Effect.catchTag("UndoRefused", (error) =>
+                      Effect.flatMap(refusal(error), Effect.fail)
                     )
                   )
-                )
               ),
-              respond: ({ result, activityId: undoActivityId }) => {
-                const text = pushText(result.undone);
-                return Effect.succeed({
-                  undoneActivityId: result.undone.id,
-                  undone: `${text.title}: ${text.body}`,
-                  activityId: undoActivityId,
-                  replayed: false,
-                  summary: `Undid activity ${result.undone.id} (${text.body}). Undo activity ${undoActivityId} to redo it.`,
-                });
-              },
+              respond: ({ result, activityId: undoActivityId }) =>
+                Effect.gen(function* () {
+                  const undone = yield* activityText(result.undone);
+                  const summary = result.undone.summary;
+                  const redid =
+                    summary._tag === "Undone" &&
+                    summary.undoneSummary._tag !== "Undone";
+                  return {
+                    undoneActivityId: result.undone.id,
+                    undone: undone.sentence,
+                    redid,
+                    activityId: undoActivityId,
+                    replayed: false,
+                    summary: redid
+                      ? `Redid the write that activity ${result.undone.id} had undone: ${undone.sentence}. To take it back again, call undo with activityId ${undoActivityId}.`
+                      : `Undid activity ${result.undone.id}: ${undone.sentence}. To bring it back, call undo with activityId ${undoActivityId}.`,
+                  };
+                }),
             });
           })
         ),

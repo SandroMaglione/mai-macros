@@ -1,5 +1,8 @@
 import type { NutrientValue } from "@mai/nutrition/domain";
-import type { MaintenanceEstimate } from "@mai/nutrition/period-summary";
+import type {
+  MaintenanceEstimate,
+  MaintenanceRefusal,
+} from "@mai/nutrition/period-summary";
 import type { NutrientName } from "@mai/nutrition/reporting";
 import { Match } from "effect";
 
@@ -51,33 +54,30 @@ export const oneOffNutrients = (options: {
   }),
 });
 
+export const maintenanceRefusalText = (reason: MaintenanceRefusal) =>
+  Match.value(reason).pipe(
+    Match.tag("WeightSpanTooShort", (short) => ({
+      reason: "weigh-ins-span-too-short" as const,
+      text: `weigh-ins span ${short.spanDays} days, at least ${short.minimumSpanDays} are needed`,
+    })),
+    Match.tag("TooFewCountedDays", (few) => ({
+      reason: "too-few-counted-days" as const,
+      text: `${few.countedDayCount} fully logged days, at least ${few.minimumCountedDays} are needed`,
+    })),
+    Match.tag("TooFewWeighIns", (few) => ({
+      reason: "too-few-weigh-ins" as const,
+      text: `${few.weighInCount} weigh-ins, at least ${few.minimumWeighIns} are needed`,
+    })),
+    Match.tag("EstimatedShareTooHigh", (share) => ({
+      reason: "too-much-estimated" as const,
+      text: `${Math.round(share.estimatedEnergyShare * 100)}% of energy is estimated, at most ${Math.round(share.maximumEstimatedEnergyShare * 100)}% is allowed`,
+    })),
+    Match.exhaustive
+  );
+
 export const describeMaintenance = (maintenance: MaintenanceEstimate) =>
   maintenance._tag === "MaintenanceEstimateAvailable"
     ? `Estimated maintenance is about ${Math.round(maintenance.maintenanceKcalPerDay)} kcal a day, from an average intake of ${Math.round(maintenance.averageIntakeKcal)} kcal over ${maintenance.intakeDayCount} counted days and a weight change of ${Math.round(maintenance.weightChangeKilograms * 10) / 10} kg over ${maintenance.weightSpanDays} days.`
     : `No maintenance estimate yet: ${maintenance.reasons
-        .map((reason) =>
-          Match.value(reason).pipe(
-            Match.tag(
-              "WeightSpanTooShort",
-              (short) =>
-                `weigh-ins span ${short.spanDays} days, at least ${short.minimumSpanDays} are needed`
-            ),
-            Match.tag(
-              "TooFewCountedDays",
-              (few) =>
-                `${few.countedDayCount} fully logged days, at least ${few.minimumCountedDays} are needed`
-            ),
-            Match.tag(
-              "TooFewWeighIns",
-              (few) =>
-                `${few.weighInCount} weigh-ins, at least ${few.minimumWeighIns} are needed`
-            ),
-            Match.tag(
-              "EstimatedShareTooHigh",
-              (share) =>
-                `${Math.round(share.estimatedEnergyShare * 100)}% of energy is estimated, at most ${Math.round(share.maximumEstimatedEnergyShare * 100)}% is allowed`
-            ),
-            Match.exhaustive
-          )
-        )
+        .map((reason) => maintenanceRefusalText(reason).text)
         .join("; ")}.`;

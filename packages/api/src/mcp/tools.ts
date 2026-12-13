@@ -1,5 +1,4 @@
 import {
-  MaintenanceEstimate,
   NutrientNameSchema,
   PeriodDayAccounting,
   PeriodDayState,
@@ -8,6 +7,7 @@ import {
   PeriodWeight,
 } from "@mai/nutrition/period-summary";
 import { DailyLogMode, NutrientTargetSemantics } from "@mai/nutrition/domain";
+import { TargetOverageToleranceFraction } from "@mai/nutrition/reporting";
 import { Context, Schema } from "effect";
 import { Tool, Toolkit } from "effect/ai";
 
@@ -84,23 +84,43 @@ export const RecordedEntry = Schema.Struct({
 });
 export type RecordedEntry = typeof RecordedEntry.Type;
 
+const OnTargetBand = `The Mai app counts a day as on target for a nutrient when its total is inside a band: for a minimum target, from the target up to ${Math.round(TargetOverageToleranceFraction * 100)}% above it; for a maximum target, anything up to the target.`;
+
 export const TargetProgress = Schema.Struct({
   nutrient: NutrientNameSchema,
   target: Schema.Number,
   semantics: NutrientTargetSemantics.annotate({
     description:
-      "minimum: reach at least the target. maximum: stay at or below it.",
+      "minimum: eat at least the target. maximum: stay at or below it.",
+  }),
+  onTargetFrom: Schema.NullOr(Schema.Number).annotate({
+    description:
+      "The lowest total that is on target. Null for a maximum target.",
+  }),
+  onTargetUpTo: Schema.Number.annotate({
+    description: "The highest total that is still on target.",
   }),
   consumed: Schema.Number,
   remaining: Schema.Number.annotate({
-    description: "Target minus consumed. Negative when over the target.",
+    description:
+      "Target minus consumed, as the app shows it: what is left to eat, negative when consumed is past the target itself.",
   }),
-  status: Schema.Literals(["below", "inside", "above"]),
+  status: Schema.Literals(["below", "inside", "above"]).annotate({
+    description:
+      "Where consumed is against the band from onTargetFrom to onTargetUpTo: below it, inside it (on target), or above it. The app marks the nutrient over when this is above.",
+  }),
+  outsideBy: Schema.NullOr(Schema.Number).annotate({
+    description:
+      "How far consumed is outside the band: below onTargetFrom or above onTargetUpTo. The app shows this number on the nutrient. Null when inside.",
+  }),
   complete: Schema.Boolean.annotate({
     description:
       "False when an entry of the day has no known value for this nutrient, so consumed is a lower bound.",
   }),
-});
+  text: Schema.String.annotate({
+    description: "One sentence for the owner, saying what the app shows.",
+  }),
+}).annotate({ description: OnTargetBand });
 export type TargetProgress = typeof TargetProgress.Type;
 
 export const MealView = Schema.Struct({
@@ -124,8 +144,8 @@ export const DayView = Schema.Struct({
   }),
   targets: Schema.Array(TargetProgress),
   weightKilograms: Schema.NullOr(Schema.Number),
-  waterServings: Schema.NullOr(Schema.Number).annotate({
-    description: "250 ml servings of water. Null when not recorded.",
+  waterLitres: Schema.NullOr(Schema.Number).annotate({
+    description: "Litres of water drunk. Null when not recorded.",
   }),
   events: Schema.Array(Schema.String).annotate({
     description: "Events recorded on the day, such as a walk.",
@@ -202,8 +222,10 @@ export type SavedWeight = typeof SavedWeight.Type;
 
 export const AddedWater = Schema.Struct({
   date: Schema.String,
-  addedServings: Schema.Number,
-  waterServings: Schema.Number,
+  addedLitres: Schema.Number,
+  waterLitres: Schema.Number.annotate({
+    description: "The day's water in litres after this write.",
+  }),
   ...Receipt,
 });
 export type AddedWater = typeof AddedWater.Type;
@@ -222,9 +244,22 @@ export const CreatedFood = Schema.Struct({
 export type CreatedFood = typeof CreatedFood.Type;
 
 export const UndoneWrite = Schema.Struct({
-  undoneActivityId: Schema.Number,
-  undone: Schema.String,
-  ...Receipt,
+  undoneActivityId: Schema.Number.annotate({
+    description: "The activity that was reversed.",
+  }),
+  undone: Schema.String.annotate({
+    description: "What that activity had recorded, in words.",
+  }),
+  redid: Schema.Boolean.annotate({
+    description:
+      "True when the reversed activity was itself an undo, so its write is back.",
+  }),
+  activityId: Schema.Number.annotate({
+    description:
+      "This undo's own activity. Call undo with it to reverse this undo, which brings the write back.",
+  }),
+  replayed: Receipt.replayed,
+  summary: Receipt.summary,
 });
 export type UndoneWrite = typeof UndoneWrite.Type;
 
@@ -235,18 +270,67 @@ export const ActivityItem = Schema.Struct({
   }),
   title: Schema.String,
   detail: Schema.String,
-  undo: Schema.Literals(["available", "undone", "unavailable"]),
+  undo: Schema.Literals(["available", "undone", "unavailable"]).annotate({
+    description:
+      "available: undo can reverse it. undone: it was reversed already, by this connection or by the owner. unavailable: it can no longer be reversed.",
+  }),
 });
 export type ActivityItem = typeof ActivityItem.Type;
+
+export const PeriodNutrientView = Schema.Struct({
+  ...PeriodNutrientSummary.fields,
+  onTargetFrom: Schema.NullOr(Schema.Number).annotate({
+    description:
+      "The lowest daily total that is on target for averageTarget. Null for a maximum target or without a target.",
+  }),
+  onTargetUpTo: Schema.NullOr(Schema.Number).annotate({
+    description:
+      "The highest daily total that is still on target for averageTarget. Null without a target.",
+  }),
+}).annotate({
+  description: `${OnTargetBand} onTargetDayCount, aboveDayCount and belowDayCount count counted days against that band.`,
+});
+export type PeriodNutrientView = typeof PeriodNutrientView.Type;
+
+export const MaintenanceView = Schema.Struct({
+  estimate: Schema.NullOr(
+    Schema.Struct({
+      maintenanceKcalPerDay: Schema.Number,
+      averageIntakeKcal: Schema.Number,
+      intakeDayCount: Schema.Number,
+      weightChangeKilograms: Schema.Number,
+      weightSpanDays: Schema.Number,
+      weighInCount: Schema.Number,
+      energyBalanceKcalPerDay: Schema.Number,
+      energyPerKilogramKcal: Schema.Number,
+      estimatedEnergyShare: Schema.Number,
+    })
+  ).annotate({
+    description:
+      "The estimated maintenance energy and what it is based on. Null when it cannot be computed yet; missing says why.",
+  }),
+  missing: Schema.Array(
+    Schema.Struct({
+      reason: Schema.Literals([
+        "weigh-ins-span-too-short",
+        "too-few-counted-days",
+        "too-few-weigh-ins",
+        "too-much-estimated",
+      ]),
+      text: Schema.String,
+    })
+  ),
+});
+export type MaintenanceView = typeof MaintenanceView.Type;
 
 export const PeriodSummaryView = Schema.Struct({
   startDate: Schema.String,
   endDate: Schema.String,
   today: Schema.String,
   accounting: PeriodDayAccounting,
-  nutrients: Schema.Record(NutrientNameSchema, PeriodNutrientSummary),
+  nutrients: Schema.Record(NutrientNameSchema, PeriodNutrientView),
   weight: PeriodWeight,
-  maintenance: MaintenanceEstimate,
+  maintenance: MaintenanceView,
   maintenanceExplanation: Schema.String,
   needsAttention: PeriodNeedsAttention,
   days: Schema.Array(
@@ -418,7 +502,7 @@ export const ListRepeatableMeals = Tool.make("list_repeatable_meals", {
 
 export const RecentActivity = Tool.make("recent_activity", {
   description:
-    "The latest writes made through this connection, newest first, with their activity ids for undo.",
+    "The latest writes made through this connection, newest first, with their activity ids for undo. Its undos are listed too, titled Undo or Redo, with the activity they reversed.",
   parameters: Schema.Struct({
     limit: Schema.optional(Schema.Number).annotate({
       description: "1 to 50. Default 10.",
@@ -489,10 +573,10 @@ export const LogWeight = Tool.make("log_weight", {
 
 export const AddWater = Tool.make("add_water", {
   description:
-    "Add water servings of 250 ml to a day's count. It only adds; it never lowers the count.",
+    "Add litres of water the owner drank to a day, in steps of 0.25 litres (250 ml), as the Mai app counts water. It only adds; it never lowers the day's water.",
   parameters: Schema.Struct({
-    servings: Schema.Number.annotate({
-      description: "Whole 250 ml servings to add, 1 to 20.",
+    litres: Schema.Number.annotate({
+      description: "Litres to add: 0.25 to 5, in steps of 0.25 (250 ml each).",
     }),
     date: Schema.optional(DateInput),
     idempotencyKey: IdempotencyKey,
@@ -600,9 +684,12 @@ export const DeleteEntry = Tool.make("delete_entry", {
 
 export const UndoWrite = Tool.make("undo", {
   description:
-    "Undo a write this connection made: the one with activityId, or the latest one. It refuses, with the reason, when later changes touched the same data.",
+    "Reverse a write this connection made. With activityId, it reverses that activity; when the activity is itself an undo, that redoes the write it had undone. Without activityId, it reverses this connection's latest write that is not an undo and that this connection has not undone yet, so calling it again steps back one more write; it never redoes. To redo, call undo with the activityId of the undo, which every undo answer gives. It refuses, with the reason, when the owner changed or undid the same data in the Mai app.",
   parameters: Schema.Struct({
-    activityId: Schema.optional(Schema.Number),
+    activityId: Schema.optional(Schema.Number).annotate({
+      description:
+        "An activityId from a write's answer or from recent_activity. Omit to step back over this connection's latest write.",
+    }),
     idempotencyKey: IdempotencyKey,
   }),
   success: UndoneWrite,
