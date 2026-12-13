@@ -27,7 +27,7 @@ import {
   emptyDataClass,
 } from "../wire.ts";
 
-const InvalidNutritionReportRangeWire = dataClass({
+export const InvalidNutritionReportRangeWire = dataClass({
   schema: Schema.TaggedStruct("InvalidNutritionReportRange", {
     endDateKey: DateKey,
     startDateKey: DateKey,
@@ -35,7 +35,7 @@ const InvalidNutritionReportRangeWire = dataClass({
   self: InvalidNutritionReportRange,
 });
 
-const NoNutritionReportPlansWire = emptyDataClass({
+export const NoNutritionReportPlansWire = emptyDataClass({
   tag: "NoNutritionReportPlans",
   self: NoNutritionReportPlans,
 });
@@ -134,7 +134,7 @@ const NutritionReportDay = Schema.Struct({
   totals: NutrientValues,
 });
 
-const NutritionReportRange = Schema.Struct({
+export const NutritionReportRange = Schema.Struct({
   activePlan: Plan,
   days: Schema.mutable(Schema.Array(NutritionReportDay)),
   endDateKey: DateKey,

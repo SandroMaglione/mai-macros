@@ -6,11 +6,13 @@ import {
   MealEntries,
   Store,
 } from "@mai/nutrition";
+import * as BodyWeights from "@mai/nutrition/services/body-weights";
 import * as DailyLogs from "@mai/nutrition/services/daily-logs";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
+import * as NutritionViews from "@mai/nutrition/services/nutrition-views";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import { Array, Effect, Layer, Option, Schema } from "effect";
+import { Array, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import type { Href } from "expo-router";
 
 import {
@@ -18,6 +20,7 @@ import {
   DailyLogRouteMachine,
   DailyLogRouteStates,
 } from "@/machines/daily-log-machine";
+import { DataChanges } from "@/machines/services/data-changes";
 import { Navigation } from "@/machines/services/navigation";
 
 const _dateKey = Domain.DateKey.make("2026-01-15");
@@ -118,8 +121,10 @@ const _servicesLayer = ({
   open,
   failCopy = false,
   failSetMode = false,
+  changes = Stream.never,
 }: {
   readonly calls: _Calls;
+  readonly changes?: Stream.Stream<void>;
   readonly open: (
     attempt: number
   ) => Effect.Effect<
@@ -129,106 +134,114 @@ const _servicesLayer = ({
   readonly failCopy?: boolean;
   readonly failSetMode?: boolean;
 }) =>
-  Layer.mergeAll(
-    Layer.mock(DailyLogs.DailyLogs, {
-      open: ({ input }) => {
-        calls.open.push(input);
+  Layer.provideMerge(
+    NutritionViews.NutritionViews.layer,
+    Layer.mergeAll(
+      Layer.succeed(DataChanges, { changes }),
+      Layer.mock(BodyWeights.BodyWeights, {
+        findByDate: () => Effect.succeed(null),
+        listRange: () => Effect.succeed([]),
+      }),
+      Layer.mock(DailyLogs.DailyLogs, {
+        open: ({ input }) => {
+          calls.open.push(input);
 
-        return open(calls.open.length);
-      },
-      remove: ({ input }) =>
-        Effect.gen(function* () {
-          calls.remove.push(input);
-          const { dailyLog, unrecordedDay } = yield* _fixtures;
+          return open(calls.open.length);
+        },
+        remove: ({ input }) =>
+          Effect.gen(function* () {
+            calls.remove.push(input);
+            const { dailyLog, unrecordedDay } = yield* _fixtures;
 
-          return new DailyLogs.RemovedDay({ dailyLog, day: unrecordedDay });
-        }),
-      setMode: ({ input }) =>
-        Effect.gen(function* () {
-          calls.setMode.push(input);
+            return new DailyLogs.RemovedDay({ dailyLog, day: unrecordedDay });
+          }),
+        setMode: ({ input }) =>
+          Effect.gen(function* () {
+            calls.setMode.push(input);
 
-          if (failSetMode) {
-            return yield* new Store.NutritionStoreError({ cause: "locked" });
-          }
+            if (failSetMode) {
+              return yield* new Store.NutritionStoreError({ cause: "locked" });
+            }
 
-          const { dailyLog } = yield* _fixtures;
+            const { dailyLog } = yield* _fixtures;
 
-          return new DailyLogs.ChangedDayMode({
-            dailyLog: new Domain.DailyLog({ ...dailyLog, mode: input.mode }),
-          });
-        }),
-      setWaterServings: ({ input }) =>
-        Effect.gen(function* () {
-          calls.setWaterServings.push(input);
-          const { dailyLog } = yield* _fixtures;
-          const waterServings =
-            input.waterServings === null
-              ? null
-              : Domain.WaterServingCount.make(input.waterServings);
+            return new DailyLogs.ChangedDayMode({
+              dailyLog: new Domain.DailyLog({ ...dailyLog, mode: input.mode }),
+            });
+          }),
+        setWaterServings: ({ input }) =>
+          Effect.gen(function* () {
+            calls.setWaterServings.push(input);
+            const { dailyLog } = yield* _fixtures;
+            const waterServings =
+              input.waterServings === null
+                ? null
+                : Domain.WaterServingCount.make(input.waterServings);
 
-          return new DailyLogs.ChangedWaterServings({
-            dailyLog: new Domain.DailyLog({ ...dailyLog, waterServings }),
-          });
-        }),
-    }),
-    Layer.mock(Foods.Foods, { getMany: () => Effect.succeed([]) }),
-    Layer.mock(MealEntries.MealEntries, {
-      copyToMeal: ({ input }) =>
-        Effect.gen(function* () {
-          calls.copy.push(input);
+            return new DailyLogs.ChangedWaterServings({
+              dailyLog: new Domain.DailyLog({ ...dailyLog, waterServings }),
+            });
+          }),
+      }),
+      Layer.mock(Foods.Foods, { getMany: () => Effect.succeed([]) }),
+      Layer.mock(MealEntries.MealEntries, {
+        copyToMeal: ({ input }) =>
+          Effect.gen(function* () {
+            calls.copy.push(input);
 
-          if (failCopy) {
-            return yield* new Store.NutritionStoreError({ cause: "locked" });
-          }
+            if (failCopy) {
+              return yield* new Store.NutritionStoreError({ cause: "locked" });
+            }
 
-          const { copiedEntry } = yield* _fixtures;
+            const { copiedEntry } = yield* _fixtures;
 
-          return new MealEntries.CopiedMealEntries({
-            mealEntries: [copiedEntry],
-          });
-        }),
-      listForDay: () =>
-        Effect.gen(function* () {
-          const { copiedEntry } = yield* _fixtures;
+            return new MealEntries.CopiedMealEntries({
+              mealEntries: [copiedEntry],
+            });
+          }),
+        listForDay: () =>
+          Effect.gen(function* () {
+            const { copiedEntry } = yield* _fixtures;
 
-          return Array.isReadonlyArrayNonEmpty(calls.copy) && !failCopy
-            ? [copiedEntry]
-            : [];
-        }),
-      listRepeatSuggestions: () =>
-        Effect.gen(function* () {
-          const { previousEntry } = yield* _fixtures;
+            return Array.isReadonlyArrayNonEmpty(calls.copy) && !failCopy
+              ? [copiedEntry]
+              : [];
+          }),
+        listRepeatSuggestions: () =>
+          Effect.gen(function* () {
+            const { previousEntry } = yield* _fixtures;
 
-          return [
-            {
-              mealId: Domain.MealId.make("breakfast"),
-              previous: {
-                dateKey: Domain.DateKey.make("2026-01-14"),
-                entries: [previousEntry],
-                mealName: "Breakfast",
+            return [
+              {
+                mealId: Domain.MealId.make("breakfast"),
+                previous: {
+                  dateKey: Domain.DateKey.make("2026-01-14"),
+                  entries: [previousEntry],
+                  mealName: "Breakfast",
+                },
+                usual: null,
               },
-              usual: null,
-            },
-          ];
-        }),
-    }),
-    Layer.mock(NutritionReports.NutritionReports, {
-      getRange: ({ input }) =>
-        Effect.gen(function* () {
-          calls.reports.push(input);
-          const { plan } = yield* _fixtures;
+            ];
+          }),
+      }),
+      Layer.mock(NutritionReports.NutritionReports, {
+        getRange: ({ input }) =>
+          Effect.gen(function* () {
+            calls.reports.push(input);
+            const { plan } = yield* _fixtures;
 
-          return {
-            activePlan: plan,
-            days: [],
-            endDateKey: Domain.DateKey.make(input.endDateKey),
-            startDateKey: Domain.DateKey.make(input.startDateKey),
-          };
-        }),
-    }),
-    Layer.mock(Navigation, {
-      replace: (href) => Effect.sync(() => calls.replace.push(href)),
-    })
+            return {
+              activePlan: plan,
+              days: [],
+              endDateKey: Domain.DateKey.make(input.endDateKey),
+              startDateKey: Domain.DateKey.make(input.startDateKey),
+            };
+          }),
+      }),
+      Layer.mock(Navigation, {
+        replace: (href) => Effect.sync(() => calls.replace.push(href)),
+      })
+    )
   );
 
 describe("DailyLogRouteMachine", () => {
@@ -256,6 +269,8 @@ describe("DailyLogRouteMachine", () => {
         "Failed Reload",
         "Loading loadDailyLog done",
         "Loading loadDailyLog failure",
+        "Ready reloadDay done",
+        "Ready reloadDay element",
         "Ready.Deleting deleteDailyLog done",
         "Ready.Deleting deleteDailyLog failure",
         "Ready.Idle DeleteDay",
@@ -355,6 +370,53 @@ describe("DailyLogRouteMachine", () => {
       );
     }
   );
+
+  it.live("reloads the shown day when the server data changes", () => {
+    const calls = _calls();
+
+    return Effect.gen(function* () {
+      const changes = yield* Queue.unbounded<void>();
+
+      yield* Effect.gen(function* () {
+        const route = yield* LocalMachine.start(DailyLogRouteMachine, {
+          dateKey: _dateKey,
+        });
+        const before = yield* Machine.waitFor(route, ({ state }) =>
+          DailyLogRouteStates.matches(state, "Ready.Idle")
+        );
+        expect(
+          Option.map(
+            DailyLogRouteStates.get(before.state, "Ready"),
+            ({ data }) => data.dailyLog
+          )
+        ).toEqual(Option.some(null));
+
+        yield* Queue.offer(changes, undefined);
+        const after = yield* Machine.waitFor(route, ({ state }) =>
+          Option.exists(
+            DailyLogRouteStates.get(state, "Ready"),
+            ({ data }) => data.dailyLog !== null
+          )
+        );
+
+        expect(DailyLogRouteStates.matches(after.state, "Ready.Idle")).toBe(
+          true
+        );
+        expect(calls.open).toHaveLength(2);
+      }).pipe(
+        Effect.provide(
+          _servicesLayer({
+            calls,
+            changes: Stream.fromQueue(changes),
+            open: (attempt) =>
+              Effect.map(_fixtures, ({ openedDay, unrecordedDay }) =>
+                attempt === 1 ? unrecordedDay : openedDay
+              ),
+          })
+        )
+      );
+    }).pipe(Effect.scoped);
+  });
 
   it.live("repeats the previous meal into an empty meal in one tap", () => {
     const calls = _calls();

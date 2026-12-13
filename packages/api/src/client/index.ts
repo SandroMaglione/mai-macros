@@ -9,6 +9,7 @@ import { RemoteFoodsLayer } from "./foods.ts";
 import { RemoteMealEntriesLayer } from "./meal-entries.ts";
 import { RemoteMealPlansLayer } from "./meal-plans.ts";
 import { RemoteNutritionReportsLayer } from "./nutrition-reports.ts";
+import { RemoteNutritionViewsLayer } from "./nutrition-views.ts";
 import { RemoteRecordableEventsLayer } from "./recordable-events.ts";
 import { RemoteRecordedEventsLayer } from "./recorded-events.ts";
 import { MaiRpcClient } from "./rpc-client.ts";
@@ -28,6 +29,7 @@ export const RemoteServicesLayer = Layer.mergeAll(
   RemoteBodyWeightsLayer,
   RemoteBodyWeightReportsLayer,
   RemoteNutritionReportsLayer,
+  RemoteNutritionViewsLayer,
   RemoteBackupsLayer,
   RemoteFoodCatalogTransfersLayer,
   RemoteRecordableEventsLayer,

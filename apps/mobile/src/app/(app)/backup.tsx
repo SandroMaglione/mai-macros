@@ -6,15 +6,15 @@ import { LoadingOverlay } from "@/components/ui/loading-view";
 import { AppHeader } from "@/components/ui/mai-header";
 import { Notice } from "@/components/ui/notice";
 import { SectionCard } from "@/components/ui/section-card";
-import { useMachine, useMachineValue } from "@/hooks/use-machine";
+import { DataReplacementSummary } from "@/components/data-replacement";
+import { useMachine } from "@/hooks/use-machine";
 import { BackupMachineAtoms } from "@/lib/backup-runtime-client";
 import {
-  AnalysisExportEvents,
-  AnalysisExportMachine,
   BackupExportEvents,
   BackupExportMachine,
   BackupImportEvents,
   BackupImportMachine,
+  BackupImportStates,
   CatalogExportEvents,
   CatalogExportMachine,
   CatalogImportEvents,
@@ -22,12 +22,7 @@ import {
   CatalogImportStates,
 } from "@/machines/backup-machine";
 import { color, spacing, tokens } from "@/theme/tokens";
-import { LocalDataResetMachine } from "@mai/machines";
-import {
-  FoodCatalogTransfer,
-  LocalData as NutritionLocalData,
-} from "@mai/nutrition";
-import { AtomMachine } from "@typeonce/effect-machine/reactivity";
+import { FoodCatalogTransfer } from "@mai/nutrition";
 import { HashSet, Option } from "effect";
 import { router } from "expo-router";
 import {
@@ -35,17 +30,13 @@ import {
   Download,
   Square,
   SquareCheckBig,
-  Trash2,
+  Smartphone,
   Upload,
   X,
 } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
-
-const canResetProjection = AtomMachine.can(
-  LocalDataResetMachine.LocalDataResetEvents.Reset()
-);
 
 export default function BackupScreen() {
   return (
@@ -56,7 +47,7 @@ export default function BackupScreen() {
       >
         <AppHeader
           embedded
-          eyebrow="Database"
+          eyebrow="Server data"
           leading={
             <IconButton
               accessibilityLabel="Back"
@@ -68,7 +59,7 @@ export default function BackupScreen() {
             />
           }
           shadow
-          title="Backup"
+          title="Data & backup"
         />
 
         <KeyboardAwareScrollView
@@ -79,54 +70,13 @@ export default function BackupScreen() {
           style={styles.settingsScroll}
         >
           <ExportBackupSection />
-          <AnalysisExportSection />
           <ImportBackupSection />
+          <PhoneDataSection />
           <CatalogExportSection />
           <CatalogImportSection />
-          <ResetDataSection />
         </KeyboardAwareScrollView>
       </AppScreen>
     </View>
-  );
-}
-
-function AnalysisExportSection() {
-  const [snapshot, send] = useMachine(() =>
-    BackupMachineAtoms.make(AnalysisExportMachine)
-  );
-  const exporting = snapshot.state.path === "Exporting";
-  return (
-    <BackupSettingsSection divider title="Agent analysis">
-      <View style={styles.sectionBody}>
-        <Text style={styles.helperText}>
-          Share your complete food diary, weight and events with an agent.
-          Includes a queryable database, a reading guide and a restorable
-          backup.
-        </Text>
-        <Button
-          disabled={exporting}
-          loading={exporting}
-          icon={Download}
-          onPress={() => send(AnalysisExportEvents.Export())}
-        >
-          Export for agent analysis
-        </Button>
-        {snapshot.state.path === "Failed" && (
-          <Notice
-            title="Export failed"
-            message={snapshot.state.value.message}
-            tone="danger"
-          />
-        )}
-        {snapshot.state.path === "Success" && (
-          <Notice message={snapshot.state.value.message} tone="success" />
-        )}
-      </View>
-      <LoadingOverlay
-        message="Preparing your analysis export"
-        visible={exporting}
-      />
-    </BackupSettingsSection>
   );
 }
 
@@ -150,6 +100,9 @@ function ExportBackupSection() {
               send(BackupExportEvents.ChangeBackupName({ backupName: value }))
             }
           />
+          <Text style={styles.helperText}>
+            Downloads all of the server&apos;s data to a backup file.
+          </Text>
           <Button
             disabled={exporting}
             icon={Download}
@@ -173,7 +126,10 @@ function ExportBackupSection() {
         </View>
       </BackupSettingsSection>
 
-      <LoadingOverlay message="Exporting backup" visible={exporting} />
+      <LoadingOverlay
+        message="Downloading the server's data"
+        visible={exporting}
+      />
     </>
   );
 }
@@ -182,23 +138,81 @@ function ImportBackupSection() {
   const [snapshot, send] = useMachine(() =>
     BackupMachineAtoms.make(BackupImportMachine)
   );
-  const isImporting = snapshot.state.path === "ImportingFile";
+  const isPicking = snapshot.state.path === "PickingFile";
+  const selected = BackupImportStates.get(snapshot, "Selected");
+  const isLoadingCounts = BackupImportStates.matches(
+    snapshot,
+    "Selected.LoadingServerCounts"
+  );
+  const confirming = BackupImportStates.get(snapshot, "Selected.Confirming");
+  const importing = BackupImportStates.get(snapshot, "Selected.Importing");
+  const serverCounts = Option.orElse(
+    Option.map(confirming, (state) => state.serverCounts),
+    () => Option.map(importing, (state) => state.serverCounts)
+  );
+  const isImporting = Option.isSome(importing);
   return (
     <>
       <BackupSettingsSection divider title="Import">
         <View style={styles.sectionBody}>
           <Text style={styles.warningText}>
-            Import replaces the current data on this device.
+            Import replaces all of the server&apos;s data with a backup file.
           </Text>
-          <Button
-            disabled={isImporting}
-            icon={Upload}
-            loading={isImporting}
-            onPress={() => send(BackupImportEvents.ImportFile())}
-            variant="danger"
-          >
-            Choose backup file
-          </Button>
+          {Option.isNone(selected) ? (
+            <Button
+              disabled={isPicking}
+              icon={Upload}
+              loading={isPicking}
+              onPress={() => send(BackupImportEvents.ImportFile())}
+              variant="danger"
+            >
+              Choose backup file
+            </Button>
+          ) : null}
+
+          {Option.isSome(selected) ? (
+            <Text style={styles.helperText}>{selected.value.fileName}</Text>
+          ) : null}
+
+          {Option.isSome(selected) && Option.isSome(serverCounts) ? (
+            <DataReplacementSummary
+              incoming={selected.value.fileCounts}
+              incomingLabel="Backup file"
+              server={serverCounts.value}
+            />
+          ) : null}
+
+          {Option.isSome(confirming) && confirming.value.message !== null ? (
+            <Notice
+              message={confirming.value.message}
+              title="Import failed"
+              tone="danger"
+            />
+          ) : null}
+
+          {Option.isSome(selected) ? (
+            <View style={styles.inlineActions}>
+              <Button
+                disabled={isImporting}
+                icon={X}
+                onPress={() => send(BackupImportEvents.Cancel())}
+                style={styles.inlineAction}
+                variant="secondary"
+              >
+                Cancel
+              </Button>
+              <Button
+                disabled={Option.isNone(confirming)}
+                icon={Upload}
+                loading={isImporting || isLoadingCounts}
+                onPress={() => send(BackupImportEvents.Confirm())}
+                style={styles.inlineAction}
+                variant="danger"
+              >
+                Replace data
+              </Button>
+            </View>
+          ) : null}
 
           {snapshot.state.path === "Success" && (
             <Notice message={snapshot.state.value.message} tone="success" />
@@ -214,8 +228,35 @@ function ImportBackupSection() {
         </View>
       </BackupSettingsSection>
 
-      <LoadingOverlay message="Opening backup file" visible={isImporting} />
+      <LoadingOverlay
+        message={
+          isImporting ? "Replacing the server's data" : "Opening backup file"
+        }
+        visible={isPicking || isImporting}
+      />
     </>
+  );
+}
+
+function PhoneDataSection() {
+  return (
+    <BackupSettingsSection divider title="This phone">
+      <View style={styles.sectionBody}>
+        <Text style={styles.helperText}>
+          Data recorded on this phone before it used the server stays on the
+          phone until you upload it.
+        </Text>
+        <Button
+          icon={Smartphone}
+          onPress={() => {
+            router.push("/device-data");
+          }}
+          variant="secondary"
+        >
+          Upload this phone&apos;s data
+        </Button>
+      </View>
+    </BackupSettingsSection>
   );
 }
 
@@ -454,115 +495,6 @@ function CatalogBadge({
   );
 }
 
-function ResetDataSection() {
-  const [snapshot, send, machine] = useMachine(() =>
-    BackupMachineAtoms.make(LocalDataResetMachine.LocalDataResetMachine)
-  );
-  const canReset = useMachineValue(canResetProjection(machine));
-  const isIdle = snapshot.state.path === "Idle";
-  const confirming = Option.filter(
-    LocalDataResetMachine.LocalDataResetStates.get(snapshot, "Confirming"),
-    () =>
-      LocalDataResetMachine.LocalDataResetStates.matches(
-        snapshot,
-        "Confirming.Prompting"
-      )
-  );
-  const resetFailure = LocalDataResetMachine.LocalDataResetStates.get(
-    snapshot,
-    "Confirming.Prompting.Failed"
-  );
-  const isResetting = LocalDataResetMachine.LocalDataResetStates.matches(
-    snapshot,
-    "Confirming.Resetting"
-  );
-  const resetDisabled = isResetting;
-  return (
-    <>
-      <BackupSettingsSection divider title="Reset">
-        <View style={styles.sectionBody}>
-          <Text style={styles.warningText}>
-            Delete every plan, food, daily log, meal entry, and recorded event
-            on this device.
-          </Text>
-
-          {isIdle ? (
-            <Button
-              disabled={resetDisabled}
-              icon={Trash2}
-              onPress={() =>
-                send(LocalDataResetMachine.LocalDataResetEvents.Begin())
-              }
-              variant="danger"
-            >
-              Delete everything
-            </Button>
-          ) : null}
-
-          {Option.isSome(confirming) ? (
-            <View style={styles.sectionBody}>
-              <Text style={styles.confirmationText}>
-                Type{" "}
-                <Text style={styles.confirmationPhrase}>
-                  {NutritionLocalData.LocalDataResetConfirmationText}
-                </Text>{" "}
-                to confirm.
-              </Text>
-              <Field
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={!resetDisabled}
-                label="Confirmation"
-                placeholder={NutritionLocalData.LocalDataResetConfirmationText}
-                value={confirming.value.confirmationText}
-                onChangeText={(confirmationText) =>
-                  send(
-                    LocalDataResetMachine.LocalDataResetEvents.ChangeConfirmationText(
-                      { confirmationText }
-                    )
-                  )
-                }
-              />
-              <View style={styles.inlineActions}>
-                <Button
-                  disabled={resetDisabled}
-                  icon={X}
-                  onPress={() =>
-                    send(LocalDataResetMachine.LocalDataResetEvents.Cancel())
-                  }
-                  style={styles.inlineAction}
-                  variant="secondary"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  disabled={resetDisabled || !canReset}
-                  icon={Trash2}
-                  onPress={() =>
-                    send(LocalDataResetMachine.LocalDataResetEvents.Reset())
-                  }
-                  style={styles.inlineAction}
-                  variant="danger"
-                >
-                  Delete data
-                </Button>
-              </View>
-
-              {Option.isSome(resetFailure) && (
-                <Text style={styles.resetErrorText}>
-                  {resetFailure.value.message}
-                </Text>
-              )}
-            </View>
-          ) : null}
-        </View>
-      </BackupSettingsSection>
-
-      <LoadingOverlay message="Deleting local data" visible={isResetting} />
-    </>
-  );
-}
-
 function BackupSettingsSection({
   children,
   divider,
@@ -720,22 +652,6 @@ const styles = StyleSheet.create({
   },
   inlineAction: {
     flex: 1,
-  },
-  confirmationText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
-  },
-  confirmationPhrase: {
-    color: color.dangerText,
-    fontWeight: tokens.type.weight.semibold,
-  },
-  resetErrorText: {
-    color: color.dangerText,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
   },
   warningText: {
     color: color.dangerText,

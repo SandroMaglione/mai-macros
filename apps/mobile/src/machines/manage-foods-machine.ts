@@ -1,8 +1,10 @@
 import { FoodSearchMachine } from "@mai/machines";
 import { Domain, Foods, MealEntries } from "@mai/nutrition";
+import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Effect, Schema } from "effect";
 
+import { reloadOnDataChange } from "./services/data-changes.ts";
 import { Navigation } from "./services/navigation.ts";
 
 const MealFoodUsage = Schema.Struct({
@@ -26,6 +28,16 @@ export const ManageFoodsData = Schema.Struct({
 
 export type ManageFoodsData = typeof ManageFoodsData.Type;
 
+const _loadFoods = Effect.gen(function* () {
+  const foods = yield* Foods.Foods;
+  const mealEntries = yield* MealEntries.MealEntries;
+
+  return yield* Effect.all(
+    { foods: foods.list(), foodUsage: mealEntries.listFoodUsage() },
+    { concurrency: "unbounded" }
+  );
+});
+
 export const ManageFoodsStates = Machine.state({
   fields: {
     dateKey: Schema.UndefinedOr(Domain.DateKey),
@@ -48,6 +60,7 @@ export const ManageFoodsMachine = Machine.make({
   events: FoodSearchMachine.FoodSearchParentEvents,
   input: ManageFoodsData,
   children: { foodSearch: FoodSearchMachine.FoodSearchChild },
+  streams: { reloadFoods: reloadOnDataChange(_loadFoods) },
   effects: {
     openFood: ({
       dateKey,
@@ -80,14 +93,34 @@ export const ManageFoodsMachine = Machine.make({
   states: {
     Searching: {
       initial: { target: "Searching.Idle" },
-      invoke: {
-        src: "foodSearch",
-        input: ({ root, state }) => ({
-          foods: state.foods,
-          macroOrder: null,
-          usedFoodIds: root.foodUsage.map((usage) => usage.foodId),
-        }),
-      },
+      invoke: [
+        {
+          src: "foodSearch",
+          input: ({ root, state }) => ({
+            foods: state.foods,
+            macroOrder: null,
+            usedFoodIds: root.foodUsage.map((usage) => usage.foodId),
+          }),
+        },
+        {
+          src: "reloadFoods",
+          onElement: {
+            branches: [{ update: "root" }],
+            resolve: ({ element, root, select }, enqueue) => {
+              enqueue.sendTo(
+                FoodSearchMachine.FoodSearchChild,
+                FoodSearchMachine.FoodSearchEvents.ChangeFoods({
+                  foods: element.foods,
+                })
+              );
+              return select.update({
+                root: { ...root, foodUsage: element.foodUsage },
+              });
+            },
+          },
+          onDone: { stay: true },
+        },
+      ],
       on: {
         FoodSearchSelected: {
           branches: [{ target: "Searching.OpeningFood" }, { decline: true }],
@@ -145,16 +178,7 @@ export const ManageFoodsLoaderMachine = Machine.make({
   input: Schema.Struct({ dateKey: Schema.UndefinedOr(Domain.DateKey) }),
   effects: {
     load: (dateKey: Domain.DateKey | undefined) =>
-      Effect.gen(function* () {
-        const foods = yield* Foods.Foods;
-        const mealEntries = yield* MealEntries.MealEntries;
-
-        return {
-          dateKey,
-          foods: yield* foods.list(),
-          foodUsage: yield* mealEntries.listFoodUsage(),
-        };
-      }),
+      _loadFoods.pipe(Effect.map((loaded) => ({ dateKey, ...loaded }))),
   },
 }).handle({
   root: ({ input }) => ({ dateKey: input.dateKey }),
@@ -170,7 +194,12 @@ export const ManageFoodsLoaderMachine = Machine.make({
         },
         onFailure: {
           target: "Failed",
-          data: { message: "Could not load foods. Please try again." },
+          data: ({ error }) => ({
+            message: remoteFailureMessage({
+              error,
+              fallback: "Could not load foods. Please try again.",
+            }),
+          }),
         },
       },
     },

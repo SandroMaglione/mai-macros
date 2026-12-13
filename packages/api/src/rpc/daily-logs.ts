@@ -49,7 +49,7 @@ const DailyLogNotFoundWire = dataClass({
   self: DailyLogNotFound,
 });
 
-const OpenedDayWire = dataClass({
+export const OpenedDayWire = dataClass({
   schema: Schema.TaggedStruct("OpenedDay", {
     dailyLog: DailyLog,
     plans: Schema.Array(Plan),
@@ -58,7 +58,7 @@ const OpenedDayWire = dataClass({
   self: OpenedDay,
 });
 
-const UnrecordedDayWire = dataClass({
+export const UnrecordedDayWire = dataClass({
   schema: Schema.TaggedStruct("UnrecordedDay", {
     dateKey: DateKey,
     plans: Schema.Array(Plan),

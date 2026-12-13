@@ -1,40 +1,87 @@
-import * as RecordableEvents from "@mai/event-tracking/services/recordable-events";
-import * as RecordedEvents from "@mai/event-tracking/services/recorded-events";
-import * as EventTimeZone from "@mai/event-tracking/services/time-zone";
-import * as BodyWeights from "@mai/nutrition/services/body-weights";
-import * as DailyLogs from "@mai/nutrition/services/daily-logs";
-import * as Foods from "@mai/nutrition/services/foods";
-import * as MealEntries from "@mai/nutrition/services/meal-entries";
-import * as MealPlans from "@mai/nutrition/services/meal-plans";
-import * as ReactNativeSqlite from "@mai/sqlite/layers/react-native-sqlite";
-import { Layer, ManagedRuntime } from "effect";
+import { RemoteServicesLayer } from "@mai/api/client/index";
+import {
+  CachedProtocolEvents,
+  ReadCache,
+  cachedProtocolLayer,
+} from "@mai/api/client/read-cache";
+import * as Gzip from "@mai/services/services/gzip";
+import { Effect, Layer, ManagedRuntime, Option, Redacted } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { RpcClient, RpcSerialization } from "effect/rpc";
 
+import { AccountLayer } from "./account-layer.ts";
+import { NavigationLayer } from "./navigation-layer.ts";
+import { LegacyDeviceDatabaseLayer } from "./legacy-device-database.ts";
+import { DataChangesLayer, LiveConnection } from "./live-connection-layer.ts";
 import { ReactNativeCryptoLayer } from "./react-native-crypto.ts";
+import { ServerConnection } from "./server-connection.ts";
+import { ServerDataLayer } from "./server-data-layer.ts";
+import { SessionLayer } from "./session-layer.ts";
+import { SessionStore } from "./session-store.ts";
 
-const MobileStoreLayer = ReactNativeSqlite.ReactNativeSqliteLayer({
-  filename: "mai.db",
-});
+const RpcBatchWindow = "4 millis";
 
-const MobileServicesLayer = Layer.mergeAll(
-  BodyWeights.BodyWeights.layer,
-  RecordableEvents.RecordableEvents.layer,
-  RecordedEvents.RecordedEvents.layer,
-  MealPlans.MealPlans.layer,
-  DailyLogs.DailyLogs.layer,
-  Foods.Foods.layer,
-  MealEntries.MealEntries.layer
+const RemoteDomainLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    const connection = yield* ServerConnection;
+    const protocol = RpcClient.layerProtocolHttp({
+      url: "/rpc",
+      batch: { window: RpcBatchWindow },
+      transformClient: (client) =>
+        HttpClient.mapRequestEffect(client, (request) =>
+          connection.current.pipe(
+            Effect.map((current) =>
+              Option.match(current, {
+                onNone: () => request,
+                onSome: (credentials) =>
+                  request.pipe(
+                    HttpClientRequest.prependUrl(
+                      credentials.serverUrl.replace(/\/+$/, "")
+                    ),
+                    HttpClientRequest.bearerToken(
+                      Redacted.value(credentials.token)
+                    )
+                  ),
+              })
+            )
+          )
+        ),
+    });
+    return RemoteServicesLayer.pipe(
+      Layer.provide(cachedProtocolLayer(protocol)),
+      Layer.provide(
+        Layer.succeed(CachedProtocolEvents, {
+          unauthenticated: connection.expire,
+        })
+      ),
+      Layer.provide(RpcSerialization.layerJson)
+    );
+  })
 );
 
-const MobileLayer = MobileServicesLayer.pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(
-      MobileStoreLayer,
-      ReactNativeCryptoLayer,
-      EventTimeZone.EventTrackingTimeZone.layerLocal
-    )
-  )
+const PlatformLayer = Layer.mergeAll(
+  FetchHttpClient.layer,
+  ReactNativeCryptoLayer,
+  Gzip.Gzip.Default,
+  ServerConnection.layer,
+  ReadCache.layer,
+  SessionStore.layer,
+  NavigationLayer
 );
 
-export const RuntimeClient = ManagedRuntime.make(MobileLayer);
+const AppServicesLayer = Layer.mergeAll(
+  RemoteDomainLayer,
+  SessionLayer,
+  AccountLayer,
+  ServerDataLayer,
+  LegacyDeviceDatabaseLayer,
+  DataChangesLayer
+).pipe(Layer.provideMerge(LiveConnection.layer));
+
+export const AppLayer = AppServicesLayer.pipe(
+  Layer.provideMerge(PlatformLayer)
+);
+
+export const RuntimeClient = ManagedRuntime.make(AppLayer);
 
 export type RuntimeClient = typeof RuntimeClient;

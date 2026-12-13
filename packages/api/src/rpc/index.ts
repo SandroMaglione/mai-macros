@@ -11,6 +11,7 @@ import { FoodsRpcs } from "./foods.ts";
 import { MealEntriesRpcs } from "./meal-entries.ts";
 import { MealPlansRpcs } from "./meal-plans.ts";
 import { NutritionReportsRpcs } from "./nutrition-reports.ts";
+import { NutritionViewsRpcs } from "./nutrition-views.ts";
 import { PushDevicesRpcs } from "./push-devices.ts";
 import { RecordableEventsRpcs } from "./recordable-events.ts";
 import { RecordedEventsRpcs } from "./recorded-events.ts";
@@ -28,6 +29,7 @@ export {
   MealEntriesRpcs,
   MealPlansRpcs,
   NutritionReportsRpcs,
+  NutritionViewsRpcs,
   PushDevicesRpcs,
   RecordableEventsRpcs,
   RecordedEventsRpcs,
@@ -44,6 +46,7 @@ export const DomainRpcs = RpcGroup.make().merge(
   BodyWeightsRpcs,
   BodyWeightReportsRpcs,
   NutritionReportsRpcs,
+  NutritionViewsRpcs,
   BackupsRpcs,
   FoodCatalogTransfersRpcs,
   RecordableEventsRpcs,

@@ -10,6 +10,7 @@ import * as MealEntriesService from "./services/meal-entries.ts";
 import * as MealPlansService from "./services/meal-plans.ts";
 import * as MigrationsService from "./migrations/index.ts";
 import * as NutritionReportsService from "./services/nutrition-reports.ts";
+import * as NutritionViewsService from "./services/nutrition-views.ts";
 import * as StoreService from "./services/store.ts";
 
 export * as DateKeyArithmetic from "./date-key-arithmetic.ts";
@@ -38,6 +39,7 @@ export {
   MealEntriesService as MealEntries,
   MealPlansService as MealPlans,
   NutritionReportsService as NutritionReports,
+  NutritionViewsService as NutritionViews,
   StoreService as Store,
 };
 
@@ -54,6 +56,7 @@ export const Service = {
   MealPlans: MealPlansService,
   Migrations: MigrationsService,
   NutritionReports: NutritionReportsService,
+  NutritionViews: NutritionViewsService,
   Store: StoreService,
 } as const;
 

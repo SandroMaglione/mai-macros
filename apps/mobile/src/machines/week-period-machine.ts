@@ -5,9 +5,11 @@ import * as BodyWeightReports from "@mai/nutrition/services/body-weight-reports"
 import * as DailyLogs from "@mai/nutrition/services/daily-logs";
 import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
 import { Machine } from "@typeonce/effect-machine";
-import { DateTime, Effect, Match, Schema } from "effect";
+import { remoteFailureMessage } from "@mai/api/client/failure";
+import { DateTime, Effect, Match, Schema, Stream } from "effect";
 
 import { dateKeyFromDate } from "../lib/date-keys.ts";
+import { reloadOnDataChange } from "./services/data-changes.ts";
 
 const WeekOffset = Schema.Int;
 
@@ -36,8 +38,13 @@ const _loadWeek = ({
     const weightRange = yield* PeriodSummary.weightReportRangeForPeriod(week);
     const nutritionReports = yield* NutritionReports.NutritionReports;
     const bodyWeightReports = yield* BodyWeightReports.BodyWeightReports;
-    const nutrition = yield* nutritionReports.getRange({ input: week });
-    const weight = yield* bodyWeightReports.getRange({ input: weightRange });
+    const { nutrition, weight } = yield* Effect.all(
+      {
+        nutrition: nutritionReports.getRange({ input: week }),
+        weight: bodyWeightReports.getRange({ input: weightRange }),
+      },
+      { concurrency: "unbounded" }
+    );
 
     return yield* PeriodSummary.summarizeNutritionPeriod({
       nutrition,
@@ -49,10 +56,13 @@ const _loadWeek = ({
     Effect.catchTag("NoNutritionReportPlans", () =>
       Effect.succeed({ _tag: "NoPlans" as const })
     ),
-    Effect.catch(() =>
+    Effect.catch((error) =>
       Effect.succeed({
         _tag: "Failed" as const,
-        message: "Something went wrong while loading this week.",
+        message: remoteFailureMessage({
+          error,
+          fallback: "Something went wrong while loading this week.",
+        }),
       })
     )
   );
@@ -94,6 +104,16 @@ export const WeekPeriodMachine = Machine.make({
   root: WeekPeriodStates,
   events: WeekPeriodEvents,
   input: WeekPeriodInput,
+  streams: {
+    reloadWeek: (input: {
+      readonly anchorDateKey: Domain.DateKey;
+      readonly weekOffset: number;
+    }) =>
+      reloadOnDataChange(_loadWeek(input)).pipe(
+        Stream.filter((output) => output._tag === "Loaded"),
+        Stream.map((output) => output.summary)
+      ),
+  },
   effects: {
     loadWeek: _loadWeek,
     markFasting: ({
@@ -172,6 +192,22 @@ export const WeekPeriodMachine = Machine.make({
         NoPlans: { on: { Refresh: { target: "Week.Loading" } } },
         Ready: {
           initial: { target: "Week.Ready.Idle" },
+          invoke: {
+            src: "reloadWeek",
+            input: ({ ancestors, root }) => ({
+              anchorDateKey: root.anchorDateKey,
+              weekOffset: ancestors.Week.weekOffset,
+            }),
+            onElement: {
+              update: {
+                "Week.Ready": ({ element, state }) => ({
+                  ...state,
+                  summary: element,
+                }),
+              },
+            },
+            onDone: { stay: true },
+          },
           states: {
             Idle: {
               on: {
