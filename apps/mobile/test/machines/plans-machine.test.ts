@@ -122,59 +122,80 @@ describe("PlansMachine", () => {
     })
   );
 
-  it.live("edits an unrecorded day without changing the stored day plan", () =>
-    Effect.gen(function* () {
-      const [training, rest] = yield* _plans;
-      const { layer } = yield* _harness({
-        services: Layer.mergeAll(
-          Layer.mock(DailyLogs.DailyLogs, {
-            open: () =>
-              Effect.succeed(
-                new DailyLogs.UnrecordedDay({
-                  dateKey: _dateKey,
-                  plans: [training, rest],
-                  selectedPlan: training,
-                })
-              ),
-          }),
-          Layer.mock(MealPlans.MealPlans, {})
-        ),
-      });
+  it.live(
+    "records an unrecorded day on the chosen plan, then edits that plan",
+    () =>
+      Effect.gen(function* () {
+        const [training, rest] = yield* _plans;
+        const changedLog = yield* _dailyLog({ planId: rest.id });
+        const changes: DailyLogs.ChangeDayPlanInput[] = [];
+        const { layer } = yield* _harness({
+          services: Layer.mergeAll(
+            Layer.mock(DailyLogs.DailyLogs, {
+              open: () =>
+                Effect.succeed(
+                  new DailyLogs.UnrecordedDay({
+                    dateKey: _dateKey,
+                    plans: [training, rest],
+                    selectedPlan: training,
+                  })
+                ),
+              changePlan: ({ input }) =>
+                Effect.sync(() => {
+                  changes.push(input);
 
-      yield* Effect.gen(function* () {
-        const machine = yield* _start({ source: undefined });
+                  return new DailyLogs.ChangedDayPlan({
+                    dailyLog: changedLog,
+                    plans: [training, rest],
+                    selectedPlan: rest,
+                  });
+                }),
+            }),
+            Layer.mock(MealPlans.MealPlans, {})
+          ),
+        });
 
-        yield* _loadedValue({ machine });
-        yield* machine.send(PlansEvents.ChangePlan({ plan: rest }));
-        yield* machine.send(PlansEvents.SelectTab({ index: 2 }));
-        yield* machine.send(PlansEvents.SelectEditPlan({ plan: rest }));
+        yield* Effect.gen(function* () {
+          const machine = yield* _start({ source: undefined });
 
-        const editing = yield* Machine.waitFor(machine, ({ state }) =>
-          Option.exists(
-            PlansStates.get(state, "Loaded"),
-            ({ editingPlan }) => editingPlan?.id === rest.id
-          )
-        ).pipe(
-          Effect.flatMap(({ state }) =>
-            Effect.fromOption(PlansStates.get(state, "Loaded"))
-          )
-        );
+          yield* _loadedValue({ machine });
+          yield* machine.send(PlansEvents.ChangePlan({ plan: rest }));
+          yield* Machine.waitFor(machine, ({ state }) =>
+            Option.exists(
+              PlansStates.get(state, "Loaded"),
+              ({ notice }) => notice === "Plan changed."
+            )
+          );
+          yield* machine.send(PlansEvents.SelectTab({ index: 2 }));
+          yield* machine.send(PlansEvents.SelectEditPlan({ plan: rest }));
 
-        expect(editing.data.day.selectedPlan.id).toBe(rest.id);
-        expect(editing.data.day._tag).toBe("UnrecordedDay");
-        expect(editing.activeTab).toBe(2);
-        expect(editing.editingPlan?.id).toBe(rest.id);
+          const editing = yield* Machine.waitFor(machine, ({ state }) =>
+            Option.exists(
+              PlansStates.get(state, "Loaded"),
+              ({ editingPlan }) => editingPlan?.id === rest.id
+            )
+          ).pipe(
+            Effect.flatMap(({ state }) =>
+              Effect.fromOption(PlansStates.get(state, "Loaded"))
+            )
+          );
 
-        yield* machine.send(PlansEvents.ClearEditPlan());
+          expect(changes).toEqual([{ dateKey: _dateKey, planId: rest.id }]);
+          expect(editing.data.day.selectedPlan.id).toBe(rest.id);
+          expect(editing.data.day._tag).toBe("ChangedDayPlan");
+          expect(editing.activeTab).toBe(2);
+          expect(editing.editingPlan?.id).toBe(rest.id);
 
-        yield* Machine.waitFor(machine, ({ state }) =>
-          Option.exists(
-            PlansStates.get(state, "Loaded"),
-            ({ editingPlan }) => editingPlan === null
-          )
-        );
-      }).pipe(Effect.provide(layer));
-    }).pipe(Effect.scoped)
+          yield* machine.send(PlansEvents.ClearEditPlan());
+
+          yield* Machine.waitFor(machine, ({ state }) =>
+            Option.exists(
+              PlansStates.get(state, "Loaded"),
+              ({ editingPlan }) => editingPlan === null
+            )
+          );
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped)
   );
 
   it.live("changes the plan of a recorded day", () =>

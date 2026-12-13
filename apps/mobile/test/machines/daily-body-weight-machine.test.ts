@@ -14,10 +14,16 @@ import {
 
 const _dateKey = Domain.DateKey.make("2026-11-08");
 
-const _entry = ({ weightKilograms }: { readonly weightKilograms: number }) =>
+const _entry = ({
+  dateKey = _dateKey,
+  weightKilograms,
+}: {
+  readonly dateKey?: Domain.DateKey;
+  readonly weightKilograms: number;
+}) =>
   Schema.decodeEffect(Domain.BodyWeightEntry)({
     createdAt: 100,
-    dateKey: _dateKey,
+    dateKey,
     updatedAt: 100,
     weightKilograms,
   });
@@ -59,76 +65,111 @@ describe("DailyBodyWeightMachine", () => {
     })
   );
 
-  it.live("loads, saves and deletes the weight for the day", () =>
-    Effect.gen(function* () {
-      const existing = yield* _entry({ weightKilograms: 80.5 });
-      const updated = yield* _entry({ weightKilograms: 79.25 });
-      const saved: BodyWeights.SaveBodyWeightInput[] = [];
-      const deleted: BodyWeights.BodyWeightDateKeyInput[] = [];
-      const machine = yield* LocalMachine.start(DailyBodyWeightMachine, {
-        dateKey: _dateKey,
-      }).pipe(
-        Effect.provide(
-          Layer.mock(BodyWeights.BodyWeights, {
-            findByDate: () => Effect.succeed(existing),
-            save: ({ input }) =>
-              Effect.sync(() => {
-                saved.push(input);
+  it.live(
+    "loads the logged weight, edits, saves and deletes it, and offers the last earlier weight",
+    () =>
+      Effect.gen(function* () {
+        const existing = yield* _entry({ weightKilograms: 80.5 });
+        const updated = yield* _entry({ weightKilograms: 79.25 });
+        const older = yield* _entry({
+          dateKey: Domain.DateKey.make("2026-11-01"),
+          weightKilograms: 82,
+        });
+        const latest = yield* _entry({
+          dateKey: Domain.DateKey.make("2026-11-06"),
+          weightKilograms: 81,
+        });
+        const ranges: BodyWeights.BodyWeightRangeInput[] = [];
+        const saved: BodyWeights.SaveBodyWeightInput[] = [];
+        const deleted: BodyWeights.BodyWeightDateKeyInput[] = [];
+        const machine = yield* LocalMachine.start(DailyBodyWeightMachine, {
+          dateKey: _dateKey,
+        }).pipe(
+          Effect.provide(
+            Layer.mock(BodyWeights.BodyWeights, {
+              findByDate: () => Effect.succeed(existing),
+              listRange: ({ input }) =>
+                Effect.sync(() => {
+                  ranges.push(input);
 
-                return new BodyWeights.SavedBodyWeightEntry({
-                  bodyWeightEntry: updated,
-                  previousBodyWeightEntry: existing,
-                });
-              }),
-            delete: ({ input }) =>
-              Effect.sync(() => {
-                deleted.push(input);
+                  return [latest, older];
+                }),
+              save: ({ input }) =>
+                Effect.sync(() => {
+                  saved.push(input);
 
-                return new BodyWeights.DeletedBodyWeightEntry({
-                  bodyWeightEntry: updated,
-                });
-              }),
-          })
-        )
-      );
-      const loaded = yield* Machine.waitFor(machine, ({ state }) =>
-        DailyBodyWeightStates.matches(state, "Idle")
-      );
+                  return new BodyWeights.SavedBodyWeightEntry({
+                    bodyWeightEntry: updated,
+                    previousBodyWeightEntry: existing,
+                  });
+                }),
+              delete: ({ input }) =>
+                Effect.sync(() => {
+                  deleted.push(input);
 
-      expect(loaded.state.value.weightInput).toBe("80.50");
-      expect(loaded.state.value.entry?.weightKilograms).toBe(80.5);
+                  return new BodyWeights.DeletedBodyWeightEntry({
+                    bodyWeightEntry: updated,
+                  });
+                }),
+            })
+          )
+        );
+        const loaded = yield* Machine.waitFor(machine, ({ state }) =>
+          DailyBodyWeightStates.matches(state, "Logged")
+        );
 
-      yield* machine.send(
-        DailyBodyWeightEvents.ChangeWeight({ value: "79.25" })
-      );
-      yield* machine.send(DailyBodyWeightEvents.Save());
-      const afterSave = yield* Machine.waitFor(
-        machine,
-        ({ state }) =>
-          DailyBodyWeightStates.matches(state, "Idle") &&
-          state.value.entry?.weightKilograms === 79.25
-      );
+        expect(ranges).toEqual([
+          { endDateKey: "2026-11-07", startDateKey: "2026-09-09" },
+        ]);
+        expect(loaded.state.value.weightInput).toBe("80.50");
+        expect(loaded.state.value.entry?.weightKilograms).toBe(80.5);
+        expect(loaded.state.value.previousEntry?.weightKilograms).toBe(81);
 
-      expect(saved).toEqual([{ dateKey: _dateKey, weightKilograms: "79.25" }]);
-      expect(afterSave.state.value).toMatchObject({
-        message: null,
-        weightInput: "79.25",
-      });
+        yield* machine.send(DailyBodyWeightEvents.Edit());
+        yield* machine.send(
+          DailyBodyWeightEvents.ChangeWeight({ value: "70" })
+        );
+        yield* machine.send(DailyBodyWeightEvents.CancelEdit());
+        const cancelled = yield* Machine.waitFor(machine, ({ state }) =>
+          DailyBodyWeightStates.matches(state, "Logged")
+        );
 
-      yield* machine.send(DailyBodyWeightEvents.DeleteWeight());
-      const afterDelete = yield* Machine.waitFor(
-        machine,
-        ({ state }) =>
-          DailyBodyWeightStates.matches(state, "Idle") &&
-          state.value.entry === null
-      );
+        expect(cancelled.state.value.weightInput).toBe("80.50");
 
-      expect(deleted).toEqual([{ dateKey: _dateKey }]);
-      expect(afterDelete.state.value).toMatchObject({
-        message: null,
-        weightInput: "",
-      });
-    }).pipe(Effect.scoped)
+        yield* machine.send(DailyBodyWeightEvents.Edit());
+        yield* machine.send(
+          DailyBodyWeightEvents.ChangeWeight({ value: "79.25" })
+        );
+        yield* machine.send(DailyBodyWeightEvents.Save());
+        const afterSave = yield* Machine.waitFor(
+          machine,
+          ({ state }) =>
+            DailyBodyWeightStates.matches(state, "Logged") &&
+            state.value.entry?.weightKilograms === 79.25
+        );
+
+        expect(saved).toEqual([
+          { dateKey: _dateKey, weightKilograms: "79.25" },
+        ]);
+        expect(afterSave.state.value).toMatchObject({
+          message: null,
+          weightInput: "79.25",
+        });
+
+        yield* machine.send(DailyBodyWeightEvents.DeleteWeight());
+        const afterDelete = yield* Machine.waitFor(
+          machine,
+          ({ state }) =>
+            DailyBodyWeightStates.matches(state, "Editing") &&
+            state.value.entry === null
+        );
+
+        expect(deleted).toEqual([{ dateKey: _dateKey }]);
+        expect(afterDelete.state.value).toMatchObject({
+          message: null,
+          weightInput: "",
+        });
+      }).pipe(Effect.scoped)
   );
 
   it.live("reports validation and storage failures inline", () =>
@@ -139,6 +180,7 @@ describe("DailyBodyWeightMachine", () => {
         Effect.provide(
           Layer.mock(BodyWeights.BodyWeights, {
             findByDate: () => Effect.succeed(null),
+            listRange: () => Effect.succeed([]),
             save: ({ input }) =>
               input.weightKilograms === "abc"
                 ? _schemaError
@@ -147,23 +189,32 @@ describe("DailyBodyWeightMachine", () => {
         )
       );
 
-      yield* Machine.waitFor(machine, ({ state }) =>
-        DailyBodyWeightStates.matches(state, "Idle")
+      const empty = yield* Machine.waitFor(machine, ({ state }) =>
+        DailyBodyWeightStates.matches(state, "Editing")
       );
-      yield* machine.send(DailyBodyWeightEvents.DeleteWeight());
+
+      expect(empty.state.value.previousEntry).toBeNull();
+      expect(
+        yield* Machine.can(
+          DailyBodyWeightMachine,
+          empty.state,
+          DailyBodyWeightEvents.DeleteWeight()
+        )
+      ).toBe(false);
+      expect(
+        yield* Machine.can(
+          DailyBodyWeightMachine,
+          empty.state,
+          DailyBodyWeightEvents.Save()
+        )
+      ).toBe(false);
+
       yield* machine.send(DailyBodyWeightEvents.ChangeWeight({ value: "abc" }));
-      const edited = yield* Machine.waitFor(
-        machine,
-        ({ state }) => state.value.weightInput === "abc"
-      );
-
-      expect(DailyBodyWeightStates.matches(edited.state, "Idle")).toBe(true);
-
       yield* machine.send(DailyBodyWeightEvents.Save());
       const invalid = yield* Machine.waitFor(
         machine,
         ({ state }) =>
-          DailyBodyWeightStates.matches(state, "Idle") &&
+          DailyBodyWeightStates.matches(state, "Editing") &&
           state.value.message !== null
       );
 
@@ -183,7 +234,7 @@ describe("DailyBodyWeightMachine", () => {
       const failed = yield* Machine.waitFor(
         machine,
         ({ state }) =>
-          DailyBodyWeightStates.matches(state, "Idle") &&
+          DailyBodyWeightStates.matches(state, "Editing") &&
           state.value.message !== null
       );
 
@@ -211,6 +262,7 @@ describe("DailyBodyWeightMachine", () => {
                   ? Effect.fail(_storeError)
                   : Effect.succeed(existing);
               }),
+            listRange: () => Effect.succeed([]),
           })
         )
       );
@@ -224,7 +276,7 @@ describe("DailyBodyWeightMachine", () => {
 
       yield* machine.send(DailyBodyWeightEvents.Retry());
       const loaded = yield* Machine.waitFor(machine, ({ state }) =>
-        DailyBodyWeightStates.matches(state, "Idle")
+        DailyBodyWeightStates.matches(state, "Logged")
       );
 
       expect(loaded.state.value).toMatchObject({

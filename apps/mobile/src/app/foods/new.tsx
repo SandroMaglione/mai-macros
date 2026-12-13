@@ -14,6 +14,7 @@ import { useRouter } from "expo-router";
 
 const SearchParams = Schema.Struct({
   dateKey: Schema.optionalKey(Domain.DateKey),
+  meal: Schema.optionalKey(Domain.MealId),
   source: Schema.optionalKey(Schema.Literal("foods")),
 });
 
@@ -27,6 +28,7 @@ export default function NewFoodScreen() {
       onSome: (decodedSearch) => ({
         _tag: "Valid" as const,
         dateKey: decodedSearch.dateKey,
+        meal: decodedSearch.meal,
         source: decodedSearch.source,
       }),
     })
@@ -34,12 +36,14 @@ export default function NewFoodScreen() {
     | {
         readonly _tag: "Valid";
         readonly dateKey: Domain.DateKey | undefined;
+        readonly meal: Domain.MealId | undefined;
         readonly source: "foods" | undefined;
       }
     | {
         readonly _tag: "Invalid";
       };
   const dateKey = search._tag === "Valid" ? search.dateKey : undefined;
+  const meal = search._tag === "Valid" ? search.meal : undefined;
   return (
     <CreateFoodPanel
       dateKey={dateKey}
@@ -48,6 +52,7 @@ export default function NewFoodScreen() {
           ? "The target date was not valid. Saving will return to today."
           : null
       }
+      meal={meal}
       mode="screen"
       returnToFoods={search._tag === "Valid" && search.source === "foods"}
       onBack={() => {
@@ -68,6 +73,14 @@ export default function NewFoodScreen() {
           return;
         }
 
+        if (meal !== undefined) {
+          expoRouter.replace({
+            pathname: "/days/[dateKey]/meals/[meal]/add",
+            params: { dateKey, meal },
+          });
+          return;
+        }
+
         expoRouter.replace({
           pathname: "/days/[dateKey]",
           params: {
@@ -82,12 +95,14 @@ export default function NewFoodScreen() {
 export function CreateFoodPanel({
   dateKey,
   initialNotice,
+  meal,
   mode,
   onBack,
   returnToFoods = false,
 }: {
   readonly dateKey: Domain.DateKey | undefined;
   readonly initialNotice: string | null;
+  readonly meal: Domain.MealId | undefined;
   readonly mode: CreateFoodRouteMode;
   readonly onBack: () => void;
   readonly returnToFoods?: boolean;
@@ -96,6 +111,7 @@ export function CreateFoodPanel({
     MachineAtoms.make(CreateFoodMachine, {
       dateKey,
       initialNotice,
+      meal,
       mode,
       returnToFoods,
     })
