@@ -21,6 +21,7 @@
     "run:ios": "expo run:ios",
     "run:android": "expo run:android",
     "build:android:local": "eas build --platform android --profile production --local --output ./prod.aab",
+    "brand:generate": "tsx scripts/brand-assets.ts",
     "test": "vitest run"
   },
   "dependencies": {
