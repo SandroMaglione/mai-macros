@@ -326,7 +326,7 @@ describe("authentication", () => {
       }).pipe(Effect.provide(remoteServicesFor(reader.token)));
       expect(readerWrite.cause).toMatchObject({
         _tag: "Forbidden",
-        requiredScope: "log",
+        requiredScope: "agent",
       });
       const loggerPlan = yield* Effect.gen(function* () {
         const foods = yield* Foods;

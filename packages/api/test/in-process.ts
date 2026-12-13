@@ -15,6 +15,10 @@ import {
   DomainHandlersLayer,
   DomainServicesLayer,
 } from "../src/server/index.ts";
+import { ServerFeatureHandlersLayer } from "../src/server/server-features.ts";
+import { ActivityLog } from "../src/services/activity-log.ts";
+import { PushDevices } from "../src/services/push-devices.ts";
+import { Reminders } from "../src/services/reminders.ts";
 
 const owner = new Caller({
   id: CredentialId.make("testowner"),
@@ -34,12 +38,37 @@ const DomainLayer = DomainServicesLayer.pipe(
   Layer.provide(UtcTimeZoneLayer)
 );
 
+const _serverOnly = () => Effect.die("Only the Mai server provides this.");
+
+const ServerFeaturesStub = Layer.mergeAll(
+  Layer.succeed(ActivityLog, {
+    list: _serverOnly,
+    get: _serverOnly,
+    undo: _serverOnly,
+  }),
+  Layer.succeed(PushDevices, {
+    register: _serverOnly,
+    unregister: _serverOnly,
+    list: _serverOnly,
+  }),
+  Layer.succeed(Reminders, {
+    getSettings: _serverOnly,
+    setSettings: _serverOnly,
+    snooze: _serverOnly,
+    runAction: _serverOnly,
+    status: _serverOnly,
+  })
+);
+
 const ServerLayer = RpcServer.layerHttp({
   group: MaiRpcs,
   path: "/rpc",
   protocol: "http",
 }).pipe(
   Layer.provide(DomainHandlersLayer),
+  Layer.provide(
+    ServerFeatureHandlersLayer.pipe(Layer.provide(ServerFeaturesStub))
+  ),
   Layer.provide(
     Layer.mergeAll(
       Layer.succeed(RpcAuthentication, (effect) =>

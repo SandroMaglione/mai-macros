@@ -7,6 +7,8 @@ import { Stage } from "alchemy/Stage";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 
 const DeployedStages = ["prod", "preview"];
 
@@ -35,6 +37,9 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const stage = yield* Stage;
     const context = yield* AlchemyContext;
+    const expoAccessToken = yield* Config.option(
+      Config.Redacted("EXPO_ACCESS_TOKEN")
+    );
     const api = yield* Cloudflare.Worker("Api", {
       main: fileURLToPath(new URL("./src/worker.ts", import.meta.url)),
       compatibility: { date: "2026-11-17", flags: ["nodejs_compat"] },
@@ -57,6 +62,16 @@ export default Alchemy.Stack(
               GITHUB_CLIENT_ID: Config.NonEmptyString("GITHUB_CLIENT_ID"),
               GITHUB_CLIENT_SECRET: Config.Redacted("GITHUB_CLIENT_SECRET"),
             }),
+        ...Option.match(
+          Option.filter(
+            expoAccessToken,
+            (token) => Redacted.value(token).trim() !== ""
+          ),
+          {
+            onNone: () => ({}),
+            onSome: (token) => ({ EXPO_ACCESS_TOKEN: token }),
+          }
+        ),
       },
       dev: { port: 8787 },
     });

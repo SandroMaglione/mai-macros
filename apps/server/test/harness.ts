@@ -1,4 +1,8 @@
-import { RemoteServicesLayer } from "@mai/api/client/index";
+import {
+  MaiRpcClient,
+  RemoteServerFeaturesLayer,
+  RemoteServicesLayer,
+} from "@mai/api/client/index";
 import { IssuedCredential } from "@mai/api/http/api";
 import type { ApiScope } from "@mai/api/scopes";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -36,6 +40,75 @@ export interface TestServerOptions {
   readonly stage: "test" | "preview" | "prod";
   readonly devLogin: boolean;
   readonly gitHub: (request: MiniflareRequest) => Promise<MiniflareResponse>;
+  readonly expo?: ExpoFake;
+  readonly expoAccessToken?: string;
+}
+
+const ExpoMessage = Schema.Struct({
+  to: Schema.String,
+  title: Schema.String,
+  body: Schema.String,
+  categoryId: Schema.String,
+  channelId: Schema.String,
+  data: Schema.Unknown,
+});
+export type ExpoMessage = typeof ExpoMessage.Type;
+
+const _decodeSend = Schema.decodeUnknownPromise(Schema.Array(ExpoMessage));
+const _decodeReceipts = Schema.decodeUnknownPromise(
+  Schema.Struct({ ids: Schema.Array(Schema.String) })
+);
+
+export class ExpoFake {
+  readonly messages: ExpoMessage[] = [];
+  readonly receiptRequests: string[][] = [];
+  readonly authorizations: (string | null)[] = [];
+  readonly unregistered: string[] = [];
+  failAt: "ticket" | "receipt" = "ticket";
+  readonly #tickets: Record<string, string> = {};
+
+  readonly handle = async (request: MiniflareRequest) => {
+    const url = new URL(request.url);
+    this.authorizations.push(request.headers.get("authorization"));
+    if (url.pathname === "/--/api/v2/push/send") {
+      const body = await _decodeSend(await request.json());
+      const data = body.map((message) => {
+        this.messages.push(message);
+        const id = `ticket-${Object.keys(this.#tickets).length + 1}`;
+        this.#tickets[id] = message.to;
+        if (
+          this.unregistered.includes(message.to) &&
+          this.failAt === "ticket"
+        ) {
+          return {
+            status: "error",
+            message: `"${message.to}" is not a registered push notification recipient`,
+            details: { error: "DeviceNotRegistered" },
+          };
+        }
+        return { status: "ok", id };
+      });
+      return MiniflareResponse.json({ data });
+    }
+    if (url.pathname === "/--/api/v2/push/getReceipts") {
+      const { ids } = await _decodeReceipts(await request.json());
+      this.receiptRequests.push([...ids]);
+      const data = Object.fromEntries(
+        ids.map((id) => [
+          id,
+          this.unregistered.includes(this.#tickets[id] ?? "")
+            ? {
+                status: "error",
+                message: "The device is not registered.",
+                details: { error: "DeviceNotRegistered" },
+              }
+            : { status: "ok" },
+        ])
+      );
+      return MiniflareResponse.json({ data });
+    }
+    return new MiniflareResponse("unknown Expo endpoint", { status: 404 });
+  };
 }
 
 export const gitHubAs =
@@ -86,6 +159,9 @@ export class TestServer extends Context.Service<
                       GITHUB_CLIENT_ID: "test-client",
                       GITHUB_CLIENT_SECRET: "test-secret",
                       DEV_LOGIN: String(options.devLogin),
+                      ...(options.expoAccessToken === undefined
+                        ? {}
+                        : { EXPO_ACCESS_TOKEN: options.expoAccessToken }),
                     },
                     durableObjects: {
                       DATA: {
@@ -99,7 +175,10 @@ export class TestServer extends Context.Service<
                         simple: { limit: AuthRateLimit, period: 60 },
                       },
                     },
-                    outboundService: options.gitHub,
+                    outboundService: (request: MiniflareRequest) =>
+                      new URL(request.url).hostname === "exp.host"
+                        ? (options.expo ?? new ExpoFake()).handle(request)
+                        : options.gitHub(request),
                   },
                 ],
               })
@@ -129,7 +208,11 @@ export const remoteServicesFor = (token: string) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const server = yield* TestServer;
-      return RemoteServicesLayer.pipe(
+      return Layer.mergeAll(
+        RemoteServicesLayer,
+        RemoteServerFeaturesLayer,
+        MaiRpcClient.layer
+      ).pipe(
         Layer.provide(
           RpcClient.layerProtocolHttp({
             url: `${BaseUrl}/rpc`,
@@ -212,3 +295,36 @@ export const issueToken = (options: {
     token: options.session,
     body: { name: options.name, scope: options.scope },
   }).pipe(Effect.flatMap(responseBody(IssuedCredential)));
+
+const InspectableStub = Schema.Struct({
+  setNow: Schema.declare(
+    (value: unknown): value is (millis: number | null) => Promise<void> =>
+      typeof value === "function"
+  ),
+  scheduledAlarm: Schema.declare(
+    (value: unknown): value is () => Promise<number | null> =>
+      typeof value === "function"
+  ),
+  fireAlarm: Schema.declare(
+    (value: unknown): value is () => Promise<void> =>
+      typeof value === "function"
+  ),
+});
+
+export const ownerObject = Effect.gen(function* () {
+  const server = yield* TestServer;
+  const namespace = yield* Effect.promise(() =>
+    server.miniflare.getDurableObjectNamespace("DATA")
+  );
+  const stub: unknown = namespace.getByName("owner");
+  if (!Schema.is(InspectableStub)(stub)) {
+    return yield* Effect.die("The test worker exports InspectableMaiData.");
+  }
+  const call = <A>(run: () => Promise<A>) =>
+    Effect.promise(() => run().finally(() => [namespace, stub]));
+  return {
+    setNow: (millis: number | null) => call(() => stub.setNow(millis)),
+    scheduledAlarm: call(() => stub.scheduledAlarm()),
+    fireAlarm: call(() => stub.fireAlarm()),
+  };
+});

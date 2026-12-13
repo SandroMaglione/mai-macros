@@ -143,7 +143,20 @@ A bearer token the server issued. A **Session** comes from signing in; an **API 
 _Avoid_: API key, password
 
 **Scope**:
-What a credential may do: **read** every read, **log** also records entries, weight, water, events and foods, **admin** also changes plans, imports backups and everything else.
+What a credential may do: **read** every read; **agent** also adds entries, weights, water, events and foods, and edits, deletes or undoes only what the same credential wrote; **log** also records and edits entries, weight, water, events and foods; **admin** also changes plans, imports backups and everything else.
+
+**Activity Entry**:
+The record of one committed write: when, which **Credential** (or a **Reminder** action on the phone), the operation, and a structured summary such as "Lunch · 5 items · 758 kcal". Its id is the **Revision** the write produced.
+_Avoid_: audit log, history
+
+**Undo**:
+A write that puts the rows an **Activity Entry** changed back as they were before it. It is refused when a later write changed the same rows.
+
+**Reminder**:
+A push notification that something is not logged yet (weight, a meal, an empty yesterday), sent at the owner's local time with quick actions.
+
+**Write Confirmation**:
+A push notification that someone other than the phone wrote, such as "Lunch logged by Claude", with Undo.
 
 **Revision**:
 A number that increases with every committed write to the owner's data. Equal revisions mean equal data.
@@ -163,3 +176,7 @@ The one service every write passes through. It knows the caller and the operatio
 - A failed or empty write leaves the **Revision** unchanged
 - Importing a backup replaces all of the owner's data and is one write
 - The owner's reported time zone decides the local day of **Record Now** on the server
+- Every write that changes rows has exactly one **Activity Entry**; an **Undo** is a write and has its own, and undoing an **Undo** redoes the write
+- An **agent** credential owns a row only while every change to it since its insert was its own
+- A **Reminder** is sent at most once per kind, day and meal; **Later** sends it again after the snooze if it is still due
+- The phone's own writes never send a **Write Confirmation**

@@ -11,6 +11,10 @@ import type { MealPlans } from "@mai/nutrition/services/meal-plans";
 import type { NutritionReports } from "@mai/nutrition/services/nutrition-reports";
 import type { RpcGroup } from "effect/rpc";
 
+import type { ActivityLog } from "../services/activity-log.ts";
+import type { PushDevices } from "../services/push-devices.ts";
+import type { Reminders } from "../services/reminders.ts";
+import type { ActivityLogRpcs } from "./activity-log.ts";
 import type { BackupsRpcs } from "./backups.ts";
 import type { BodyWeightReportsRpcs } from "./body-weight-reports.ts";
 import type { BodyWeightsRpcs } from "./body-weights.ts";
@@ -20,8 +24,10 @@ import type { FoodsRpcs } from "./foods.ts";
 import type { MealEntriesRpcs } from "./meal-entries.ts";
 import type { MealPlansRpcs } from "./meal-plans.ts";
 import type { NutritionReportsRpcs } from "./nutrition-reports.ts";
+import type { PushDevicesRpcs } from "./push-devices.ts";
 import type { RecordableEventsRpcs } from "./recordable-events.ts";
 import type { RecordedEventsRpcs } from "./recorded-events.ts";
+import type { RemindersRpcs } from "./reminders.ts";
 
 type RpcTags<Group> = RpcGroup.Rpcs<Group>["_tag"];
 
@@ -116,5 +122,22 @@ export type MirroredServices = [
       typeof RecordedEventsRpcs,
       "RecordedEvents"
     >
+  >,
+  Mirrored<
+    MirrorsService<
+      ActivityLog["Service"],
+      typeof ActivityLogRpcs,
+      "ActivityLog"
+    >
+  >,
+  Mirrored<
+    MirrorsService<
+      PushDevices["Service"],
+      typeof PushDevicesRpcs,
+      "PushDevices"
+    >
+  >,
+  Mirrored<
+    MirrorsService<Reminders["Service"], typeof RemindersRpcs, "Reminders">
   >,
 ];

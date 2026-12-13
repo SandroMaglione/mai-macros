@@ -12,6 +12,11 @@ import { RemoteNutritionReportsLayer } from "./nutrition-reports.ts";
 import { RemoteRecordableEventsLayer } from "./recordable-events.ts";
 import { RemoteRecordedEventsLayer } from "./recorded-events.ts";
 import { MaiRpcClient } from "./rpc-client.ts";
+import {
+  RemoteActivityLogLayer,
+  RemotePushDevicesLayer,
+  RemoteRemindersLayer,
+} from "./server-features.ts";
 
 export { MaiRpcClient };
 
@@ -27,4 +32,10 @@ export const RemoteServicesLayer = Layer.mergeAll(
   RemoteFoodCatalogTransfersLayer,
   RemoteRecordableEventsLayer,
   RemoteRecordedEventsLayer
+).pipe(Layer.provide(MaiRpcClient.layer));
+
+export const RemoteServerFeaturesLayer = Layer.mergeAll(
+  RemoteActivityLogLayer,
+  RemotePushDevicesLayer,
+  RemoteRemindersLayer
 ).pipe(Layer.provide(MaiRpcClient.layer));

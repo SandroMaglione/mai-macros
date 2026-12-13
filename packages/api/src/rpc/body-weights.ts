@@ -81,7 +81,7 @@ export const BodyWeightsRpcs = RpcGroup.make(
     payload: payload(BodyWeightsInputSchemas.save),
     success: SavedBodyWeightEntryWire,
     error: Schema.Union([Store, Invalid]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("BodyWeights.importBatch", {
     payload: payload(BodyWeightsInputSchemas.importBatch),
     success: ImportedBodyWeightEntriesWire,
@@ -91,5 +91,5 @@ export const BodyWeightsRpcs = RpcGroup.make(
     payload: payload(BodyWeightsInputSchemas.delete),
     success: DeletedBodyWeightEntryWire,
     error: Schema.Union([BodyWeightEntryNotFoundWire, Store, Invalid]),
-  }).annotate(RequiredScope, "log")
+  }).annotate(RequiredScope, "agent")
 );

@@ -47,6 +47,86 @@ const ServerMigrations: readonly {
       `INSERT INTO mai_server_owner_settings (id, time_zone) VALUES (1, NULL)`,
     ],
   },
+  {
+    id: 2,
+    name: "activity-undo-push-reminders",
+    statements: [
+      `CREATE TABLE mai_server_credentials_next (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('session', 'token')),
+        name TEXT NOT NULL,
+        scope TEXT NOT NULL CHECK (scope IN ('read', 'agent', 'log', 'admin')),
+        secret_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER,
+        expires_at INTEGER,
+        revoked_at INTEGER
+      )`,
+      `INSERT INTO mai_server_credentials_next
+        (id, kind, name, scope, secret_hash, created_at, last_used_at, expires_at, revoked_at)
+        SELECT id, kind, name, scope, secret_hash, created_at, last_used_at, expires_at, revoked_at
+        FROM mai_server_credentials`,
+      `DROP TABLE mai_server_credentials`,
+      `ALTER TABLE mai_server_credentials_next RENAME TO mai_server_credentials`,
+      `CREATE TABLE mai_server_activity (
+        id INTEGER PRIMARY KEY NOT NULL CHECK (id > 0),
+        created_at INTEGER NOT NULL,
+        caller_id TEXT NOT NULL,
+        actor TEXT NOT NULL CHECK (json_valid(actor)),
+        operation TEXT NOT NULL,
+        summary TEXT NOT NULL CHECK (json_valid(summary)),
+        undo_state TEXT NOT NULL CHECK (undo_state IN ('available', 'import', 'expired')),
+        undoes_id INTEGER,
+        undone_by_id INTEGER
+      )`,
+      `CREATE INDEX mai_server_activity_by_created_at ON mai_server_activity(created_at)`,
+      `CREATE TABLE mai_server_row_changes (
+        seq INTEGER PRIMARY KEY NOT NULL,
+        activity_id INTEGER NOT NULL,
+        table_name TEXT NOT NULL,
+        row_key TEXT NOT NULL,
+        before_row TEXT,
+        after_row TEXT
+      )`,
+      `CREATE INDEX mai_server_row_changes_by_activity ON mai_server_row_changes(activity_id, seq)`,
+      `CREATE INDEX mai_server_row_changes_by_row ON mai_server_row_changes(table_name, row_key, seq)`,
+      `CREATE TABLE mai_server_capture (
+        id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+        activity_id INTEGER
+      )`,
+      `INSERT INTO mai_server_capture (id, activity_id) VALUES (1, NULL)`,
+      `CREATE TABLE mai_server_push_devices (
+        expo_push_token TEXT PRIMARY KEY NOT NULL,
+        credential_id TEXT NOT NULL,
+        platform TEXT NOT NULL CHECK (platform IN ('ios', 'android')),
+        device_name TEXT NOT NULL,
+        registered_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE mai_server_push_tickets (
+        ticket_id TEXT PRIMARY KEY NOT NULL,
+        expo_push_token TEXT NOT NULL,
+        sent_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE mai_server_reminder_settings (
+        id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+        settings TEXT NOT NULL CHECK (json_valid(settings))
+      )`,
+      `INSERT INTO mai_server_reminder_settings (id, settings) VALUES (1, '{}')`,
+      `CREATE TABLE mai_server_reminders_sent (
+        reminder_id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL,
+        subject_date_key TEXT NOT NULL,
+        meal_id TEXT,
+        sent_at INTEGER NOT NULL,
+        snoozed_until INTEGER
+      )`,
+      `CREATE TABLE mai_server_schedule (
+        id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+        next_check_at INTEGER
+      )`,
+      `INSERT INTO mai_server_schedule (id, next_check_at) VALUES (1, NULL)`,
+    ],
+  },
 ];
 
 export const runServerMigrations = Effect.gen(function* () {
