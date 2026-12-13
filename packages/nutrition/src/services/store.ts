@@ -35,6 +35,11 @@ export type NutritionStores = {
   readonly plans: readonly Plan[];
 };
 
+export type NutritionStoreRecentDaysQuery = {
+  readonly beforeDateKey: DateKey;
+  readonly dayLimit: number;
+};
+
 export type NutritionStoreDateRange = {
   readonly endDateKey: DateKey;
   readonly startDateKey: DateKey;
@@ -114,6 +119,9 @@ export class NutritionStore extends Context.Service<
     readonly findMealEntriesByRange: (
       input: NutritionStoreDateRange
     ) => StoreEffect<readonly MealEntry[]>;
+    readonly findMealEntriesForRecentDays: (
+      input: NutritionStoreRecentDaysQuery
+    ) => StoreEffect<readonly MealEntry[]>;
 
     readonly findMealEntriesForFoodUsage: StoreEffect<
       readonly CatalogMealEntry[]
@@ -136,6 +144,9 @@ export class NutritionStore extends Context.Service<
     readonly insertFood: (food: Food) => StoreMutation;
 
     readonly insertMealEntry: (mealEntry: MealEntry) => StoreMutation;
+    readonly insertMealEntries: (
+      mealEntries: readonly MealEntry[]
+    ) => StoreMutation;
 
     readonly insertPlan: (plan: Plan) => StoreMutation;
 

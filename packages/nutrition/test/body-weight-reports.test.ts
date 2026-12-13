@@ -374,6 +374,8 @@ function BodyWeightReportsTestLayer({
           Effect.succeed(stores.plans.filter((plan) => plan.name === name)),
         insertFood: () => Effect.void,
         insertMealEntry: () => Effect.void,
+        insertMealEntries: () => Effect.void,
+        findMealEntriesForRecentDays: () => Effect.succeed([]),
         insertPlan: () => Effect.void,
         listBodyWeightEntries: Effect.succeed(stores.bodyWeightEntries),
         listDailyLogs: Effect.succeed(stores.dailyLogs),
