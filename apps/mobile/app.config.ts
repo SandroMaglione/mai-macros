@@ -1,7 +1,7 @@
 import type { ExpoConfig } from "expo/config";
 import "tsx/cjs";
 
-const iconBackground = "#111113";
+const iconBackground = "#111111";
 const appBackground = iconBackground;
 const appVersion = "1.0.0";
 
