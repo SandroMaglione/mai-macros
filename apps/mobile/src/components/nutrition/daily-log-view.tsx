@@ -22,7 +22,14 @@ import {
   DailyLogRouteStates,
   type DailyLogViewData,
 } from "@/machines/daily-log-machine";
-import { color, layout, spacing, textStyle } from "@/theme/tokens";
+import {
+  color,
+  layout,
+  portionColors,
+  radius,
+  spacing,
+  textStyle,
+} from "@/theme/tokens";
 import * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
 import { Array, Option, Schema } from "effect";
@@ -169,37 +176,49 @@ function DailyLogView({
           key={data.dateKey}
           style={styles.metric}
         />
-        <MetricChip
-          accessibilityHint="Opens the day details, where water can be lowered or cleared"
-          accessibilityLabel={
-            waterLitres === null
-              ? "Water not recorded"
-              : `Water ${waterLitres} litres`
-          }
-          icon={Droplet}
-          label={waterLitres === null ? "Water" : `${waterLitres} L`}
-          onPress={() => {
-            router.push({
-              pathname: "/days/[dateKey]/details",
-              params: { dateKey: data.dateKey },
-            });
-          }}
-          style={styles.metric}
-          tone="cool"
-          trailing={
-            <MetricChipAction
-              accessibilityLabel="Add 250 ml of water"
-              disabled={disabled}
-              icon={Plus}
-              onPress={() => {
-                Schema.decodeOption(Domain.WaterServingCount)(
-                  (waterServings ?? 0) + 1
-                ).pipe(Option.map(onSetWaterServings));
-              }}
-              tone="cool"
-            />
-          }
-        />
+        {waterLitres === null ? (
+          <MetricChip
+            accessibilityLabel="Add water, 250 ml"
+            disabled={disabled}
+            icon={Plus}
+            label="Add water"
+            onPress={() => {
+              Schema.decodeOption(Domain.WaterServingCount)(1).pipe(
+                Option.map(onSetWaterServings)
+              );
+            }}
+            style={styles.metric}
+            tone="cool"
+          />
+        ) : (
+          <MetricChip
+            accessibilityHint="Opens the day details, where water can be lowered or cleared"
+            accessibilityLabel={`Water ${waterLitres} litres`}
+            icon={Droplet}
+            label={`${waterLitres} L`}
+            onPress={() => {
+              router.push({
+                pathname: "/days/[dateKey]/details",
+                params: { dateKey: data.dateKey },
+              });
+            }}
+            style={styles.metric}
+            tone="cool"
+            trailing={
+              <MetricChipAction
+                accessibilityLabel="Add 250 ml of water"
+                disabled={disabled}
+                icon={Plus}
+                onPress={() => {
+                  Schema.decodeOption(Domain.WaterServingCount)(
+                    (waterServings ?? 0) + 1
+                  ).pipe(Option.map(onSetWaterServings));
+                }}
+                tone="cool"
+              />
+            }
+          />
+        )}
       </View>
 
       <View style={styles.meals}>
@@ -263,12 +282,33 @@ function DailyLogView({
               </View>
               {Array.isReadonlyArrayNonEmpty(lines) ? (
                 <View style={styles.mealLines}>
-                  {lines.map((line) => (
+                  {lines.map((line, lineIndex) => (
                     <View key={line.id} style={styles.mealLine}>
-                      <Text numberOfLines={1} style={styles.mealLineName}>
-                        {line.name}
-                      </Text>
-                      <Text style={styles.mealLineEnergy}>{line.energy}</Text>
+                      <View style={styles.mealLineCopy}>
+                        <Text numberOfLines={1} style={styles.mealLineName}>
+                          {line.name}
+                        </Text>
+                        <Text style={styles.mealLineEnergy}>
+                          {line.energy}
+                          {line.energy === "—" ? null : (
+                            <Text style={styles.mealLineUnit}> kcal</Text>
+                          )}
+                        </Text>
+                      </View>
+                      <View style={styles.mealLineTrack}>
+                        <View
+                          style={[
+                            styles.mealLineFill,
+                            {
+                              backgroundColor:
+                                portionColors[
+                                  lineIndex % portionColors.length
+                                ] ?? color.accent,
+                              width: `${Math.round(line.share * 100)}%`,
+                            },
+                          ]}
+                        />
+                      </View>
                     </View>
                   ))}
                 </View>
@@ -277,21 +317,6 @@ function DailyLogView({
           );
         })}
       </View>
-
-      <Button
-        accessibilityHint="Opens water, day mode, plan and every nutrient"
-        onPress={() => {
-          router.push({
-            pathname: "/days/[dateKey]/details",
-            params: { dateKey: data.dateKey },
-          });
-        }}
-        style={styles.details}
-        trailingIcon={ChevronRight}
-        variant="secondary"
-      >
-        Day details
-      </Button>
     </HomeScreen>
   );
 }
@@ -308,6 +333,12 @@ function DayHeader({ dateKey }: { readonly dateKey: Domain.DateKey }) {
             params: { dateKey: shiftDateKey({ dateKey, days: 1 }) },
           });
         },
+      }}
+      onOpenDayDetails={() => {
+        router.push({
+          pathname: "/days/[dateKey]/details",
+          params: { dateKey },
+        });
       }}
       period="today"
       previous={{
@@ -348,13 +379,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   meals: {
-    marginTop: spacing.xxxl,
+    marginTop: spacing.xxl,
   },
   meal: {
     minHeight: layout.rowHeight,
     justifyContent: "center",
-    gap: spacing.sm,
-    paddingVertical: spacing.md,
+    gap: spacing.md,
+    paddingVertical: spacing.xxl,
   },
   mealDivider: {
     borderTopWidth: StyleSheet.hairlineWidth * 2,
@@ -382,10 +413,13 @@ const styles = StyleSheet.create({
     fontWeight: textStyle.small.fontWeight,
   },
   mealLines: {
-    gap: spacing.xs,
+    gap: spacing.md,
     paddingRight: spacing.lg + spacing.md,
   },
   mealLine: {
+    gap: spacing.xs + 1,
+  },
+  mealLineCopy: {
     flexDirection: "row",
     alignItems: "baseline",
     gap: spacing.md,
@@ -397,10 +431,22 @@ const styles = StyleSheet.create({
   },
   mealLineEnergy: {
     ...textStyle.small,
-    color: color.textSubtle,
+    color: color.text,
+    flexShrink: 0,
     fontVariant: ["tabular-nums"],
   },
-  details: {
-    marginTop: spacing.section,
+  mealLineUnit: {
+    ...textStyle.caption,
+    color: color.textSubtle,
+  },
+  mealLineTrack: {
+    height: 4,
+    overflow: "hidden",
+    borderRadius: radius.pill,
+    backgroundColor: color.progressTrack,
+  },
+  mealLineFill: {
+    height: 4,
+    borderRadius: radius.pill,
   },
 });

@@ -94,17 +94,14 @@ export function Row({
         >
           {title}
         </Text>
-        {hasDetail ? (
+        {detail === undefined || detail === null ? null : (
           <Text numberOfLines={detailLines} style={styles.detail}>
-            {detail ?? ""}
-            {alert === undefined || alert === null ? null : (
-              <Text style={styles.alert}>
-                {detail === undefined || detail === null ? "" : " · "}
-                {alert}
-              </Text>
-            )}
+            {detail}
           </Text>
-        ) : null}
+        )}
+        {alert === undefined || alert === null ? null : (
+          <Text style={[styles.detail, styles.alert]}>{alert}</Text>
+        )}
         {meta === undefined || meta === null ? null : MetaIcon === undefined ? (
           <Text style={styles.meta}>{meta}</Text>
         ) : (

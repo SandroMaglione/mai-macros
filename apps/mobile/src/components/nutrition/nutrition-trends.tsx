@@ -33,6 +33,7 @@ import {
 import {
   chartColor,
   color,
+  dayStatusColor,
   estimatedNutrientOpacity,
   layout,
   radius,
@@ -279,8 +280,8 @@ function NutritionTrendChart({
       {!chart.hasRecordedValues ? (
         <Text style={styles.emptyText}>
           {isWaterMetric
-            ? "No water recorded in this range."
-            : `No ${metricLabels[nutrientName].toLowerCase()} recorded in this range.`}
+            ? "No water recorded"
+            : `No ${metricLabels[nutrientName].toLowerCase()} recorded`}
         </Text>
       ) : (
         <>
@@ -298,7 +299,7 @@ function NutritionTrendChart({
                       <BigValue tone="muted" unit="" value="–" />
                     ) : (
                       <BigValue
-                        unit={unit === "€" ? "a day" : `${unit} a day`}
+                        unit={unit === "€" ? "per day" : `${unit}/day`}
                         value={
                           unit === "€"
                             ? _formatNutritionChartValue({
@@ -322,15 +323,15 @@ function NutritionTrendChart({
                             : trendChartStyles.heroDeltaUnder,
                         ]}
                       >
-                        {`${average > target.value ? "+" : "−"}${_formatNutritionChartValue({ unit, value: Math.abs(average - target.value) })} vs ${target.semantics === "maximum" ? "limit" : "target"}`}
+                        {`${average > target.value ? "+" : "−"}${_formatNutritionChartValue({ unit, value: Math.abs(average - target.value) })} ${average > target.value ? "over" : "under"} ${target.semantics === "maximum" ? "limit" : "target"}`}
                       </Text>
                     )}
                   </View>
-                  <Text style={trendChartStyles.heroCaption}>
-                    {average === null
-                      ? `${metricLabels[nutrientName]}: no complete day in this range`
-                      : `${metricLabels[nutrientName]}, average of ${countedDays.length} ${countedDays.length === 1 ? "day" : "days"}${report.endDateKey >= today && report.startDateKey <= today ? ", today not counted" : ""}`}
-                  </Text>
+                  {average === null ? (
+                    <Text style={trendChartStyles.heroCaption}>
+                      No complete day
+                    </Text>
+                  ) : null}
                 </View>
               ) : (
                 <View style={trendChartStyles.hero}>
@@ -437,12 +438,12 @@ function NutritionTrendChart({
                         radius={3}
                       />
                       <Scatter
-                        color={color.cool}
+                        color={dayStatusColor.fasting}
                         points={points.fastingActual}
                         radius={4}
                       />
                       <Scatter
-                        color={color.notRecordedText}
+                        color={dayStatusColor.notRecorded}
                         points={points.notRecordedActual}
                         radius={4}
                       />
@@ -465,10 +466,10 @@ function NutritionTrendChart({
                         color:
                           !isWaterMetric &&
                           chart.data[datumIndex]?.mode === "fasting"
-                            ? color.cool
+                            ? dayStatusColor.fasting
                             : !isWaterMetric &&
                                 chart.data[datumIndex]?.mode === "not-recorded"
-                              ? color.notRecordedText
+                              ? dayStatusColor.notRecorded
                               : metricColors[nutrientName],
                         opacity:
                           seriesIndex === 1 ? estimatedNutrientOpacity : 1,
@@ -545,19 +546,20 @@ function NutritionTrendChart({
             {target === null ? null : (
               <ChartLegendItem color={color.text} dashed label={target.label} />
             )}
-            {isWaterMetric ? null : (
-              <>
-                <ChartLegendItem color={color.cool} label="Fasting" />
-                <ChartLegendItem
-                  color={color.notRecordedText}
-                  label="Not recorded"
-                />
-              </>
+            {isWaterMetric ||
+            !chart.data.some((point) => point.mode === "fasting") ? null : (
+              <ChartLegendItem color={dayStatusColor.fasting} label="Fasting" />
+            )}
+            {isWaterMetric ||
+            !chart.data.some(
+              (point) => point.mode === "not-recorded"
+            ) ? null : (
+              <ChartLegendItem
+                color={dayStatusColor.notRecorded}
+                label="Not recorded"
+              />
             )}
           </View>
-          <Text style={trendChartStyles.hint}>
-            Touch and hold the chart to read a day.
-          </Text>
         </>
       )}
       <View style={trendChartStyles.controls}>{controls}</View>
@@ -737,13 +739,13 @@ const calendarStatusStyles = StyleSheet.create({
     backgroundColor: color.textSubtle,
   },
   fasting: {
-    backgroundColor: color.cool,
+    backgroundColor: dayStatusColor.fasting,
   },
   inside: {
     backgroundColor: color.successText,
   },
   notRecorded: {
-    backgroundColor: color.notRecordedText,
+    backgroundColor: dayStatusColor.notRecorded,
   },
   outside: {
     backgroundColor: color.warningText,

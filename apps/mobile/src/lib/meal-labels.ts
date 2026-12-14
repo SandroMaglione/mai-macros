@@ -29,7 +29,7 @@ export function mealEntryLines({
   readonly foods: readonly Domain.Food[];
   readonly mealEntries: readonly Domain.MealEntry[];
 }) {
-  return [...mealEntries]
+  const lines = [...mealEntries]
     .sort(
       (left, right) =>
         left.createdAt.epochMilliseconds - right.createdAt.epochMilliseconds
@@ -49,6 +49,7 @@ export function mealEntryLines({
           energy._tag === "Unknown"
             ? "—"
             : `${energy._tag === "Estimated" ? "≈ " : ""}${formatNumber({ maximumFractionDigits: 0, value: energy.value })}`,
+        energyValue: energy._tag === "Unknown" ? 0 : energy.value,
         id: mealEntry.id,
         name:
           mealEntry.kind === "one-off"
@@ -56,4 +57,10 @@ export function mealEntryLines({
             : (food?.name ?? "Unknown food"),
       };
     });
+  const total = lines.reduce((sum, line) => sum + line.energyValue, 0);
+
+  return lines.map(({ energyValue, ...line }) => ({
+    ...line,
+    share: total > 0 ? energyValue / total : 0,
+  }));
 }

@@ -100,11 +100,8 @@ export const trendChartStyles = StyleSheet.create({
     marginTop: spacing.md,
   },
   heroRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: spacing.sm,
+    alignItems: "flex-start",
+    gap: spacing.xxs,
   },
   heroDelta: {
     ...textStyle.bodyStrong,
@@ -178,10 +175,6 @@ export const trendChartStyles = StyleSheet.create({
   },
   legendLabel: {
     ...textStyle.caption,
-  },
-  hint: {
-    ...textStyle.caption,
-    color: color.textSubtle,
   },
   controls: {
     alignSelf: "stretch",

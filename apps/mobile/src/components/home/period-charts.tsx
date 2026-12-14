@@ -9,6 +9,7 @@ import {
 import {
   chartColor,
   color,
+  dayStatusColor,
   estimatedNutrientOpacity,
   layout,
   spacing,
@@ -38,10 +39,10 @@ const trendChartPadding = { bottom: 6, left: 4, right: 8, top: 8 } as const;
 type _WeekTone = "ok" | "over" | "under" | "plain";
 
 const _weekToneColor = {
-  ok: color.ok,
-  over: color.warm,
-  plain: color.accent,
-  under: color.cool,
+  ok: dayStatusColor.onTarget,
+  over: dayStatusColor.offTarget,
+  plain: dayStatusColor.inProgress,
+  under: dayStatusColor.offTarget,
 } as const satisfies Record<_WeekTone, string>;
 
 export function WeekCaloriesChart({
@@ -118,7 +119,11 @@ export function WeekCaloriesChart({
 
                     return (
                       <RoundedRect
-                        color={color.textMuted}
+                        color={
+                          bar.kind === "not-recorded"
+                            ? dayStatusColor.notRecorded
+                            : dayStatusColor.missing
+                        }
                         height={baseline - top}
                         key={bar.day.dateKey}
                         r={corner}
@@ -136,7 +141,7 @@ export function WeekCaloriesChart({
                   if (bar.kind === "fasting") {
                     return (
                       <RoundedRect
-                        color={color.coolSoft}
+                        color={dayStatusColor.fasting}
                         height={barWidth * 2}
                         key={bar.day.dateKey}
                         r={corner}
@@ -152,7 +157,7 @@ export function WeekCaloriesChart({
 
                     return (
                       <RoundedRect
-                        color={color.accent}
+                        color={dayStatusColor.inProgress}
                         height={baseline - top - 1.6}
                         key={bar.day.dateKey}
                         r={corner}
@@ -301,13 +306,31 @@ function WeekBarMarker({
   readonly tone: _WeekTone;
 }) {
   if (kind === "missing" || kind === "not-recorded") {
-    return <Text style={styles.weekMissing}>?</Text>;
+    return (
+      <Text
+        style={[
+          styles.weekMissing,
+          {
+            color:
+              kind === "not-recorded"
+                ? dayStatusColor.notRecorded
+                : dayStatusColor.missing,
+          },
+        ]}
+      >
+        ?
+      </Text>
+    );
   }
 
   if (kind === "fasting") {
     return (
       <View style={styles.weekMarker}>
-        <Moon color={color.cool} size={weekMarkerSize - 2} strokeWidth={2} />
+        <Moon
+          color={chartColor.barInk}
+          size={weekMarkerSize - 2}
+          strokeWidth={2.4}
+        />
       </View>
     );
   }
@@ -489,8 +512,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   weekMissing: {
-    ...textStyle.body,
-    color: color.textMuted,
+    ...textStyle.bodyStrong,
     marginBottom: spacing.xxs,
   },
   weekAxis: {

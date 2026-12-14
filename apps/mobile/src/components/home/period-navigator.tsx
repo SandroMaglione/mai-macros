@@ -18,11 +18,10 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 const views = [
-  { detail: "Selected date", label: "Day", period: "today" },
-  { detail: "Monday to Sunday", label: "Week", period: "week" },
-  { detail: "Last 30, 90 or 365 days", label: "Month", period: "month" },
+  { label: "Day", period: "today" },
+  { label: "Week", period: "week" },
+  { label: "Month", period: "month" },
 ] as const satisfies readonly {
-  readonly detail: string;
   readonly label: string;
   readonly period: HomePeriod;
 }[];
@@ -31,6 +30,7 @@ export function PeriodNavigator({
   anchorDateKey,
   detail,
   next,
+  onOpenDayDetails,
   onShowDate,
   period,
   previous,
@@ -40,6 +40,7 @@ export function PeriodNavigator({
   readonly anchorDateKey: string;
   readonly detail?: string;
   readonly next?: PeriodStep;
+  readonly onOpenDayDetails?: () => void;
   readonly onShowDate?: (dateKey: string) => void;
   readonly period: HomePeriod;
   readonly previous?: PeriodStep;
@@ -78,9 +79,7 @@ export function PeriodNavigator({
           <View>
             {views.map((view, index) => (
               <Row
-                accessibilityLabel={`${view.label}, ${view.detail}`}
                 chevron="none"
-                detail={view.detail}
                 divider={index > 0}
                 key={view.period}
                 onPress={() => {
@@ -98,8 +97,18 @@ export function PeriodNavigator({
               />
             ))}
             <View style={styles.shortcuts}>
+              {onOpenDayDetails === undefined ? null : (
+                <Row
+                  divider={false}
+                  onPress={() => {
+                    send(PeriodMenuEvents.Close());
+                    onOpenDayDetails();
+                  }}
+                  title="Day details"
+                />
+              )}
               <Row
-                divider={false}
+                divider={onOpenDayDetails !== undefined}
                 onPress={() => {
                   send(PeriodMenuEvents.Close());
                   if (onShowDate === undefined) {

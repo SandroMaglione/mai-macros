@@ -38,19 +38,10 @@ import { Alert, StyleSheet, Text, View } from "react-native";
 const canDeleteDayProjection = AtomMachine.can(DailyLogRouteEvents.DeleteDay());
 
 const dayModeOptions = [
-  { detail: "Count this day", label: "Eating", value: "eating" },
-  {
-    detail: "Leave this day out of trends",
-    label: "Fasting",
-    value: "fasting",
-  },
-  {
-    detail: "Treat this day as missing",
-    label: "Not recorded",
-    value: "not-recorded",
-  },
+  { label: "Eating", value: "eating" },
+  { label: "Fasting", value: "fasting" },
+  { label: "Not recorded", value: "not-recorded" },
 ] as const satisfies readonly {
-  readonly detail: string;
   readonly label: string;
   readonly value: Domain.DailyLogMode;
 }[];
@@ -58,20 +49,18 @@ const dayModeOptions = [
 const dayModeConfirmationCopy = {
   eating: {
     action: "Count day",
-    message:
-      "All meals and entries on this day will be included in nutrition averages, trends, and insights.",
+    message: "It counts in averages and trends.",
     title: "Count this day?",
   },
   fasting: {
     action: "Mark fasting",
-    message:
-      "You can keep adding and editing meals. The entire day, including any logged food, will be excluded from nutrition averages, trends, and insights.",
+    message: "Left out of averages and trends. You can still log food.",
     title: "Mark as a fasting day?",
   },
   "not-recorded": {
     action: "Mark not recorded",
     message:
-      "You can keep adding and editing meals. The entire day, including any logged food, will be excluded from nutrition averages, trends, and insights as missing or incomplete tracking.",
+      "Treated as missing in averages and trends. You can still log food.",
     title: "Mark as not recorded?",
   },
 } satisfies Record<
@@ -159,6 +148,10 @@ export function DayDetailsRoute({
   const disabled = !DailyLogRouteStates.matches(snapshot, "Ready.Idle");
   const mode = data.dailyLog?.mode ?? "eating";
   const waterServings = data.dailyLog?.waterServings ?? null;
+  const waterLitres = formatNumber({
+    maximumFractionDigits: 2,
+    value: (waterServings ?? 0) / 4,
+  });
   const planEnergy = Reporting.getPlanNutrientTargetAmount({
     nutrientName: "energyKcal",
     plan: data.plan,
@@ -177,26 +170,17 @@ export function DayDetailsRoute({
 
       <Surface padded="rows" style={styles.group}>
         <Row
-          accessibilityLabel={
-            waterServings === null
-              ? "Water not recorded"
-              : `Water ${formatNumber({ maximumFractionDigits: 2, value: waterServings / 4 })} litres, ${waterServings} glasses of 250 ml`
-          }
-          detail={waterServings === null ? null : `${waterServings} × 250 ml`}
+          accessibilityLabel={`Water ${waterLitres} litres`}
           divider={false}
           title="Water"
           trailing={
-            <View style={styles.waterActions}>
+            <View style={styles.water}>
               <IconButton
-                accessibilityLabel={
-                  waterServings === 0
-                    ? "Clear the water reading"
-                    : "Remove 250 ml of water"
-                }
-                disabled={disabled || waterServings === null}
+                accessibilityLabel="Remove 250 ml of water"
+                disabled={disabled || (waterServings ?? 0) === 0}
                 icon={Minus}
                 onPress={() => {
-                  if (waterServings === 0) {
+                  if ((waterServings ?? 0) <= 1) {
                     send(
                       DailyLogRouteEvents.SetWaterServings({
                         waterServings: null,
@@ -208,8 +192,16 @@ export function DayDetailsRoute({
                     Option.map(send)
                   );
                 }}
-                variant="ghost"
               />
+              <Text
+                style={[
+                  styles.waterValue,
+                  (waterServings ?? 0) === 0 ? styles.waterEmpty : null,
+                ]}
+              >
+                {waterLitres}
+                <Text style={styles.waterUnit}> L</Text>
+              </Text>
               <IconButton
                 accessibilityLabel="Add 250 ml of water"
                 disabled={disabled}
@@ -220,16 +212,9 @@ export function DayDetailsRoute({
                     Option.map(send)
                   );
                 }}
-                variant="ghost"
               />
             </View>
           }
-          value={
-            waterServings === null
-              ? "—"
-              : `${formatNumber({ maximumFractionDigits: 2, value: waterServings / 4 })} L`
-          }
-          valueColor={waterServings === null ? color.textSubtle : color.water}
         />
         <DayModeRow
           disabled={disabled}
@@ -318,7 +303,6 @@ function DayModeRow({
           {dayModeOptions.map((option, index) => (
             <Row
               chevron="none"
-              detail={option.detail}
               divider={index > 0}
               key={option.value}
               onPress={() => {
@@ -378,10 +362,22 @@ const styles = StyleSheet.create({
   group: {
     marginTop: spacing.md,
   },
-  waterActions: {
+  water: {
     flexDirection: "row",
     alignItems: "center",
-    marginRight: -spacing.sm,
+    gap: spacing.md,
+  },
+  waterValue: {
+    ...textStyle.number,
+    minWidth: 60,
+    color: color.water,
+    textAlign: "center",
+  },
+  waterEmpty: {
+    color: color.textMuted,
+  },
+  waterUnit: {
+    ...textStyle.caption,
   },
   section: {
     marginTop: spacing.lg,
