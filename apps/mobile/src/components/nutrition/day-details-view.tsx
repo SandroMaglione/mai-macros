@@ -178,27 +178,10 @@ export function DayDetailsRoute({
       )}
 
       <SectionHeader
-        actionAccessibilityLabel="Manage water"
-        actionLabel={waterServings === null ? undefined : "Manage"}
+        actionAccessibilityLabel="Clear the water reading"
+        actionLabel={waterServings === null ? undefined : "Clear"}
         onAction={() => {
-          Alert.alert(
-            "Clear water?",
-            "Remove the water reading for this day. No reading is different from zero.",
-            [
-              { style: "cancel", text: "Cancel" },
-              {
-                onPress: () => {
-                  send(
-                    DailyLogRouteEvents.SetWaterServings({
-                      waterServings: null,
-                    })
-                  );
-                },
-                style: "destructive",
-                text: "Clear recording",
-              },
-            ]
-          );
+          send(DailyLogRouteEvents.SetWaterServings({ waterServings: null }));
         }}
         title="Water"
       />

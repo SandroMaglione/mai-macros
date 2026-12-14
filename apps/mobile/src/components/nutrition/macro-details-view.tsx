@@ -310,7 +310,6 @@ export function NutrientBreakdown({
             <Row
               accessibilityLabel="More nutrients: fiber, sugar, saturated fat and salt"
               chevron={moreNutrients ? "up" : "down"}
-              detail="Fiber, sugar, saturated fat and salt"
               divider={false}
               expanded={moreNutrients}
               onPress={() => {
@@ -340,14 +339,9 @@ export function NutrientBreakdown({
               ? "Weight per calorie unavailable"
               : `Weight per calorie ${ratio} grams per kilocalorie`
           }
-          detail={
-            ratioUnresolved && nutrition.entriesCount > 0
-              ? "Needs the weight and calories of every food"
-              : null
-          }
           divider={false}
           title="Weight / calorie"
-          unit="g/kcal"
+          unit={ratioUnresolved ? undefined : "g/kcal"}
           value={ratio}
         />
         <Row
@@ -1005,18 +999,15 @@ const styles = StyleSheet.create({
     borderTopColor: color.rule,
   },
   contributors: {
-    overflow: "hidden",
-    borderRadius: radius.chip,
-    backgroundColor: color.field,
+    marginTop: -spacing.xs,
   },
   contributionRow: {
     minHeight: layout.rowHeight,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth * 2,
-    borderBottomColor: color.rule,
-    paddingHorizontal: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth * 2,
+    borderTopColor: color.rule,
     paddingVertical: spacing.sm + 2,
   },
   contributionCopy: {

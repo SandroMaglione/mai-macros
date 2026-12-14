@@ -1,5 +1,4 @@
-import { color, layout, spacing, textStyle } from "@/theme/tokens";
-import { ChevronRight } from "lucide-react-native";
+import { layout, spacing, textStyle } from "@/theme/tokens";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 export function SectionHeader({
@@ -37,7 +36,6 @@ export function SectionHeader({
           ]}
         >
           <Text style={styles.actionLabel}>{actionLabel}</Text>
-          <ChevronRight color={color.accent} size={15} strokeWidth={2.2} />
         </Pressable>
       )}
     </View>
