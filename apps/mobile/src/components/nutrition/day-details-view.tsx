@@ -20,6 +20,7 @@ import {
   DailyLogRouteEvents,
   DailyLogRouteMachine,
   DailyLogRouteStates,
+  shownWaterServings,
 } from "@/machines/daily-log-machine";
 import {
   InputSelectDialogEvents,
@@ -36,6 +37,9 @@ import { Check, Minus, Plus, RotateCcw } from "lucide-react-native";
 import { Alert, StyleSheet, Text, View } from "react-native";
 
 const canDeleteDayProjection = AtomMachine.can(DailyLogRouteEvents.DeleteDay());
+const canSetWaterProjection = AtomMachine.can(
+  DailyLogRouteEvents.SetWaterServings({ waterServings: null })
+);
 
 const dayModeOptions = [
   { label: "Eating", value: "eating" },
@@ -89,6 +93,7 @@ export function DayDetailsRoute({
     InsightsMachineAtoms.make(DailyLogRouteMachine, { dateKey })
   );
   const canDeleteDay = useMachineValue(canDeleteDayProjection(machine));
+  const canSetWater = useMachineValue(canSetWaterProjection(machine));
   const routeState = snapshot.state;
   const back = (
     <BackBar
@@ -147,7 +152,7 @@ export function DayDetailsRoute({
   const { data, message } = routeState.value;
   const disabled = !DailyLogRouteStates.matches(snapshot, "Ready.Idle");
   const mode = data.dailyLog?.mode ?? "eating";
-  const waterServings = data.dailyLog?.waterServings ?? null;
+  const waterServings = shownWaterServings(snapshot);
   const waterLitres = formatNumber({
     maximumFractionDigits: 2,
     value: (waterServings ?? 0) / 4,
@@ -177,7 +182,7 @@ export function DayDetailsRoute({
             <View style={styles.water}>
               <IconButton
                 accessibilityLabel="Remove 250 ml of water"
-                disabled={disabled || (waterServings ?? 0) === 0}
+                disabled={!canSetWater || (waterServings ?? 0) === 0}
                 icon={Minus}
                 onPress={() => {
                   if ((waterServings ?? 0) <= 1) {
@@ -204,7 +209,7 @@ export function DayDetailsRoute({
               </Text>
               <IconButton
                 accessibilityLabel="Add 250 ml of water"
-                disabled={disabled}
+                disabled={!canSetWater}
                 icon={Plus}
                 iconColor={color.water}
                 onPress={() => {

@@ -9,7 +9,7 @@ import { LoadingView } from "@/components/ui/loading-view";
 import { MetricChip, MetricChipAction } from "@/components/ui/metric-chip";
 import { Notice } from "@/components/ui/notice";
 import { RowAdd } from "@/components/ui/row";
-import { useMachine } from "@/hooks/use-machine";
+import { useMachine, useMachineValue } from "@/hooks/use-machine";
 import { shiftDateKey, todayDateKey } from "@/lib/date-keys";
 import { dayTitleLabel } from "@/lib/date-labels";
 import { formatNumber } from "@/lib/format";
@@ -19,8 +19,8 @@ import { TodayMachine } from "@/machines/today-machine";
 import {
   DailyLogRouteEvents,
   DailyLogRouteMachine,
-  DailyLogRouteStates,
   type DailyLogViewData,
+  shownWaterServings,
 } from "@/machines/daily-log-machine";
 import {
   color,
@@ -32,19 +32,25 @@ import {
 } from "@/theme/tokens";
 import * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
+import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Array, Option, Schema } from "effect";
 import { router } from "expo-router";
 import { ChevronRight, Droplet, Plus, RotateCcw } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+
+const canSetWaterProjection = AtomMachine.can(
+  DailyLogRouteEvents.SetWaterServings({ waterServings: null })
+);
 
 export function DailyLogRoute({
   dateKey,
 }: {
   readonly dateKey: Domain.DateKey;
 }) {
-  const [snapshot, send] = useMachine(() =>
+  const [snapshot, send, machine] = useMachine(() =>
     InsightsMachineAtoms.make(DailyLogRouteMachine, { dateKey })
   );
+  const canSetWater = useMachineValue(canSetWaterProjection(machine));
   const routeState = snapshot.state;
 
   if (routeState.path === "Loading" || routeState.path === "Redirected") {
@@ -89,11 +95,12 @@ export function DailyLogRoute({
   return (
     <DailyLogView
       data={routeState.value.data}
-      disabled={!DailyLogRouteStates.matches(snapshot, "Ready.Idle")}
+      disabled={!canSetWater}
       notice={routeState.value.message}
       onSetWaterServings={(waterServings) => {
         send(DailyLogRouteEvents.SetWaterServings({ waterServings }));
       }}
+      waterServings={shownWaterServings(snapshot)}
     />
   );
 }
@@ -133,6 +140,7 @@ function DailyLogView({
   disabled,
   notice,
   onSetWaterServings,
+  waterServings,
 }: {
   readonly data: DailyLogViewData;
   readonly disabled: boolean;
@@ -140,6 +148,7 @@ function DailyLogView({
   readonly onSetWaterServings: (
     waterServings: Domain.WaterServingCount | null
   ) => void;
+  readonly waterServings: Domain.WaterServingCount | null;
 }) {
   const meals = [...data.plan.meals].sort(
     (left, right) => left.position - right.position
@@ -149,7 +158,6 @@ function DailyLogView({
     mealEntries: data.mealEntries,
   });
   const dayMode = data.dailyLog?.mode ?? "eating";
-  const waterServings = data.dailyLog?.waterServings ?? null;
   const waterLitres =
     waterServings === null
       ? null
