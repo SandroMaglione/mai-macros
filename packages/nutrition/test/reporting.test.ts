@@ -28,7 +28,6 @@ const completeFoodInput: typeof Domain.Food.Encoded = {
   id: "9535a059-a61f-42e1-a2e0-35ec87203c24",
   name: "Greek yogurt",
   brand: "Mai",
-  origin: "user",
   energyKcal: 59,
   proteinGrams: 10,
   carbsGrams: 3.6,
@@ -44,7 +43,6 @@ const completeFoodInput: typeof Domain.Food.Encoded = {
 const partialFoodInput: typeof Domain.Food.Encoded = {
   id: "9535a059-a61f-42e1-a2e0-35ec87203c26",
   name: "Rice",
-  origin: "user",
   energyKcal: 130,
   proteinGrams: 2.7,
   carbsGrams: 28,

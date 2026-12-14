@@ -69,13 +69,13 @@ Start with this guide, then schema.json or the SQLite documentation table. Open 
 
 - backup.json is the complete restorable MAI backup. Use the existing MAI import flow with this extracted file.
 - backup.schema.json describes its encoded structure. Some application refinements and cross-record validation cannot be expressed in JSON Schema; MAI validates the backup before export.
-- analysis.sqlite contains source_records plus prepared analysis tables. Reconstruct each backup collection by ordering source_records by recordIndex and decoding recordJson. Nested source data such as portions, prices, corrections, selections, and plan meals is preserved there.
+- analysis.sqlite contains source_records plus prepared analysis tables. Reconstruct each backup collection by ordering source_records by recordIndex and decoding recordJson. Nested source data such as portions, prices, selections, and plan meals is preserved there.
 - schema.json documents each analysis table and column. Identical schema, guide, backup schema, queries and export metadata are embedded in documentation(name, content). The schema document includes this support table.
 - manifest.json identifies the export, versions, source counts, date coverage, and SHA-256 checksums. The manifest itself is not included in its checksum list.
 
 ## Interpretation
 
-Entry nutrients are already consumed amounts: MAI applies catalog corrections and stored nutrition multipliers. Do not scale again or assume every catalog reference is 100 g. Catalog names, nutrients, prices, and plan targets reflect the exported records; the app does not retain all earlier versions. One-offs own their nutrient values.
+Entry nutrients are already consumed amounts: MAI applies stored nutrition multipliers. Do not scale again or assume every catalog reference is 100 g. Catalog names, nutrients, prices, and plan targets reflect the exported records; the app does not retain all earlier versions. One-offs own their nutrient values.
 
 Missing is not zero. Each nutrient retains recorded, estimated, or unknown status. Recorded does not imply laboratory accuracy, and unspecified quantity accuracy does not mean measured. Daily knownTotal is null if no entry has a known value; otherwise it is a sum of known values that may be incomplete. Recorded/estimated subtotals alone cannot establish actual intake.
 

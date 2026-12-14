@@ -27,7 +27,6 @@ const foodInput: typeof Domain.Food.Encoded = {
   fatGrams: 1,
   id: "9535a059-a61f-42e1-a2e0-35ec87203c24",
   name: "Rice",
-  origin: "user",
   proteinGrams: 4,
   updatedAt: 0,
 };
@@ -260,7 +259,7 @@ function _getRange({
                   mealIds.includes(mealEntry.mealId)
                 ).length
               ),
-            deleteUnusedUserFood: () => Effect.succeed(false),
+            deleteUnusedFood: () => Effect.succeed(false),
             deleteMealEntry: () => Effect.void,
             deleteDailyLog: () => Effect.void,
             deleteBodyWeightEntry: () => Effect.void,

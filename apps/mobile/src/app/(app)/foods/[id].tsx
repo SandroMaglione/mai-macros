@@ -35,7 +35,6 @@ import {
   Save,
   Scale,
   ShieldAlert,
-  SlidersHorizontal,
   Trash2,
 } from "lucide-react-native";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -229,39 +228,26 @@ function FoodEditorScreen({
   }
 
   if (step.path === "Editor.Loaded.ChoosingAction") {
-    const catalogFood = food.origin === "app-default";
     const nutrition = Utils.foodNutrition(food);
     const currentPrice = food.prices.find((price) => price.isCurrent);
     const conversion = food.massVolumeConversion;
     const reference = `${formatNumber({ maximumFractionDigits: 2, value: food.nutritionReference.amount })} ${food.nutritionReference.unit === "l" ? "L" : food.nutritionReference.unit}`;
     const rows = [
-      catalogFood
-        ? {
-            detail: "Correct values for every entry",
-            icon: SlidersHorizontal,
-            onPress: () => router.push(`/foods/${food.id}/nutrition`),
-            title: "Nutrition",
-            tone: "accent" as const,
-          }
-        : {
-            detail: "Name, brand and nutrients",
-            icon: Pencil,
-            onPress: () => {
-              send(FoodEditorEvents.ChooseEdit());
-            },
-            title: "Details",
-            tone: "accent" as const,
-          },
       {
-        detail: catalogFood
-          ? "Copy this food to change its portions"
-          : Array.isReadonlyArrayNonEmpty(food.portions)
-            ? food.portions.map((portion) => portion.name).join(", ")
-            : "None yet",
+        detail: "Name, brand and nutrients",
+        icon: Pencil,
+        onPress: () => {
+          send(FoodEditorEvents.ChooseEdit());
+        },
+        title: "Details",
+        tone: "accent" as const,
+      },
+      {
+        detail: Array.isReadonlyArrayNonEmpty(food.portions)
+          ? food.portions.map((portion) => portion.name).join(", ")
+          : "None yet",
         icon: Ruler,
-        onPress: catalogFood
-          ? undefined
-          : () => router.push(`/foods/${food.id}/portions`),
+        onPress: () => router.push(`/foods/${food.id}/portions`),
         title: "Portions",
         tone: "cool" as const,
       },
@@ -357,7 +343,7 @@ function FoodEditorScreen({
           ))}
         </View>
         {message === null ? null : <Notice message={message} tone="danger" />}
-        {food.origin === "user" && usage.mealEntryCount === 0 ? (
+        {usage.mealEntryCount === 0 ? (
           <View style={styles.deleteRow}>
             <TextAction
               accessibilityLabel={`Delete ${food.name}`}

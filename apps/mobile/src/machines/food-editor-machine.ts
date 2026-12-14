@@ -29,9 +29,6 @@ const _foodMutationErrorMessage = ({
   if (error._tag === "IncompatibleFoodMeasurement") {
     return "The edited measurement settings cannot interpret every previous entry.";
   }
-  if (error._tag === "AppDefaultFoodEditNotAllowed") {
-    return "Pre-installed foods cannot be edited. Create a copy instead.";
-  }
   return remoteFailureMessage({
     error,
     fallback:
@@ -224,7 +221,6 @@ export const FoodEditorMachine = Machine.make({
                   target: "Editor.Loaded.Deleting",
                   update: { root: ({ root }) => ({ ...root, message: null }) },
                   guard: ({ ancestors }) =>
-                    ancestors["Editor.Loaded"].food.origin === "user" &&
                     ancestors["Editor.Loaded"].usage.mealEntryCount === 0,
                 },
                 Refresh: { target: "Editor.Loading" },
@@ -248,18 +244,13 @@ export const FoodEditorMachine = Machine.make({
                 ChooseEdit: {
                   branches: [
                     { target: "Editor.Loaded.EditFormWarning", update: "root" },
-                    { decline: true },
                   ],
                   resolve: ({ ancestors, root, select }, enqueue) => {
-                    const { food } = ancestors["Editor.Loaded"];
-
-                    if (food.origin === "app-default") {
-                      return select.decline();
-                    }
-
                     enqueue.sendTo(
                       FoodFormMachine.FoodFormChild,
-                      FoodFormMachine.FoodFormEvents.LoadFood({ food })
+                      FoodFormMachine.FoodFormEvents.LoadFood({
+                        food: ancestors["Editor.Loaded"].food,
+                      })
                     );
 
                     return select.target("Editor.Loaded.EditFormWarning", {

@@ -27,7 +27,6 @@ const foodInput: typeof Domain.Food.Encoded = {
   fatGrams: 0.4,
   id: "9535a059-a61f-42e1-a2e0-35ec87203c24",
   name: "Greek yogurt",
-  origin: "user",
   proteinGrams: 10,
   updatedAt: 0,
 };
@@ -332,13 +331,12 @@ describe("nutrition revisions", () => {
     );
   });
 
-  it("sets a conversion on an app-default food without changing its identity", async () => {
+  it("sets a conversion on a food without changing its identity", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {
         const food = yield* Schema.decodeEffect(Domain.Food)({
           ...foodInput,
           name: "olive oil",
-          origin: "app-default",
           prices: [
             {
               createdAt: 0,
@@ -389,7 +387,6 @@ describe("nutrition revisions", () => {
 
     assert.equal(result.preview.usage.mealEntryCount, 1);
     assert.equal(result.edited.food.id, foodInput.id);
-    assert.equal(result.edited.food.origin, "app-default");
     assert.equal(result.edited.food.name, "olive oil");
     assert.equal(result.edited.food.prices.length, 1);
     assert.equal(result.edited.food.massVolumeConversion?.mass.amount, 0.91);
@@ -398,7 +395,6 @@ describe("nutrition revisions", () => {
     assert.equal(result.edited.food.massVolumeConversion?.volume.unit, "l");
     assert.equal(result.edited.revisedMealEntryCount, 1);
     assert.equal(result.stores.foods.length, 1);
-    assert.equal(result.stores.foods[0]?.origin, "app-default");
     assert.equal(
       result.stores.mealEntries.filter(Domain.isCatalogMealEntry)[0]
         ?.nutritionMultiplier,
@@ -420,7 +416,7 @@ describe("nutrition revisions", () => {
     assert.closeTo(price?.costMinor ?? 0, 200, 0.000_001);
   });
 
-  it("does not remove a default food conversion required by previous entries", async () => {
+  it("does not remove a food conversion required by previous entries", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {
         const food = yield* Schema.decodeEffect(Domain.Food)({
@@ -430,7 +426,6 @@ describe("nutrition revisions", () => {
             volume: { amount: 1, unit: "l" },
           },
           name: "olive oil",
-          origin: "app-default",
         });
         const mealEntry = yield* Schema.decodeEffect(Domain.MealEntry)({
           createdAt: 0,
@@ -472,7 +467,6 @@ describe("nutrition revisions", () => {
     );
 
     assert.equal(result.failure._tag, "IncompatibleFoodMeasurement");
-    assert.equal(result.stores.foods[0]?.origin, "app-default");
     assert.equal(
       result.stores.foods[0]?.massVolumeConversion?.mass.amount,
       0.91
@@ -1054,7 +1048,7 @@ function _revisionTestLayer({
             mealIds.includes(mealEntry.mealId)
           ).length
       ),
-    deleteUnusedUserFood: () => Effect.succeed(false),
+    deleteUnusedFood: () => Effect.succeed(false),
     deleteMealEntry: (mealEntryId) =>
       Effect.sync(() => {
         currentStores = {

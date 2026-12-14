@@ -1,4 +1,4 @@
-import type { Food } from "./domain.ts";
+import type { FoodBeforeOrdinaryFoods } from "./version-014-ordinary-foods.ts";
 
 export const DefaultFoods = [
   {
@@ -2828,4 +2828,4 @@ export const DefaultFoods = [
     createdAt: 1781873745568,
     updatedAt: 1781873745568,
   },
-] satisfies readonly (typeof Food.Encoded)[];
+] satisfies readonly (typeof FoodBeforeOrdinaryFoods.Encoded)[];

@@ -118,7 +118,6 @@ const _searchOrder = ({
           (usage) => usage.mealId === meal
         )?.latestUsedAt.epochMilliseconds ?? Number.NEGATIVE_INFINITY
     ),
-    FoodSearchMachine.foodUserOriginOrder,
     FoodSearchMachine.foodLowercaseNameOrder
   )(foods);
 

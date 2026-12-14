@@ -23,14 +23,6 @@ const _mapStoreError = <Value, Error, Requirements>(
   );
 
 const FoodRow = Schema.Struct({
-  energyKcalOverride: Schema.NullOr(Domain.NonNegativeNumber),
-  proteinGramsOverride: Schema.NullOr(Domain.NonNegativeNumber),
-  carbsGramsOverride: Schema.NullOr(Domain.NonNegativeNumber),
-  fatGramsOverride: Schema.NullOr(Domain.NonNegativeNumber),
-  fiberGramsOverride: Schema.NullOr(Domain.NonNegativeNumber),
-  sugarGramsOverride: Schema.NullOr(Domain.NonNegativeNumber),
-  saturatedFatGramsOverride: Schema.NullOr(Domain.NonNegativeNumber),
-  saltGramsOverride: Schema.NullOr(Domain.NonNegativeNumber),
   brand: Schema.NullOr(Domain.NonEmptyString),
   carbsGrams: Domain.NonNegativeNumber,
   category: Schema.NullOr(Domain.FoodCategory),
@@ -46,7 +38,6 @@ const FoodRow = Schema.Struct({
   name: Domain.NonEmptyString,
   nutritionReferenceAmount: Domain.PositiveNumber,
   nutritionReferenceUnit: Domain.MeasurementUnit,
-  origin: Domain.FoodOrigin,
   proteinGrams: Domain.NonNegativeNumber,
   saltGrams: Schema.NullOr(Domain.NonNegativeNumber),
   saturatedFatGrams: Schema.NullOr(Domain.NonNegativeNumber),
@@ -152,15 +143,6 @@ const selectFoodColumns = `
   name,
   brand,
   category,
-  origin,
-  energy_kcal_override AS energyKcalOverride,
-  protein_grams_override AS proteinGramsOverride,
-  carbs_grams_override AS carbsGramsOverride,
-  fat_grams_override AS fatGramsOverride,
-  fiber_grams_override AS fiberGramsOverride,
-  sugar_grams_override AS sugarGramsOverride,
-  saturated_fat_grams_override AS saturatedFatGramsOverride,
-  salt_grams_override AS saltGramsOverride,
   nutrition_reference_amount AS nutritionReferenceAmount,
   nutrition_reference_unit AS nutritionReferenceUnit,
   conversion_mass_amount AS conversionMassAmount,
@@ -308,14 +290,6 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
     prices,
     portions,
     row: {
-      energyKcalOverride,
-      proteinGramsOverride,
-      carbsGramsOverride,
-      fatGramsOverride,
-      fiberGramsOverride,
-      sugarGramsOverride,
-      saturatedFatGramsOverride,
-      saltGramsOverride,
       brand,
       category,
       conversionMassAmount,
@@ -337,28 +311,6 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
   }) =>
     Schema.decodeEffect(Domain.Food)({
       ...row,
-      nutritionCorrections: {
-        ...(energyKcalOverride === null
-          ? {}
-          : { energyKcal: energyKcalOverride }),
-        ...(proteinGramsOverride === null
-          ? {}
-          : { proteinGrams: proteinGramsOverride }),
-        ...(carbsGramsOverride === null
-          ? {}
-          : { carbsGrams: carbsGramsOverride }),
-        ...(fatGramsOverride === null ? {} : { fatGrams: fatGramsOverride }),
-        ...(fiberGramsOverride === null
-          ? {}
-          : { fiberGrams: fiberGramsOverride }),
-        ...(sugarGramsOverride === null
-          ? {}
-          : { sugarGrams: sugarGramsOverride }),
-        ...(saturatedFatGramsOverride === null
-          ? {}
-          : { saturatedFatGrams: saturatedFatGramsOverride }),
-        ...(saltGramsOverride === null ? {} : { saltGrams: saltGramsOverride }),
-      },
       nutritionReference: {
         amount: nutritionReferenceAmount,
         unit: nutritionReferenceUnit,
@@ -619,12 +571,12 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
       `,
   });
 
-  const deleteUnusedUserFoodRows = SqlSchema.findAll({
+  const deleteUnusedFoodRows = SqlSchema.findAll({
     Request: Domain.FoodId,
     Result: Schema.Struct({ id: Domain.FoodId }),
     execute: (foodId) => sql`
       DELETE FROM foods
-      WHERE id = ${foodId} AND origin = 'user'
+      WHERE id = ${foodId}
         AND NOT EXISTS (SELECT 1 FROM meal_entries WHERE food_id = ${foodId})
       RETURNING id
     `,
@@ -1127,16 +1079,6 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
   );
 
   const foodRowValues = (food: typeof Domain.Food.Encoded) => ({
-    energy_kcal_override: food.nutritionCorrections?.energyKcal ?? null,
-    protein_grams_override: food.nutritionCorrections?.proteinGrams ?? null,
-    carbs_grams_override: food.nutritionCorrections?.carbsGrams ?? null,
-    fat_grams_override: food.nutritionCorrections?.fatGrams ?? null,
-    fiber_grams_override: food.nutritionCorrections?.fiberGrams ?? null,
-    sugar_grams_override: food.nutritionCorrections?.sugarGrams ?? null,
-    saturated_fat_grams_override:
-      food.nutritionCorrections?.saturatedFatGrams ?? null,
-    salt_grams_override: food.nutritionCorrections?.saltGrams ?? null,
-
     brand: food.brand ?? null,
     carbs_grams_per_100g: food.carbsGrams,
     category: food.category ?? null,
@@ -1152,7 +1094,6 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
     name: food.name,
     nutrition_reference_amount: food.nutritionReference?.amount ?? 100,
     nutrition_reference_unit: food.nutritionReference?.unit ?? "g",
-    origin: food.origin,
     protein_grams_per_100g: food.proteinGrams,
     salt_grams_per_100g: food.saltGrams ?? null,
     saturated_fat_grams_per_100g: food.saturatedFatGrams ?? null,
@@ -1553,11 +1494,11 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
         )
       ),
 
-    deleteUnusedUserFood: (foodId) =>
+    deleteUnusedFood: (foodId) =>
       _mapStoreError(
         sql.withTransaction(
           Effect.gen(function* () {
-            const deleted = yield* deleteUnusedUserFoodRows(foodId);
+            const deleted = yield* deleteUnusedFoodRows(foodId);
             if (!Array.isReadonlyArrayNonEmpty(deleted)) return false;
             yield* sql`DELETE FROM food_prices WHERE food_id = ${foodId}`;
             yield* sql`DELETE FROM food_portions WHERE food_id = ${foodId}`;

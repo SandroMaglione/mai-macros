@@ -37,7 +37,7 @@ export const exportForAnalysis = Effect.fn("exportForAnalysis")(function* () {
       Object.entries(data).map(([name, rows]) => [name, rows.length])
     ),
     calculationBasis:
-      "MAI export-time catalog and plans; stored entry multipliers and nutrient corrections. No reconstruction of earlier catalog versions.",
+      "MAI export-time foods and plans; stored entry multipliers. No reconstruction of earlier food versions.",
   };
   const metadataJson = yield* Schema.encodeEffect(json)(metadata);
   const sqlite = yield* database.render({ data, documentation, metadataJson });

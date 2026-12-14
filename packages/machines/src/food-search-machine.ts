@@ -75,18 +75,10 @@ const FoodSearchInputSchema = Schema.Struct({
   usedFoodIds: Schema.optionalKey(Schema.Array(Domain.FoodId)),
 });
 
-export const foodUserOriginOrder = Order.mapInput(
-  Order.Number,
-  (food: Domain.Food) => (food.origin === "user" ? 0 : 1)
-);
 export const foodLowercaseNameOrder = Order.mapInput(
   Order.String,
   (food: Domain.Food) => food.name.toLocaleLowerCase()
 );
-const foodOriginThenNameOrder = Order.combineAll([
-  foodUserOriginOrder,
-  foodLowercaseNameOrder,
-]);
 const foodMacroOrderValueKey = {
   carbs: "carbsGrams",
   calorieDensityHigh: "energyKcal",
@@ -156,7 +148,6 @@ export function filterFoodsByQuery({
           food.category === undefined
             ? undefined
             : getFoodCategoryLabel({ category: food.category }),
-          food.origin === "app-default" ? "pre-installed default" : undefined,
         ]
           .filter((value): value is string => value !== undefined)
           .join(" ")
@@ -169,7 +160,7 @@ export function filterFoodsByQuery({
     : foods;
 }
 
-export function sortFoodsByOriginAndName({
+export function sortFoodsByName({
   foods,
 }: {
   readonly foods: readonly Domain.Food[];
@@ -179,7 +170,7 @@ export function sortFoodsByOriginAndName({
       return _compareFoodsNewestFirst({ left, right });
     }
 
-    return foodOriginThenNameOrder(left, right);
+    return foodLowercaseNameOrder(left, right);
   });
 }
 
@@ -245,11 +236,10 @@ export function sortFoodsByMacroOrder({
   return macroOrder === null
     ? baseOrder === "provided"
       ? foods
-      : sortFoodsByOriginAndName({ foods })
+      : sortFoodsByName({ foods })
     : Array.sort(
         foods,
         Order.combineAll([
-          foodUserOriginOrder,
           Order.mapInput(valueOrder, (food: Domain.Food) => {
             if (macroOrder === "priceHigh" || macroOrder === "priceLow") {
               const currentEuroPrice = food.prices.find(

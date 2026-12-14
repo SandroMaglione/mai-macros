@@ -61,7 +61,7 @@ export const SourceRecord = Schema.Struct({
   ),
 }).annotate({
   description:
-    "Lossless source records for all eight backup collections, including catalog portions, prices, corrections, plans, and selections.",
+    "Lossless source records for all eight backup collections, including food portions, prices, plans, and selections.",
   "x-mai-table": { primaryKey: ["collection", "recordIndex"] },
 });
 
@@ -183,7 +183,7 @@ export const EntryNutrient = Schema.Struct({
   status,
 }).annotate({
   description:
-    "Eight rows per entry. Includes corrections and stored nutrition multipliers. This is the entry-level analysis source; do not add daily summaries to it.",
+    "Eight rows per entry. Includes stored nutrition multipliers. This is the entry-level analysis source; do not add daily summaries to it.",
   "x-mai-table": {
     primaryKey: ["entryId", "nutrient"],
     indexes: [["nutrient"]],

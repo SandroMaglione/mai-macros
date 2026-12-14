@@ -6,7 +6,6 @@ import { Domain, Measurements } from "../src/index.ts";
 const foodInput: typeof Domain.Food.Encoded = {
   id: "9535a059-a61f-42e1-a2e0-35ec87203c24",
   name: "Milk",
-  origin: "user",
   nutritionReference: { amount: 100, unit: "ml" },
   energyKcal: 60,
   proteinGrams: 3,

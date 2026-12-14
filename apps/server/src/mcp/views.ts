@@ -237,7 +237,6 @@ export const foodMatch = (options: {
       name: portion.name,
       size: `${_formatNumber(portion.size.amount)} ${portion.size.unit}`,
     })),
-    createdByOwner: food.origin === "user",
     lastLogged: options.lastLogged,
   };
 };

@@ -28,7 +28,6 @@ const _food = (scoopName: string) =>
   Schema.decodeUnknownEffect(Domain.Food)({
     id: foodId,
     name: "Protein powder",
-    origin: "user",
     energyKcal: 380,
     proteinGrams: 80,
     carbsGrams: 8,

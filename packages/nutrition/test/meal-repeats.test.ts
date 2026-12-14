@@ -564,7 +564,6 @@ describe("MealEntries repeat operations", () => {
           fatGrams: 1,
           id: chickenId,
           name: "Chicken",
-          origin: "user",
           proteinGrams: 23,
           updatedAt: 0,
         });

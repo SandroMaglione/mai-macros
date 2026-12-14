@@ -15,11 +15,9 @@ export const analysisFixture = () => {
         id: foodId,
         name: "Milk · 牛乳",
         brand: "Farm",
-        origin: "user",
         nutritionReference: { amount: 250, unit: "ml" },
-        nutritionCorrections: { proteinGrams: 10 },
         energyKcal: 120,
-        proteinGrams: 8,
+        proteinGrams: 10,
         carbsGrams: 16,
         fatGrams: 5,
         portions: [
@@ -165,7 +163,7 @@ export const analysisFixture = () => {
     formatVersion: 1,
     source: {
       databaseName: "mai",
-      databaseVersion: 13,
+      databaseVersion: 14,
       exportedAt: 1788770000000,
     },
     integrity: {

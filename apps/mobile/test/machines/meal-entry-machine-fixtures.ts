@@ -10,16 +10,13 @@ const planId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 export const makeFood = ({
   id,
   name,
-  origin,
 }: {
   readonly id: string;
   readonly name: string;
-  readonly origin?: "user" | "app-default";
 }) =>
   Schema.decodeEffect(Domain.Food)({
     id,
     name,
-    origin: origin ?? "user",
     energyKcal: 100,
     proteinGrams: 10,
     carbsGrams: 10,

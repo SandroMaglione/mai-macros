@@ -61,7 +61,7 @@ export class NutritionStore extends Context.Service<
       mealIds: readonly MealId[]
     ) => StoreEffect<number>;
 
-    readonly deleteUnusedUserFood: (foodId: FoodId) => StoreEffect<boolean>;
+    readonly deleteUnusedFood: (foodId: FoodId) => StoreEffect<boolean>;
 
     readonly deleteMealEntry: (mealEntryId: MealEntryId) => StoreMutation;
 

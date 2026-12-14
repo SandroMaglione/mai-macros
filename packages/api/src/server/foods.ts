@@ -8,8 +8,6 @@ export const FoodsHandlers = FoodsRpcs.toLayer(
     const foods = yield* Foods;
     return FoodsRpcs.of({
       "Foods.deleteUnused": (input) => foods.deleteUnused({ input }),
-      "Foods.setNutritionCorrections": (input) =>
-        foods.setNutritionCorrections({ input }),
       "Foods.list": () => foods.list(),
       "Foods.get": (input) => foods.get({ input }),
       "Foods.getMany": (input) => foods.getMany({ input }),
