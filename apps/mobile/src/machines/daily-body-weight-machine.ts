@@ -70,6 +70,7 @@ export const DailyBodyWeightStates = Machine.state({
   states: {
     Deleting: {},
     Editing: {},
+    Empty: {},
     Failed: {},
     Loading: {},
     Logged: {},
@@ -139,7 +140,7 @@ export const DailyBodyWeightMachine = Machine.make({
         input: ({ root }) => root.dateKey,
         onDone: {
           branches: [
-            { target: "Editing", update: "root" },
+            { target: "Empty", update: "root" },
             { target: "Logged", update: "root" },
           ],
           resolve: ({ output, root, select }) => {
@@ -152,7 +153,7 @@ export const DailyBodyWeightMachine = Machine.make({
             };
 
             return output.entry === null
-              ? select.target("Editing", { update: { root: data } })
+              ? select.target("Empty", { update: { root: data } })
               : select.target("Logged", { update: { root: data } });
           },
         },
@@ -170,12 +171,12 @@ export const DailyBodyWeightMachine = Machine.make({
         },
       },
     },
-    Logged: {
+    Empty: {
       invoke: {
         src: "reloadWeight",
         input: ({ root }) => root.dateKey,
         onElement: {
-          branches: [{ target: "Editing", update: "root" }, { update: "root" }],
+          branches: [{ target: "Logged", update: "root" }, { update: "root" }],
           resolve: ({ element, root, select }) => {
             const data = {
               ...root,
@@ -185,15 +186,53 @@ export const DailyBodyWeightMachine = Machine.make({
             };
 
             return element.entry === null
-              ? select.target("Editing", { update: { root: data } })
+              ? select.update({ root: data })
+              : select.target("Logged", { update: { root: data } });
+          },
+        },
+        onDone: { stay: true },
+      },
+      on: {
+        Edit: {
+          target: "Editing",
+          update: {
+            root: ({ root }) => ({ ...root, message: null, weightInput: "" }),
+          },
+        },
+      },
+    },
+    Logged: {
+      invoke: {
+        src: "reloadWeight",
+        input: ({ root }) => root.dateKey,
+        onElement: {
+          branches: [{ target: "Empty", update: "root" }, { update: "root" }],
+          resolve: ({ element, root, select }) => {
+            const data = {
+              ...root,
+              entry: element.entry,
+              previousEntry: element.previousEntry,
+              weightInput: _entryInput({ entry: element.entry }),
+            };
+
+            return element.entry === null
+              ? select.target("Empty", { update: { root: data } })
               : select.update({ root: data });
           },
         },
         onDone: { stay: true },
       },
       on: {
-        DeleteWeight: { target: "Deleting" },
-        Edit: { target: "Editing" },
+        Edit: {
+          target: "Editing",
+          update: {
+            root: ({ root }) => ({
+              ...root,
+              message: null,
+              weightInput: _entryInput({ entry: root.entry }),
+            }),
+          },
+        },
       },
     },
     Editing: {
@@ -201,42 +240,32 @@ export const DailyBodyWeightMachine = Machine.make({
         src: "reloadWeight",
         input: ({ root }) => root.dateKey,
         onElement: {
-          branches: [{ target: "Logged", update: "root" }, { update: "root" }],
-          resolve: ({ element, root, select }) =>
-            root.entry === null &&
-            root.weightInput.trim() === "" &&
-            element.entry !== null
-              ? select.target("Logged", {
-                  update: {
-                    root: {
-                      ...root,
-                      entry: element.entry,
-                      message: null,
-                      previousEntry: element.previousEntry,
-                      weightInput: _entryInput({ entry: element.entry }),
-                    },
-                  },
-                })
-              : select.update({
-                  root: {
-                    ...root,
-                    entry: element.entry,
-                    previousEntry: element.previousEntry,
-                  },
-                }),
+          update: {
+            root: ({ element, root }) => ({
+              ...root,
+              entry: element.entry,
+              previousEntry: element.previousEntry,
+            }),
+          },
         },
         onDone: { stay: true },
       },
       on: {
         CancelEdit: {
-          target: "Logged",
-          guard: ({ root }) => root.entry !== null,
-          update: {
-            root: ({ root }) => ({
+          branches: [
+            { target: "Empty", update: "root" },
+            { target: "Logged", update: "root" },
+          ],
+          resolve: ({ root, select }) => {
+            const data = {
               ...root,
               message: null,
               weightInput: _entryInput({ entry: root.entry }),
-            }),
+            };
+
+            return root.entry === null
+              ? select.target("Empty", { update: { root: data } })
+              : select.target("Logged", { update: { root: data } });
           },
         },
         ChangeWeight: {
@@ -310,7 +339,7 @@ export const DailyBodyWeightMachine = Machine.make({
         src: "deleteWeight",
         input: ({ root }) => root.dateKey,
         onDone: {
-          target: "Editing",
+          target: "Empty",
           update: {
             root: ({ root }) => ({
               ...root,
@@ -321,7 +350,7 @@ export const DailyBodyWeightMachine = Machine.make({
           },
         },
         onFailure: {
-          target: "Logged",
+          target: "Editing",
           update: {
             root: ({ error, root }) => ({
               ...root,

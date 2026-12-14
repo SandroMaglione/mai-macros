@@ -97,6 +97,7 @@ export const WeekPeriodEvents = Machine.events({
   NextWeek: {},
   PreviousWeek: {},
   Refresh: {},
+  ShowDate: { dateKey: Domain.DateKey },
 });
 
 export const WeekPeriodMachine = Machine.make({
@@ -160,6 +161,14 @@ export const WeekPeriodMachine = Machine.make({
           target: "Week",
           reenter: true,
           data: ({ state }) => ({ weekOffset: state.weekOffset - 1 }),
+        },
+        ShowDate: {
+          target: "Week",
+          reenter: true,
+          data: { weekOffset: 0 },
+          update: {
+            root: ({ event }) => ({ anchorDateKey: event.dateKey }),
+          },
         },
       },
       states: {
