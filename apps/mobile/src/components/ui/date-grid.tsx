@@ -40,6 +40,7 @@ export function DateGrid({
           icon={ChevronLeft}
           onPress={onPreviousMonth}
           size="regular"
+          variant="ghost"
         />
         <Text accessibilityRole="header" style={styles.monthLabel}>
           {monthTitleLabel({ dateKey: monthStartDateKey })}
@@ -49,6 +50,7 @@ export function DateGrid({
           icon={ChevronRight}
           onPress={onNextMonth}
           size="regular"
+          variant="ghost"
         />
       </View>
       <View style={styles.grid}>
