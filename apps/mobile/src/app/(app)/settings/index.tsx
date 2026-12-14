@@ -1,5 +1,5 @@
 import { IconTile } from "@/components/ui/icon-tile";
-import { ListRow } from "@/components/ui/list-row";
+import { Row } from "@/components/ui/row";
 import { Page } from "@/components/ui/page";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { dayBackLabel } from "@/lib/date-labels";
@@ -48,7 +48,7 @@ export default function SettingsScreen() {
       title="Settings"
     >
       <View>
-        <ListRow
+        <Row
           accessibilityLabel="Meal plans"
           detail="Targets and meals of each day"
           divider={false}
@@ -64,7 +64,7 @@ export default function SettingsScreen() {
           }}
           title="Meal plans"
         />
-        <ListRow
+        <Row
           accessibilityLabel="Activity"
           detail="Who changed your log, with undo"
           divider
@@ -74,7 +74,7 @@ export default function SettingsScreen() {
           }}
           title="Activity"
         />
-        <ListRow
+        <Row
           accessibilityLabel="Account"
           detail="Connected apps, tokens and sign-in"
           divider
@@ -84,7 +84,7 @@ export default function SettingsScreen() {
           }}
           title="Account"
         />
-        <ListRow
+        <Row
           accessibilityLabel="Data and backup"
           detail="Export, import and old phone data"
           divider

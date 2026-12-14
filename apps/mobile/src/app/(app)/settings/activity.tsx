@@ -1,6 +1,6 @@
 import { Group } from "@/components/ui/group";
 import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
-import { ListRow } from "@/components/ui/list-row";
+import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
@@ -186,7 +186,7 @@ function ActivityRow({
     .join(" · ");
 
   return (
-    <ListRow
+    <Row
       accessibilityLabel={`${headline.title}. ${headline.detail ?? ""}. ${who}.${state === null ? "" : ` ${state}.`}`}
       below={
         notice === null ? null : (

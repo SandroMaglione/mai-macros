@@ -1,15 +1,14 @@
-import { DayWeightRow } from "@/components/body-weight/day-weight-row";
+import { DayWeightChip } from "@/components/body-weight/day-weight-chip";
 import { ConnectionHint } from "@/components/home/connection-hint";
 import { HomeScreen } from "@/components/home/home-screen";
+import { PeriodNavigator } from "@/components/home/period-navigator";
+import { DaySummary } from "@/components/nutrition/day-summary";
 import { DeviceDataOfferBanner } from "@/components/session/device-data-offer-banner";
 import { Button } from "@/components/ui/button";
-import { CalorieArc } from "@/components/ui/calorie-arc";
-import { DateStepper } from "@/components/ui/date-stepper";
 import { LoadingView } from "@/components/ui/loading-view";
-import { MacroBar } from "@/components/ui/macro-bar";
-import { MealRow } from "@/components/ui/meal-row";
 import { MetricChip, MetricChipAction } from "@/components/ui/metric-chip";
 import { Notice } from "@/components/ui/notice";
+import { Row, RowAdd } from "@/components/ui/row";
 import { useMachine } from "@/hooks/use-machine";
 import { shiftDateKey, todayDateKey } from "@/lib/date-keys";
 import { dayTitleLabel } from "@/lib/date-labels";
@@ -18,41 +17,18 @@ import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
 import { mealEntriesEnergyAmount } from "@/lib/meal-labels";
 import { TodayMachine } from "@/machines/today-machine";
 import {
-  formatNutrientAmount,
-  nutrientTotalDisplay,
-} from "@/lib/nutrient-total-display";
-import {
   DailyLogRouteEvents,
   DailyLogRouteMachine,
   DailyLogRouteStates,
   type DailyLogViewData,
 } from "@/machines/daily-log-machine";
-import { color, macroColors, spacing, textStyle } from "@/theme/tokens";
+import { color, spacing } from "@/theme/tokens";
 import * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
 import { Array, Option, Schema } from "effect";
 import { router } from "expo-router";
-import {
-  ArrowDown,
-  ArrowUp,
-  Droplet,
-  ListChecks,
-  Plus,
-} from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
-
-const macroNutrients = [
-  { key: "protein", label: "Protein", name: "proteinGrams" },
-  { key: "carbs", label: "Carbs", name: "carbsGrams" },
-  { key: "fat", label: "Fat", name: "fatGrams" },
-] as const;
-
-const secondaryNutrients = [
-  { name: "fiberGrams", label: "Fiber" },
-  { name: "sugarGrams", label: "Sugar" },
-  { name: "saturatedFatGrams", label: "Sat fat" },
-  { name: "saltGrams", label: "Salt" },
-] as const;
+import { ChevronRight, Droplet, Plus, RotateCcw } from "lucide-react-native";
+import { StyleSheet, View } from "react-native";
 
 export function DailyLogRoute({
   dateKey,
@@ -66,9 +42,11 @@ export function DailyLogRoute({
 
   if (routeState.path === "Loading" || routeState.path === "Redirected") {
     return (
-      <HomeScreen anchorDateKey={dateKey} period="today">
-        <DayStepper dateKey={dateKey} />
-        <View style={styles.centered}>
+      <HomeScreen
+        anchorDateKey={dateKey}
+        header={<DayHeader dateKey={dateKey} />}
+      >
+        <View style={styles.status}>
           <LoadingView message="Loading the day" />
         </View>
       </HomeScreen>
@@ -77,15 +55,18 @@ export function DailyLogRoute({
 
   if (routeState.path === "Failed") {
     return (
-      <HomeScreen anchorDateKey={dateKey} period="today">
-        <DayStepper dateKey={dateKey} />
-        <View style={styles.centered}>
+      <HomeScreen
+        anchorDateKey={dateKey}
+        header={<DayHeader dateKey={dateKey} />}
+      >
+        <View style={styles.status}>
           <Notice
             message={routeState.value.message}
-            title="Daily log unavailable"
+            title="Day unavailable"
             tone="danger"
           />
           <Button
+            icon={RotateCcw}
             onPress={() => {
               send(DailyLogRouteEvents.Reload());
             }}
@@ -162,11 +143,16 @@ function DailyLogView({
   });
   const dayMode = data.dailyLog?.mode ?? "eating";
   const waterServings = data.dailyLog?.waterServings ?? null;
+  const waterLitres =
+    waterServings === null
+      ? null
+      : formatNumber({ maximumFractionDigits: 2, value: waterServings / 4 });
 
   return (
-    <HomeScreen anchorDateKey={data.dateKey} period="today">
-      <DayStepper dateKey={data.dateKey} />
-
+    <HomeScreen
+      anchorDateKey={data.dateKey}
+      header={<DayHeader dateKey={data.dateKey} />}
+    >
       <ConnectionHint />
 
       {notice === null ? null : (
@@ -175,81 +161,23 @@ function DailyLogView({
 
       <DeviceDataOfferBanner />
 
-      {dayMode === "eating" ? null : (
-        <View style={styles.modeRow}>
-          <Text
-            style={[
-              styles.modeTag,
-              dayMode === "fasting" ? styles.modeFasting : styles.modeSkipped,
-            ]}
-          >
-            {dayMode === "fasting" ? "Fasting day" : "Not recorded"}
-            <Text style={styles.modeHint}> · not counted</Text>
-          </Text>
-        </View>
-      )}
-
-      <View style={styles.arc}>
-        <EnergyArc dayMode={dayMode} nutrition={nutrition} plan={data.plan} />
-      </View>
-
-      <View style={styles.macros}>
-        {macroNutrients.map(({ key, label, name }) => {
-          const planTarget = Reporting.getPlanNutrientTarget({
-            nutrientName: name,
-            plan: data.plan,
-          });
-          const target =
-            planTarget === undefined || planTarget.amount <= 0
-              ? undefined
-              : planTarget;
-          const display = nutrientTotalDisplay({ name, nutrition, target });
-          const targetAmount =
-            target === undefined
-              ? null
-              : formatNutrientAmount({
-                  maximumFractionDigits: 0,
-                  value: target.amount,
-                });
-
-          return (
-            <MacroBar
-              accessibilityLabel={`${label} ${display.amount} grams${targetAmount === null ? "" : ` of ${targetAmount}`}${display.targetState === "over" ? ", over target" : ""}`}
-              amount={display.amount}
-              colorValue={macroColors[key]}
-              estimated={display.estimatedAmount}
-              key={name}
-              label={label}
-              over={display.targetState === "over"}
-              target={target?.amount}
-              targetLabel={
-                targetAmount === null
-                  ? display.unknown
-                    ? ""
-                    : " g"
-                  : ` / ${targetAmount} g`
-              }
-              total={display.value}
-            />
-          );
-        })}
-      </View>
+      <DaySummary mode={dayMode} nutrition={nutrition} plan={data.plan} />
 
       <View style={styles.metrics}>
-        <DayWeightRow dateKey={data.dateKey} key={data.dateKey} />
+        <DayWeightChip
+          dateKey={data.dateKey}
+          key={data.dateKey}
+          style={styles.metric}
+        />
         <MetricChip
           accessibilityHint="Opens the day details, where water can be lowered or cleared"
           accessibilityLabel={
-            waterServings === null
+            waterLitres === null
               ? "Water not recorded"
-              : `Water ${formatNumber({ maximumFractionDigits: 2, value: waterServings / 4 })} litres`
+              : `Water ${waterLitres} litres`
           }
           icon={Droplet}
-          label={
-            waterServings === null
-              ? "Water"
-              : `${formatNumber({ maximumFractionDigits: 2, value: waterServings / 4 })} L`
-          }
+          label={waterLitres === null ? "Water" : `${waterLitres} L`}
           onPress={() => {
             router.push({
               pathname: "/days/[dateKey]/details",
@@ -272,11 +200,6 @@ function DailyLogView({
             />
           }
         />
-        <OffTargetNutrients
-          dateKey={data.dateKey}
-          nutrition={nutrition}
-          plan={data.plan}
-        />
       </View>
 
       <View style={styles.meals}>
@@ -289,7 +212,7 @@ function DailyLogView({
             : null;
 
           return (
-            <MealRow
+            <Row
               accessibilityHint={
                 energy === null
                   ? "Opens the meal to add food"
@@ -300,16 +223,17 @@ function DailyLogView({
                   ? `${meal.name}, nothing logged`
                   : `${meal.name}, ${energy} kilocalories`
               }
-              disabled={false}
               divider={index > 0}
               key={meal.id}
-              name={meal.name}
               onPress={() => {
                 router.push({
                   pathname: "/days/[dateKey]/meals/[meal]",
                   params: { dateKey: data.dateKey, meal: meal.id },
                 });
               }}
+              title={meal.name}
+              trailing={energy === null ? <RowAdd /> : undefined}
+              chevron={energy === null ? "none" : "right"}
               unit="kcal"
               value={energy}
             />
@@ -319,7 +243,6 @@ function DailyLogView({
 
       <Button
         accessibilityHint="Opens water, day mode, plan and every nutrient"
-        icon={ListChecks}
         onPress={() => {
           router.push({
             pathname: "/days/[dateKey]/details",
@@ -327,6 +250,7 @@ function DailyLogView({
           });
         }}
         style={styles.details}
+        trailingIcon={ChevronRight}
         variant="secondary"
       >
         Day details
@@ -335,160 +259,38 @@ function DailyLogView({
   );
 }
 
-function EnergyArc({
-  dayMode,
-  nutrition,
-  plan,
-}: {
-  readonly dayMode: Domain.DailyLogMode;
-  readonly nutrition: Reporting.MealEntriesNutrientTotals;
-  readonly plan: Domain.Plan;
-}) {
-  const target = Reporting.getPlanNutrientTarget({
-    nutrientName: "energyKcal",
-    plan,
-  });
-  const eaten = nutrientTotalDisplay({ name: "energyKcal", nutrition });
-
-  if (target === undefined || target.amount <= 0) {
-    return (
-      <CalorieArc
-        accessibilityLabel={`${eaten.amount} kilocalories eaten, no calorie target`}
-        caption="No calorie target"
-        label="kcal eaten"
-        progress={null}
-        tone="muted"
-        value={eaten.amount}
-      />
-    );
-  }
-
-  const remaining = nutrientTotalDisplay({
-    mode: "remaining",
-    name: "energyKcal",
-    nutrition,
-    target,
-  });
-  const over =
-    Reporting.remainingNutrientTargetAmount({
-      target,
-      value: nutrition.totals.energyKcal,
-    }) < 0;
-  const targetLabel = formatNumber({
-    maximumFractionDigits: 0,
-    value: target.amount,
-  });
-  const value = remaining.amount.replace("-", "");
-
+function DayHeader({ dateKey }: { readonly dateKey: Domain.DateKey }) {
   return (
-    <CalorieArc
-      accessibilityLabel={`${value} kilocalories ${over ? "over" : "left"}, ${eaten.amount} of ${targetLabel} eaten`}
-      caption={`${eaten.amount} of ${targetLabel}`}
-      label={over ? "kcal over" : "kcal left"}
-      progress={eaten.value / target.amount}
-      tone={dayMode === "eating" ? (over ? "over" : "normal") : "muted"}
-      value={value}
-    />
-  );
-}
-
-function OffTargetNutrients({
-  dateKey,
-  nutrition,
-  plan,
-}: {
-  readonly dateKey: Domain.DateKey;
-  readonly nutrition: Reporting.MealEntriesNutrientTotals;
-  readonly plan: Domain.Plan;
-}) {
-  if (nutrition.entriesCount === 0) {
-    return null;
-  }
-
-  return secondaryNutrients.flatMap(({ label, name }) => {
-    const target = Reporting.getPlanNutrientTarget({
-      nutrientName: name,
-      plan,
-    });
-
-    if (
-      target === undefined ||
-      nutrientTotalDisplay({ name, nutrition, target }).unknown
-    ) {
-      return [];
-    }
-
-    const evaluation = Reporting.evaluateNutrientTarget({
-      target,
-      value: nutrition.totals[name],
-    });
-
-    if (evaluation.status !== "above" && evaluation.status !== "below") {
-      return [];
-    }
-
-    const bound =
-      evaluation.status === "above"
-        ? (target.upperBound ?? target.amount)
-        : (target.lowerBound ?? target.amount);
-    const difference = formatNutrientAmount({
-      value: Math.abs(nutrition.totals[name] - bound),
-    });
-    const above = evaluation.status === "above";
-
-    return [
-      <MetricChip
-        accessibilityHint="Opens the day details with every nutrient"
-        accessibilityLabel={`${label} ${difference} grams ${above ? "over" : "under"} target`}
-        icon={above ? ArrowUp : ArrowDown}
-        key={name}
-        label={`${label} ${above ? "+" : "−"}${difference} g`}
-        onPress={() => {
+    <PeriodNavigator
+      anchorDateKey={dateKey}
+      next={{
+        accessibilityLabel: "Next day",
+        onPress: () => {
           router.push({
-            pathname: "/days/[dateKey]/details",
-            params: { dateKey },
+            pathname: "/days/[dateKey]",
+            params: { dateKey: shiftDateKey({ dateKey, days: 1 }) },
           });
-        }}
-        style={styles.metric}
-        tone={above ? "warm" : "neutral"}
-      />,
-    ];
-  });
-}
-
-function DayStepper({ dateKey }: { readonly dateKey: Domain.DateKey }) {
-  const isToday = dateKey === todayDateKey();
-
-  return (
-    <DateStepper
-      accessibilityHint={isToday ? undefined : "Goes to today"}
-      label={dayTitleLabel({ dateKey })}
-      nextLabel="Next day"
-      onNext={() => {
-        router.push({
-          pathname: "/days/[dateKey]",
-          params: { dateKey: shiftDateKey({ dateKey, days: 1 }) },
-        });
+        },
       }}
-      onPressLabel={() => {
-        if (!isToday) router.push("/");
+      period="today"
+      previous={{
+        accessibilityLabel: "Previous day",
+        onPress: () => {
+          router.push({
+            pathname: "/days/[dateKey]",
+            params: { dateKey: shiftDateKey({ dateKey, days: -1 }) },
+          });
+        },
       }}
-      onPrevious={() => {
-        router.push({
-          pathname: "/days/[dateKey]",
-          params: { dateKey: shiftDateKey({ dateKey, days: -1 }) },
-        });
-      }}
-      previousLabel="Previous day"
+      title={dayTitleLabel({ dateKey })}
     />
   );
 }
 
 const styles = StyleSheet.create({
-  centered: {
-    flex: 1,
-    justifyContent: "center",
-    gap: spacing.lg,
+  status: {
+    gap: spacing.md,
+    marginTop: spacing.xxxl,
   },
   fallback: {
     flex: 1,
@@ -497,52 +299,21 @@ const styles = StyleSheet.create({
     backgroundColor: color.bg,
   },
   notice: {
-    marginBottom: spacing.md,
-  },
-  modeRow: {
-    alignItems: "center",
-    marginTop: spacing.xs,
-  },
-  modeTag: {
-    ...textStyle.caption,
-    overflow: "hidden",
-    borderRadius: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-  },
-  modeFasting: {
-    backgroundColor: color.coolSoft,
-    color: color.cool,
-  },
-  modeSkipped: {
-    backgroundColor: color.notRecordedBg,
-    color: color.notRecordedText,
-  },
-  modeHint: {
-    color: color.textMuted,
-  },
-  arc: {
-    marginTop: spacing.xl,
-  },
-  macros: {
-    flexDirection: "row",
-    gap: spacing.xl,
-    marginTop: spacing.xxl,
+    marginTop: spacing.md,
   },
   metrics: {
     flexDirection: "row",
-    flexWrap: "wrap",
     gap: spacing.md,
-    marginTop: spacing.huge,
+    marginTop: spacing.lg,
   },
   metric: {
-    flexBasis: "40%",
-    flexGrow: 1,
+    minWidth: 0,
+    flex: 1,
   },
   meals: {
-    marginTop: spacing.xxxl,
+    marginTop: spacing.xxl,
   },
   details: {
-    marginTop: spacing.xxxl,
+    marginTop: spacing.xl,
   },
 });

@@ -11,7 +11,8 @@ import {
   PeriodNoPlans,
 } from "@/components/home/period-ui";
 import { AppScreen } from "@/components/ui/app-screen";
-import { CompactToggle } from "@/components/ui/compact-toggle";
+import { Row } from "@/components/ui/row";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
@@ -30,9 +31,8 @@ import {
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Option, Schema } from "effect";
 import { router, useRouter } from "expo-router";
-import { ChartColumn, TrendingUp } from "lucide-react-native";
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, Switch, View } from "react-native";
 
 type InsightRangeDayCount = typeof InsightRangeDayCount.Type;
 
@@ -102,34 +102,32 @@ export default function InsightsScreen() {
           chartKind={view.chartKind}
           controls={
             <>
-              <CompactToggle
-                value={view.chartKind}
+              <SegmentedControl
+                accessibilityRole="radiogroup"
                 onSelect={(chartKind) => {
                   send(InsightsViewEvents.SelectChartKind({ chartKind }));
                 }}
                 options={[
-                  { value: "daily", label: "Daily bars", icon: ChartColumn },
-                  { value: "trend", label: "Trend chart", icon: TrendingUp },
+                  { value: "daily", label: "Daily" },
+                  { value: "trend", label: "Trend" },
                 ]}
+                selected={view.chartKind}
+                style={styles.control}
+                tone="neutral"
               />
-              <CompactToggle
-                value={view.includeEstimates ? "estimates" : "recorded"}
-                onSelect={(value) => {
-                  if ((value === "estimates") !== view.includeEstimates)
-                    send(InsightsViewEvents.ToggleEstimates());
-                }}
-                options={[
-                  {
-                    value: "estimates",
-                    label: "Include estimates",
-                    symbol: "≈",
-                  },
-                  {
-                    value: "recorded",
-                    label: "Recorded values only",
-                    symbol: "=",
-                  },
-                ]}
+              <Row
+                divider={false}
+                title="Include estimates"
+                trailing={
+                  <Switch
+                    accessibilityLabel="Include estimates"
+                    onValueChange={() => {
+                      send(InsightsViewEvents.ToggleEstimates());
+                    }}
+                    trackColor={{ true: color.accent }}
+                    value={view.includeEstimates}
+                  />
+                }
               />
             </>
           }
@@ -142,23 +140,18 @@ export default function InsightsScreen() {
         <BodyWeightPanel
           chartKind={view.weightChartKind}
           controls={
-            <CompactToggle
-              value={view.weightChartKind}
+            <SegmentedControl
+              accessibilityRole="radiogroup"
               onSelect={(chartKind) => {
                 send(InsightsViewEvents.SelectWeightChartKind({ chartKind }));
               }}
               options={[
-                {
-                  value: "trend",
-                  label: "Show weight trend chart",
-                  icon: TrendingUp,
-                },
-                {
-                  value: "change",
-                  label: "Show weights compared with the average",
-                  icon: ChartColumn,
-                },
+                { value: "trend", label: "Trend" },
+                { value: "change", label: "Vs average" },
               ]}
+              selected={view.weightChartKind}
+              style={styles.control}
+              tone="neutral"
             />
           }
           key={`weight-${rangeKey}`}
@@ -238,6 +231,9 @@ function NutritionInsightsPanel({
 }
 
 const styles = StyleSheet.create({
+  control: {
+    alignSelf: "stretch",
+  },
   content: {
     paddingHorizontal: spacing.gutter,
     paddingBottom: spacing.xxxl,

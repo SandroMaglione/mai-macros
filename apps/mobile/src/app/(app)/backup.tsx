@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Group } from "@/components/ui/group";
 import { IconTile } from "@/components/ui/icon-tile";
-import { ListRow } from "@/components/ui/list-row";
+import { Row } from "@/components/ui/row";
 import { LoadingOverlay } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
@@ -41,7 +41,7 @@ export default function BackupScreen() {
       <ExportBackupSection />
       <ImportBackupSection />
       <Group lined title="This phone">
-        <ListRow
+        <Row
           accessibilityHint="Opens the upload of data recorded on this phone before it used the server"
           detail="Data recorded before this phone used the server"
           divider={false}

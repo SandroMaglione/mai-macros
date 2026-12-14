@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Group } from "@/components/ui/group";
 import { IconTile } from "@/components/ui/icon-tile";
-import { ListRow } from "@/components/ui/list-row";
+import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
@@ -176,7 +176,7 @@ function AccountContent({
               const pending = Option.contains(pendingDisconnect, app.id);
 
               return (
-                <ListRow
+                <Row
                   below={
                     pending ? (
                       <ConfirmRemoval
@@ -359,7 +359,7 @@ function AccountContent({
             const own = credential.id === account.profile.caller.id;
 
             return own ? (
-              <ListRow
+              <Row
                 detail="This phone"
                 divider={index > 0}
                 key={credential.id}
@@ -420,7 +420,7 @@ function CredentialRow({
   readonly onConfirm: () => void;
 }) {
   return (
-    <ListRow
+    <Row
       below={
         confirming ? (
           <ConfirmRemoval

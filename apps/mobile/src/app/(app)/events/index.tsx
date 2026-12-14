@@ -1,9 +1,9 @@
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
+import { Sheet } from "@/components/ui/sheet";
 import { Field } from "@/components/ui/field";
 import { Group } from "@/components/ui/group";
 import { iconTileSize } from "@/components/ui/icon-tile";
-import { ListRow } from "@/components/ui/list-row";
+import { Row } from "@/components/ui/row";
 import { LoadingOverlay, LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
 import { Page, type PageBack } from "@/components/ui/page";
@@ -668,7 +668,7 @@ function DayEventPickerDialog({
   const total = selections.reduce((sum, selection) => sum + selection.count, 0);
 
   return (
-    <Dialog
+    <Sheet
       actions={
         <>
           <Button
@@ -775,7 +775,7 @@ function DayEventPickerDialog({
           );
         })}
       </ScrollView>
-    </Dialog>
+    </Sheet>
   );
 }
 
@@ -826,7 +826,7 @@ function EventDetailsDialog({
   readonly recordedEvents: readonly EventDomain.RecordedEvent[];
 }) {
   return (
-    <Dialog
+    <Sheet
       actions={
         <Button
           disabled={busy}
@@ -844,7 +844,7 @@ function EventDetailsDialog({
     >
       <ScrollView style={styles.dialogScroll}>
         {recordedEvents.map((recordedEvent, index) => (
-          <ListRow
+          <Row
             detail={
               EventTrackerViewModel.formatOccurrenceTime({ recordedEvent }) ??
               "No exact time"
@@ -880,7 +880,7 @@ function EventDetailsDialog({
           />
         ))}
       </ScrollView>
-    </Dialog>
+    </Sheet>
   );
 }
 
@@ -1086,7 +1086,7 @@ function RecordableEventRow({
   readonly selected: boolean;
 }) {
   return (
-    <ListRow
+    <Row
       accessibilityHint={`Edits ${recordableEvent.name}`}
       accessibilityLabel={`${recordableEvent.name}, ${archived ? "archived" : "active"}${selected ? ", editing" : ""}`}
       detail={selected ? "Editing above" : undefined}

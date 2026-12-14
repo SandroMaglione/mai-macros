@@ -2,7 +2,7 @@ import { FoodPriceFields } from "@/components/nutrition/food-price-fields";
 import { Button } from "@/components/ui/button";
 import { Group } from "@/components/ui/group";
 import { IconTile } from "@/components/ui/icon-tile";
-import { ListRow } from "@/components/ui/list-row";
+import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
@@ -218,7 +218,7 @@ function FoodPricesScreen({ data }: { readonly data: FoodPricesData }) {
         <Group title="All prices">
           <View>
             {food.prices.map((price, index) => (
-              <ListRow
+              <Row
                 accessibilityHint="Opens the price to change or delete it"
                 accessibilityLabel={`${_priceLabel(price)}, added ${_addedAt(price)}${price.isCurrent ? ", current" : ""}`}
                 detail={`Added ${_addedAt(price)}`}

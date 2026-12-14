@@ -1,10 +1,10 @@
 import { MeasurementUnitSelect } from "@/components/nutrition/measurement-unit-select";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
+import { Sheet } from "@/components/ui/sheet";
 import { Field, NumberField } from "@/components/ui/field";
 import { Group } from "@/components/ui/group";
 import { IconTile } from "@/components/ui/icon-tile";
-import { ListRow } from "@/components/ui/list-row";
+import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
@@ -27,14 +27,7 @@ import { color, spacing, textStyle } from "@/theme/tokens";
 import { Domain, Foods } from "@mai/nutrition";
 import { Array, Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import {
-  CopyPlus,
-  Plus,
-  Ruler,
-  Save,
-  ShieldAlert,
-  Trash2,
-} from "lucide-react-native";
+import { CopyPlus, Plus, Ruler, Save, Trash2 } from "lucide-react-native";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 
 const RouteParams = Schema.Struct({ id: Domain.FoodId });
@@ -158,7 +151,7 @@ function FoodPortionsScreen({ data }: { readonly data: FoodPortionsData }) {
               );
               const usedCount = portionUsage?.mealEntryCount ?? 0;
               return (
-                <ListRow
+                <Row
                   accessibilityHint={
                     usedCount > 0
                       ? "Opens the portion to change it everywhere it is used"
@@ -496,7 +489,7 @@ function ConfirmationDialog({
   readonly visible: boolean;
 }) {
   return (
-    <Dialog
+    <Sheet
       actions={
         <>
           <Button onPress={onCancel} style={styles.action} variant="secondary">
@@ -507,7 +500,6 @@ function ConfirmationDialog({
           </Button>
         </>
       }
-      icon={{ icon: ShieldAlert, tone: "warm" }}
       onDismiss={onCancel}
       title={title}
       visible={visible}
@@ -515,7 +507,7 @@ function ConfirmationDialog({
       <ScrollView style={styles.dialogScroll}>
         <Text style={styles.dialogMessage}>{message}</Text>
       </ScrollView>
-    </Dialog>
+    </Sheet>
   );
 }
 
@@ -535,7 +527,7 @@ function ReviewDialog({
   readonly visible: boolean;
 }) {
   return (
-    <Dialog
+    <Sheet
       actions={
         <>
           <Button
@@ -557,7 +549,6 @@ function ReviewDialog({
           </Button>
         </>
       }
-      icon={{ icon: ShieldAlert, tone: "warm" }}
       onDismiss={loading ? null : onCancel}
       subtitle={
         usage.mealEntryCount === 0
@@ -577,7 +568,7 @@ function ReviewDialog({
           </Text>
         ))}
       </ScrollView>
-    </Dialog>
+    </Sheet>
   );
 }
 
