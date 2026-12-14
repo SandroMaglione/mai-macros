@@ -18,7 +18,7 @@ export function Surface({
   tone = "default",
 }: {
   readonly children: ReactNode;
-  readonly padded?: boolean;
+  readonly padded?: boolean | "rows";
   readonly style?: StyleProp<ViewStyle>;
   readonly tone?: SurfaceTone;
 }) {
@@ -26,7 +26,7 @@ export function Surface({
     <View
       style={[
         styles.root,
-        padded ? styles.padded : null,
+        padded === "rows" ? styles.rows : padded ? styles.padded : null,
         { backgroundColor: surfaceTones[tone] },
         style,
       ]}
@@ -44,5 +44,8 @@ const styles = StyleSheet.create({
   padded: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
+  },
+  rows: {
+    paddingHorizontal: spacing.lg,
   },
 });

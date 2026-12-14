@@ -11,15 +11,8 @@ import {
 } from "react-native";
 
 const chipTones = {
-  neutral: { background: color.surface, icon: color.cool, text: color.text },
   warm: { background: color.warmSoft, icon: color.warm, text: color.warm },
   cool: { background: color.coolSoft, icon: color.cool, text: color.text },
-  violet: {
-    background: color.notRecordedBg,
-    icon: color.notRecordedText,
-    text: color.notRecordedText,
-  },
-  ok: { background: color.okSoft, icon: color.ok, text: color.ok },
 } as const;
 
 export type MetricChipTone = keyof typeof chipTones;
@@ -32,7 +25,7 @@ export function MetricChip({
   label,
   onPress,
   style,
-  tone = "neutral",
+  tone,
   trailing,
 }: {
   readonly accessibilityHint?: string;
@@ -42,18 +35,22 @@ export function MetricChip({
   readonly label: string;
   readonly onPress?: () => void;
   readonly style?: StyleProp<ViewStyle>;
-  readonly tone?: MetricChipTone;
+  readonly tone: MetricChipTone;
   readonly trailing?: ReactNode;
 }) {
   const palette = chipTones[tone];
   const content = (
     <>
-      <Icon color={palette.icon} size={18} strokeWidth={1.9} />
+      <Icon color={palette.icon} size={20} strokeWidth={1.9} />
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit
         minimumFontScale={0.75}
-        style={[styles.label, { color: palette.text }]}
+        style={[
+          styles.label,
+          { color: palette.text },
+          trailing === undefined ? null : styles.labelFill,
+        ]}
       >
         {label}
       </Text>
@@ -95,13 +92,13 @@ export function MetricChipAction({
   disabled,
   icon: Icon,
   onPress,
-  tone = "neutral",
+  tone,
 }: {
   readonly accessibilityLabel: string;
   readonly disabled: boolean;
   readonly icon: LucideIcon;
   readonly onPress: () => void;
-  readonly tone?: MetricChipTone;
+  readonly tone: MetricChipTone;
 }) {
   return (
     <Pressable
@@ -136,17 +133,20 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
+    gap: spacing.sm + 1,
+    paddingHorizontal: spacing.md + 2,
   },
   label: {
-    ...textStyle.small,
+    ...textStyle.bodyStrong,
     flexShrink: 1,
-    fontWeight: textStyle.bodyStrong.fontWeight,
     fontVariant: ["tabular-nums"],
+  },
+  labelFill: {
+    flex: 1,
   },
   action: {
     width: layout.minTapTarget + spacing.xs,
+    minHeight: layout.controlHeight,
     alignItems: "center",
     justifyContent: "center",
     borderLeftWidth: StyleSheet.hairlineWidth * 2,

@@ -1,116 +1,156 @@
-import {
-  color,
-  estimatedNutrientOpacity,
-  layout,
-  radius,
-} from "@/theme/tokens";
+import { color, layout, radius } from "@/theme/tokens";
+import type { Reporting } from "@mai/nutrition";
 import { StyleSheet, View } from "react-native";
+import Svg, { Defs, Line, Pattern, Rect } from "react-native-svg";
+
+const meterSizes = {
+  energy: { height: 16, radius: radius.xs, tick: 26 },
+  macro: { height: layout.meterHeight, radius: radius.xs / 2, tick: 16 },
+} as const;
+
+export type TargetMeterSize = keyof typeof meterSizes;
 
 export function TargetMeter({
   colorValue,
   estimated,
+  size = "macro",
   target,
   total,
 }: {
   readonly colorValue: string;
   readonly estimated: number;
-  readonly target: number | undefined;
+  readonly size?: TargetMeterSize;
+  readonly target: Reporting.NutrientTarget | undefined;
   readonly total: number;
 }) {
-  const goal = target !== undefined && target > 0 ? target : undefined;
+  if (target === undefined || target.amount <= 0) {
+    return null;
+  }
+
+  const dimensions = meterSizes[size];
+  const goal = target.amount;
   const consumed = Math.max(0, total);
-  const scale = Math.max(goal ?? 0, consumed);
-  const within = goal === undefined ? consumed : Math.min(consumed, goal);
-  const over = goal === undefined ? 0 : Math.max(0, consumed - goal);
   const recorded = Math.max(0, consumed - Math.max(0, estimated));
-  const recordedShare = within > 0 ? Math.min(1, recorded / within) : 0;
+  const scale = Math.max(consumed, goal * 1.25);
+  const excessColor =
+    target.semantics === "minimum" &&
+    target.upperBound !== undefined &&
+    consumed <= target.upperBound
+      ? color.targetReached
+      : color.targetExceeded;
+  const segments = [
+    {
+      colorValue,
+      hatched: false,
+      key: "within",
+      value: Math.min(recorded, goal),
+    },
+    {
+      colorValue,
+      hatched: true,
+      key: "within-estimated",
+      value: Math.max(0, Math.min(consumed, goal) - Math.min(recorded, goal)),
+    },
+    {
+      colorValue: excessColor,
+      hatched: false,
+      key: "excess",
+      value: Math.max(0, recorded - goal),
+    },
+    {
+      colorValue: excessColor,
+      hatched: true,
+      key: "excess-estimated",
+      value: Math.max(0, consumed - Math.max(recorded, goal)),
+    },
+  ].filter((segment) => segment.value > 0);
 
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={styles.root}
+      style={{ height: dimensions.tick, justifyContent: "center" }}
     >
-      <View style={styles.track}>
-        <View
-          style={[styles.within, { width: _share({ scale, value: within }) }]}
-        >
+      <View
+        style={[
+          styles.track,
+          { borderRadius: dimensions.radius, height: dimensions.height },
+        ]}
+      >
+        {segments.map((segment) => (
           <View
+            key={segment.key}
             style={{
-              backgroundColor: colorValue,
-              width: `${recordedShare * 100}%`,
+              backgroundColor: segment.colorValue,
+              width: `${(segment.value / scale) * 100}%`,
             }}
-          />
-          <View style={[styles.estimated, { backgroundColor: colorValue }]} />
-        </View>
-        {over > 0 ? (
-          <View
-            style={[styles.over, { width: _share({ scale, value: over }) }]}
-          />
-        ) : null}
+          >
+            {segment.hatched ? (
+              <Svg height="100%" width="100%">
+                <Defs>
+                  <Pattern
+                    height={5}
+                    id={`hatch-${segment.key}`}
+                    patternTransform="rotate(30)"
+                    patternUnits="userSpaceOnUse"
+                    width={5}
+                  >
+                    <Line
+                      stroke={color.bg}
+                      strokeOpacity={0.66}
+                      strokeWidth={2}
+                      x1={1}
+                      x2={1}
+                      y1={0}
+                      y2={5}
+                    />
+                  </Pattern>
+                </Defs>
+                <Rect
+                  fill={`url(#hatch-${segment.key})`}
+                  height="100%"
+                  width="100%"
+                />
+              </Svg>
+            ) : null}
+          </View>
+        ))}
       </View>
-      {goal === undefined ? null : (
-        <View
-          style={[
-            styles.tick,
-            over > 0
-              ? { left: _share({ scale, value: goal }) }
-              : styles.tickAtEnd,
-          ]}
-        />
-      )}
+      <View
+        style={[
+          styles.tickHalo,
+          {
+            height: dimensions.tick,
+            left: `${(goal / scale) * 100}%`,
+          },
+        ]}
+      >
+        <View style={styles.tick} />
+      </View>
     </View>
   );
 }
 
 const tickWidth = 2;
 
-function _share({
-  scale,
-  value,
-}: {
-  readonly scale: number;
-  readonly value: number;
-}): `${number}%` {
-  return `${scale > 0 ? (value / scale) * 100 : 0}%`;
-}
-
 const styles = StyleSheet.create({
-  root: {
-    height: layout.meterTargetTick,
-    justifyContent: "center",
-  },
   track: {
-    height: layout.meterHeight,
     flexDirection: "row",
     overflow: "hidden",
-    borderRadius: radius.xs / 2,
     backgroundColor: color.progressTrack,
   },
-  within: {
-    height: "100%",
-    flexDirection: "row",
-  },
-  estimated: {
-    flex: 1,
-    opacity: estimatedNutrientOpacity,
-  },
-  over: {
-    height: "100%",
-    marginLeft: tickWidth,
-    backgroundColor: color.targetExceeded,
-  },
-  tick: {
+  tickHalo: {
     position: "absolute",
     top: 0,
-    bottom: 0,
-    width: tickWidth,
-    marginLeft: -tickWidth / 2,
+    width: tickWidth + 2,
+    marginLeft: -(tickWidth + 2) / 2,
+    borderRadius: 2,
+    padding: 1,
+    backgroundColor: color.tickHalo,
+  },
+  tick: {
+    flex: 1,
     borderRadius: tickWidth / 2,
     backgroundColor: color.meterTarget,
-  },
-  tickAtEnd: {
-    right: 0,
-    marginLeft: 0,
   },
 });
