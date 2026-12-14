@@ -12,7 +12,6 @@ import {
   SectionLink,
   Stat,
   StatPair,
-  periodStyles,
 } from "@/components/home/period-ui";
 import { Button } from "@/components/ui/button";
 import { TextAction } from "@/components/ui/text-action";
@@ -215,26 +214,10 @@ function WeekPeriodContent({
           ) : undefined
         }
         icon={CalendarDays}
-        message={
-          started
-            ? "No food, fasting days or weigh-ins were recorded in these seven days."
-            : "This week has not started yet."
-        }
-        title={started ? "Nothing logged this week" : "Nothing here yet"}
+        title={started ? "Nothing logged this week" : "Not started yet"}
       />
     );
   }
-
-  const notes = [
-    summary.days.some((day) => day.isInProgress)
-      ? "Outlined bar is today so far."
-      : null,
-    summary.days.some(
-      (day) => day.isCounted && day.nutrients.energyKcal.estimatedValue > 0
-    )
-      ? "Faded part is estimated."
-      : null,
-  ].filter((note): note is string => note !== null);
 
   return (
     <>
@@ -269,11 +252,6 @@ function WeekPeriodContent({
           openDay({ dateKey });
         }}
       />
-      {Array.isReadonlyArrayNonEmpty(notes) ? (
-        <Text style={[periodStyles.caption, styles.notes]}>
-          {notes.join(" ")}
-        </Text>
-      ) : null}
 
       <View style={styles.summary}>
         <StatPair>
@@ -316,8 +294,6 @@ function WeekPeriodContent({
       <View style={styles.more}>
         <Row
           accessibilityHint="Opens averages, nutrients, top foods and spending for this week"
-          accessibilityLabel="Intake details, nutrients, foods and spending"
-          detail="Nutrients, foods and spending"
           divider
           onPress={() => {
             openPeriodDetails({ ...range, from: "Week", tab: "nutrition" });
@@ -363,12 +339,14 @@ function WeekLead({
   if (energy.average !== null) {
     return (
       <View style={styles.lead}>
-        <Text maxFontSizeMultiplier={1.3} style={styles.leadValuePlain}>
+        <Text
+          adjustsFontSizeToFit
+          maxFontSizeMultiplier={1.3}
+          numberOfLines={1}
+          style={styles.leadValuePlain}
+        >
           {formatKcal({ value: energy.average })}
-          <Text style={styles.leadOf}> kcal</Text>
-        </Text>
-        <Text style={styles.leadLabel}>
-          {`a day, average of ${dayCountLabel({ count: energy.dayCount })}`}
+          <Text style={styles.leadOf}> kcal/day</Text>
         </Text>
       </View>
     );
@@ -378,11 +356,6 @@ function WeekLead({
     <View style={styles.lead}>
       <Text style={styles.leadEmptyTitle}>
         {countedDayCount === 0 ? "No complete day yet" : "Calories not known"}
-      </Text>
-      <Text style={styles.leadEmptyMessage}>
-        {countedDayCount === 0
-          ? "A day counts once it is over and has food logged."
-          : "Some foods on these days have no calories."}
       </Text>
     </View>
   );
@@ -502,14 +475,6 @@ const styles = StyleSheet.create({
   },
   leadEmptyTitle: {
     ...textStyle.title2,
-    textAlign: "center",
-  },
-  leadEmptyMessage: {
-    ...textStyle.small,
-    textAlign: "center",
-  },
-  notes: {
-    marginTop: spacing.md,
     textAlign: "center",
   },
   summary: {

@@ -5,7 +5,13 @@ import {
   formatNutrientAmount,
   nutrientTotalDisplay,
 } from "@/lib/nutrient-total-display";
-import { color, macroColors, spacing, textStyle } from "@/theme/tokens";
+import {
+  color,
+  dayStatusColor,
+  macroColors,
+  spacing,
+  textStyle,
+} from "@/theme/tokens";
 import type * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
 import { StyleSheet, Text, View } from "react-native";
@@ -17,8 +23,11 @@ const macroNutrients = [
 ] as const;
 
 const excludedModes = {
-  fasting: { colorValue: color.cool, title: "Fasting day" },
-  "not-recorded": { colorValue: color.notRecordedText, title: "Not recorded" },
+  fasting: { colorValue: dayStatusColor.fasting, title: "Fasting day" },
+  "not-recorded": {
+    colorValue: dayStatusColor.notRecorded,
+    title: "Not recorded",
+  },
 } as const;
 
 export function DaySummary({
@@ -55,7 +64,6 @@ export function DaySummary({
           >
             {excludedModes[mode].title}
           </Text>
-          <Text style={styles.muted}>Excluded from averages and trends.</Text>
           <Text style={styles.logged}>
             {eaten.unknown ? "—" : `${approximate}${eatenAmount}`} kcal logged
           </Text>

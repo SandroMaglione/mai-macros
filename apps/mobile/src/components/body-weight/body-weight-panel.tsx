@@ -627,9 +627,7 @@ function BodyWeightTrend({
       <View style={styles.trendBlock}>
         <View style={trendChartStyles.hero}>
           <BigValue tone="muted" unit="" value="–" />
-          <Text style={trendChartStyles.heroCaption}>
-            No weigh-ins in this range.
-          </Text>
+          <Text style={trendChartStyles.heroCaption}>No weigh-ins</Text>
         </View>
         <View style={trendChartStyles.controls}>{controls}</View>
       </View>
@@ -667,21 +665,16 @@ function BodyWeightTrend({
                     />
                   )}
                 </View>
-                <Text style={trendChartStyles.heroCaption}>
-                  {[
-                    latestTrendPoint === undefined
-                      ? null
-                      : `Trend on ${formatChartLongDate(latestTrendPoint.dateKey)}`,
-                    latestEntry === null
-                      ? null
-                      : `last weigh-in ${_formatPreciseKilograms({ value: latestEntry.weightKilograms })}\u00a0kg${latestEntry.dateKey === latestTrendPoint?.dateKey ? "" : ` on ${formatChartLongDate(latestEntry.dateKey)}`}`,
-                    report.weightedWeightKilograms === null
-                      ? null
-                      : `14-day average ${_formatPreciseKilograms({ value: report.weightedWeightKilograms })}\u00a0kg`,
-                  ]
-                    .filter((part): part is string => part !== null)
-                    .join(" · ")}
-                </Text>
+                {latestEntry === null ? null : (
+                  <Text style={trendChartStyles.heroCaption}>
+                    {`Last weigh-in ${_formatPreciseKilograms({ value: latestEntry.weightKilograms })}\u00a0kg${latestEntry.dateKey === latestTrendPoint?.dateKey ? "" : ` · ${formatChartLongDate(latestEntry.dateKey)}`}`}
+                  </Text>
+                )}
+                {report.weightedWeightKilograms === null ? null : (
+                  <Text style={trendChartStyles.heroCaption}>
+                    {`14-day average ${_formatPreciseKilograms({ value: report.weightedWeightKilograms })}\u00a0kg`}
+                  </Text>
+                )}
               </View>
             );
           }
@@ -912,9 +905,6 @@ function BodyWeightTrend({
           </>
         )}
       </View>
-      <Text style={trendChartStyles.hint}>
-        Touch and hold the chart to read a day.
-      </Text>
       <View style={trendChartStyles.controls}>{controls}</View>
       {Array.isReadonlyArrayNonEmpty(report.insights) ? (
         <View style={styles.insightList}>

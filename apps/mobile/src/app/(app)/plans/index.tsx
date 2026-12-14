@@ -199,11 +199,6 @@ function ReadyPlansScreen({
             });
           },
         }}
-        subtitle={
-          source === "settings"
-            ? `Tap a plan to use it for ${dayBackLabel({ dateKey: data.dateKey })}.`
-            : "Tap a plan to use it for this day."
-        }
         title="Meal plans"
         titleAction={
           <TextAction

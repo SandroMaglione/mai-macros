@@ -187,7 +187,6 @@ function MonthPeriodContent({
     return (
       <PeriodEmpty
         icon={CalendarRange}
-        message="Log food or a weight and its trend appears here."
         title={`Nothing logged in the last ${rangeLabel}`}
       />
     );
@@ -233,9 +232,7 @@ function MonthPeriodContent({
         {weight.end === null ||
         !Array.isReadonlyArrayNonEmpty(weight.trendPoints) ? (
           <View style={styles.noData}>
-            <Text style={periodStyles.caption}>
-              {`No weigh-ins in the last ${rangeLabel}.`}
-            </Text>
+            <Text style={periodStyles.caption}>No weigh-ins</Text>
             <TextAction
               accessibilityLabel="Add a weight"
               label="Add weight"
@@ -269,7 +266,6 @@ function MonthPeriodContent({
       <View style={[styles.intake, periodStyles.lined]}>
         <SectionLink
           accessibilityHint="Opens calories day by day"
-          aside={<Text style={periodStyles.caption}>7-day average</Text>}
           onPress={() => {
             openPeriodDetails({ ...range, from: "Month", tab: "nutrition" });
           }}
@@ -277,7 +273,7 @@ function MonthPeriodContent({
         />
         {intake === null ? (
           <Text style={[periodStyles.caption, styles.noData]}>
-            {`No complete days in the last ${rangeLabel}.`}
+            No complete days
           </Text>
         ) : (
           <>
@@ -295,7 +291,7 @@ function MonthPeriodContent({
               </Text>
               {target === null ? null : (
                 <LegendDash
-                  label={`Current target ${formatKcal({ value: target })}`}
+                  label={`Target ${formatKcal({ value: target })} kcal`}
                 />
               )}
             </View>
@@ -338,9 +334,6 @@ function MonthPeriodContent({
             <Text maxFontSizeMultiplier={1.3} style={styles.estimateValue}>
               {formatKcal({ value: maintenance.maintenanceKcalPerDay })}
               <Text style={styles.estimateUnit}> kcal/day</Text>
-            </Text>
-            <Text style={periodStyles.caption}>
-              {`${maintenance.intakeDayCount} complete days · ${maintenance.weighInCount} weigh-ins`}
             </Text>
           </>
         ) : (

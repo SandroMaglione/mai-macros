@@ -330,8 +330,8 @@ export function RangeSummary({
 
       <View style={styles.section}>
         <SectionTitle
-          subtitle={`${dayCount} / ${rangeDayCount} days`}
-          title="Counted-day average"
+          subtitle={`${dayCount} of ${rangeDayCount} days`}
+          title="Daily average"
         />
         <View style={styles.nutrientGrid}>
           {trackedNutrients.map((nutrientName) => (
@@ -372,10 +372,7 @@ export function RangeSummary({
       </View>
 
       <View style={styles.section}>
-        <SectionTitle
-          subtitle="Estimated from current prices. Unpriced foods are excluded."
-          title="Food spending"
-        />
+        <SectionTitle title="Food spending" />
         <View style={styles.nutrientGrid}>
           <SecondaryMetricBalanceCard
             label={costCoverageComplete ? "Total" : "Resolved total"}
@@ -504,9 +501,7 @@ function CostCoverageDialog({
             style={styles.dialogScroll}
           >
             {!Array.isReadonlyArrayNonEmpty(foods) ? (
-              <Text style={styles.emptyText}>
-                Every logged food has a compatible current price.
-              </Text>
+              <Text style={styles.emptyText}>Every food has a price</Text>
             ) : (
               foods.map((food) => (
                 <View key={food.foodId} style={styles.dialogFoodRow}>
@@ -559,15 +554,10 @@ function SummaryInsights({
 
   return (
     <View style={[styles.section, styles.summarySection]}>
-      <SectionTitle
-        subtitle="Patterns ranked from food-specific signals to broader habits."
-        title="Summary"
-      />
+      <SectionTitle title="Summary" />
       <View style={styles.insightList}>
         {!Array.isReadonlyArrayNonEmpty(visibleInsights) ? (
-          <Text style={styles.emptyText}>
-            Log more meals to surface food and meal patterns for this period.
-          </Text>
+          <Text style={styles.emptyText}>No patterns yet</Text>
         ) : (
           visibleInsights.map((insight) => (
             <View key={insight.id} style={styles.insightCard}>
@@ -764,7 +754,7 @@ function FoodWeightContributorGroup({
         {isComplete ? "Food weight" : "Resolved food weight"}
       </Text>
       {!Array.isReadonlyArrayNonEmpty(foods) ? (
-        <Text style={styles.emptyText}>No tracked foods.</Text>
+        <Text style={styles.emptyText}>No foods</Text>
       ) : (
         <FoodContributorRows
           amountColor={color.secondaryMetric}
@@ -794,7 +784,7 @@ function FoodContributorGroup({
         {nutrientLabels[nutrientName]}
       </Text>
       {!Array.isReadonlyArrayNonEmpty(foods) ? (
-        <Text style={styles.emptyText}>No tracked foods.</Text>
+        <Text style={styles.emptyText}>No foods</Text>
       ) : (
         <FoodContributorRows
           amountColor={color.textMuted}

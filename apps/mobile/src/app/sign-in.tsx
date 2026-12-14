@@ -35,7 +35,6 @@ export default function SignInScreen() {
           Sign in with GitHub
         </Button>
       }
-      subtitle="Mai keeps your food diary on your own server. Sign in to reach it from this phone."
       title="Sign in"
     >
       <Field

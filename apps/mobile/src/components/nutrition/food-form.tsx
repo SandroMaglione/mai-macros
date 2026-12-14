@@ -391,10 +391,7 @@ function FoodFormFields({
       </Group>
 
       {showPortions ? (
-        <Group
-          description="A name you use for this food, and the amount one portion is."
-          title="Portions"
-        >
+        <Group title="Portions">
           <View style={styles.fieldGroup}>
             {portions.map((portion, index) => {
               const usage =
@@ -411,16 +408,10 @@ function FoodFormFields({
                   style={styles.portionCard}
                 >
                   {isUsed ? (
-                    <Notice
-                      message={`Used in ${usage?.mealEntryCount ?? 0} meal ${usage?.mealEntryCount === 1 ? "entry" : "entries"}. This portion cannot be changed or removed.`}
-                      tone="neutral"
-                    />
-                  ) : portion.id === undefined ? null : (
-                    <Notice
-                      message="Never used. You can edit or remove this portion freely."
-                      tone="neutral"
-                    />
-                  )}
+                    <Text style={styles.portionLocked}>
+                      {`Used in ${usage?.mealEntryCount ?? 0} ${usage?.mealEntryCount === 1 ? "entry" : "entries"} · locked`}
+                    </Text>
+                  ) : null}
                   <Field
                     editable={!disabled && !isUsed}
                     error={portionErrors[index]?.name}
@@ -706,6 +697,9 @@ function _optionalTrimmedText(value: string) {
 }
 
 const styles = StyleSheet.create({
+  portionLocked: {
+    ...textStyle.small,
+  },
   form: {
     gap: spacing.section,
   },

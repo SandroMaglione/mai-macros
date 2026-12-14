@@ -52,7 +52,6 @@ export function PeriodNoPlans({ dateKey }: { readonly dateKey: string }) {
           Create plan
         </Button>
       }
-      message="A meal plan sets the targets these trends are measured against."
       title="No meal plan yet"
     />
   );
@@ -66,7 +65,7 @@ export function PeriodEmpty({
 }: {
   readonly action?: ReactNode;
   readonly icon?: LucideIcon;
-  readonly message: string;
+  readonly message?: string;
   readonly title: string;
 }) {
   return (
@@ -79,7 +78,9 @@ export function PeriodEmpty({
       <Text accessibilityRole="header" style={styles.emptyTitle}>
         {title}
       </Text>
-      <Text style={styles.emptyMessage}>{message}</Text>
+      {message === undefined ? null : (
+        <Text style={styles.emptyMessage}>{message}</Text>
+      )}
       {action === undefined ? null : (
         <View style={styles.emptyAction}>{action}</View>
       )}
@@ -139,6 +140,7 @@ export function BigValue({
   return (
     <Text
       accessibilityLabel={accessibilityLabel}
+      adjustsFontSizeToFit
       maxFontSizeMultiplier={1.3}
       numberOfLines={1}
       style={[styles.bigValue, tone === "muted" ? styles.bigMuted : null]}

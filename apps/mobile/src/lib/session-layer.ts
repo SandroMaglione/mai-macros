@@ -3,6 +3,7 @@ import { IanaTimeZone } from "@mai/api/time-zone";
 import {
   Effect,
   Layer,
+  Match,
   Option,
   Predicate,
   Redacted,
@@ -125,9 +126,15 @@ export const authorizationCodeFrom = (url: string) =>
 const DevelopmentScreenHref = {
   account: "/settings/account",
   activity: "/settings/activity",
+  events: "/events",
+  foods: "/foods",
   intake: { pathname: "/insights", params: { from: "Week", tab: "nutrition" } },
   maintenance: "/maintenance",
   month: "/month",
+  "new-food": "/foods/new",
+  "new-plan": "/plans/new",
+  plans: "/plans",
+  settings: "/settings",
   week: "/week",
   weight: { pathname: "/insights", params: { from: "Month", tab: "weight" } },
 } as const;
@@ -135,15 +142,23 @@ const DevelopmentScreenHref = {
 const DevelopmentScreen = Schema.Literals([
   "account",
   "activity",
+  "events",
+  "foods",
   "intake",
   "maintenance",
   "month",
+  "new-food",
+  "new-plan",
+  "plans",
+  "settings",
   "week",
   "weight",
 ]);
 
-const DatedDevelopmentScreen = Schema.String.check(
-  Schema.isPattern(/^(day|week):\d{4}-\d{2}-\d{2}$/)
+const ParameterizedDevelopmentScreen = Schema.String.check(
+  Schema.isPattern(
+    /^((day|week|day-details):\d{4}-\d{2}-\d{2}|(meal|meal-details):\d{4}-\d{2}-\d{2}:.+|(food|plan):.+)$/
+  )
 );
 
 const _currentTimeZone = Effect.sync(
@@ -170,18 +185,45 @@ export const SessionLayer = Layer.effect(
         ? Schema.decodeUnknownOption(DevelopmentScreen)(developmentScreen).pipe(
             Option.map((screen): Href => DevelopmentScreenHref[screen]),
             Option.orElse(() =>
-              Schema.decodeUnknownOption(DatedDevelopmentScreen)(
+              Schema.decodeUnknownOption(ParameterizedDevelopmentScreen)(
                 developmentScreen
               ).pipe(
                 Option.map((screen): Href => {
-                  const [kind, dateKey] = screen.split(":");
+                  const separator = screen.indexOf(":");
+                  const kind = screen.slice(0, separator);
+                  const value = screen.slice(separator + 1);
+                  const dateKey = value.slice(0, 10);
 
-                  return kind === "day"
-                    ? {
-                        pathname: "/days/[dateKey]",
-                        params: { dateKey: dateKey ?? "" },
-                      }
-                    : { pathname: "/week", params: { dateKey: dateKey ?? "" } };
+                  return Match.value(kind).pipe(
+                    Match.when("day", (): Href => ({
+                      pathname: "/days/[dateKey]",
+                      params: { dateKey },
+                    })),
+                    Match.when("day-details", (): Href => ({
+                      pathname: "/days/[dateKey]/details",
+                      params: { dateKey },
+                    })),
+                    Match.when("meal", (): Href => ({
+                      pathname: "/days/[dateKey]/meals/[meal]",
+                      params: { dateKey, meal: value.slice(11) },
+                    })),
+                    Match.when("meal-details", (): Href => ({
+                      pathname: "/days/[dateKey]/meals/[meal]/details",
+                      params: { dateKey, meal: value.slice(11) },
+                    })),
+                    Match.when("food", (): Href => ({
+                      pathname: "/foods/[id]",
+                      params: { id: value },
+                    })),
+                    Match.when("plan", (): Href => ({
+                      pathname: "/plans/[planId]/edit",
+                      params: { planId: value },
+                    })),
+                    Match.orElse((): Href => ({
+                      pathname: "/week",
+                      params: { dateKey },
+                    }))
+                  );
                 })
               )
             )

@@ -120,7 +120,6 @@ function OneOffForm({ route }: { readonly route: OneOffRoute }) {
         ) : undefined
       }
       scroll={!isHistory}
-      subtitle="Food you will not log again, such as a restaurant dish."
       title={route.mealEntryId === null ? "One-off" : "Edit one-off"}
     >
       {route.mealEntryId === null &&
@@ -213,7 +212,7 @@ function OneOffForm({ route }: { readonly route: OneOffRoute }) {
                 placeholder="Restaurant noodle bowl"
               />
               <Field
-                label="Amount eaten · optional"
+                label="Amount eaten"
                 accessibilityLabel="Amount eaten"
                 value={values.amountDescription}
                 editable={!disabled}

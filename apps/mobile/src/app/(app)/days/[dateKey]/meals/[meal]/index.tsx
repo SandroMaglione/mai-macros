@@ -184,8 +184,8 @@ function ReadyMealRoute({ data }: { readonly data: MealData }) {
       <SafeAreaView edges={["top"]} style={styles.screen}>
         <FoodSearchResults
           disabled={disabled}
-          emptyFoodsText="No foods yet. Add one with New food, or ask your agent."
-          emptySearchText="No match. Add it with New food, or ask your agent."
+          emptyFoodsText="No foods yet"
+          emptySearchText="No match"
           foodSearch={foodSearch}
           getPrimaryLabel={(food) => {
             const mealHistory = findMealFoodUsage({
@@ -471,7 +471,7 @@ function MealHeader({
             />
           </View>
           {totalEnergy === null ? (
-            <Text style={styles.emptyHint}>Nothing logged yet.</Text>
+            <Text style={styles.emptyHint}>Nothing logged yet</Text>
           ) : (
             <>
               <Text
@@ -601,10 +601,7 @@ function MealHeader({
         </View>
       </View>
 
-      <SectionHeader
-        detail={searching ? undefined : "Recent first"}
-        title={searching ? "Results" : "Foods"}
-      />
+      <SectionHeader title={searching ? "Results" : "Foods"} />
     </View>
   );
 }

@@ -1,6 +1,5 @@
 import { DataReplacementSummary } from "@/components/data-replacement";
 import { Button } from "@/components/ui/button";
-import { IconTile } from "@/components/ui/icon-tile";
 import { LoadingOverlay, LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
@@ -17,7 +16,7 @@ import { SessionEvents } from "@/machines/session-machine";
 import { spacing, textStyle } from "@/theme/tokens";
 import { Option, Schema } from "effect";
 import { router } from "expo-router";
-import { Check, CloudUpload, Smartphone } from "lucide-react-native";
+import { Check, CloudUpload } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 
 const DeviceDataParams = Schema.Struct({
@@ -75,10 +74,7 @@ function DeviceDataUpload({ autoConfirm }: { readonly autoConfirm: boolean }) {
   return (
     <>
       {DeviceDataUploadStates.matches(snapshot, "NoDeviceData") ? (
-        <Notice
-          message="This phone has no Mai data from before it used the server."
-          tone="neutral"
-        />
+        <Notice message="No older data on this phone" tone="neutral" />
       ) : null}
 
       {Option.isSome(checkFailed) ? (
@@ -99,14 +95,10 @@ function DeviceDataUpload({ autoConfirm }: { readonly autoConfirm: boolean }) {
 
       {Option.isSome(ready) && Option.isSome(serverCounts) ? (
         <View style={styles.card}>
-          <View style={styles.lead}>
-            <IconTile icon={Smartphone} tone="cool" />
-            <Text style={styles.intro}>
-              This phone still has the data you recorded before Mai used a
-              server. Uploading copies it to the server. It stays on this phone
-              too.
-            </Text>
-          </View>
+          <Text style={styles.intro}>
+            Copies what this phone recorded before Mai used a server. It stays
+            on this phone too.
+          </Text>
           <DataReplacementSummary
             incoming={ready.value.deviceCounts}
             incomingLabel="This phone"
@@ -167,15 +159,8 @@ const styles = StyleSheet.create({
   card: {
     gap: spacing.xl,
   },
-  lead: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing.md,
-  },
   intro: {
     ...textStyle.body,
-    minWidth: 0,
-    flex: 1,
   },
   retry: {
     gap: spacing.md,

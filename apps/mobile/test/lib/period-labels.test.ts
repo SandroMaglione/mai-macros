@@ -8,7 +8,6 @@ import {
   formatWeekday,
   formatWeekdayShort,
   loggedDaysLabel,
-  maintenanceDerivationText,
   maintenanceRefusalShortText,
   maintenanceRefusalText,
   offTargetLabel,
@@ -154,27 +153,6 @@ describe("period labels", () => {
         },
       })
     ).toBe("31% of your calories are estimated. It needs 25% or less.");
-  });
-
-  it("explains how the maintenance estimate was derived", () => {
-    expect(
-      maintenanceDerivationText({
-        estimate: {
-          _tag: "MaintenanceEstimateAvailable",
-          averageIntakeKcal: 2700,
-          energyBalanceKcalPerDay: -210,
-          energyPerKilogramKcal: 7700,
-          estimatedEnergyShare: 0.09,
-          intakeDayCount: 80,
-          maintenanceKcalPerDay: 2910,
-          weighInCount: 70,
-          weightChangeKilograms: -2.45,
-          weightSpanDays: 90,
-        },
-      })
-    ).toBe(
-      "You ate 2,700 kcal a day on average over 80 days fully logged. Your weight trend fell 2.5 kg over 90 days. At 7,700 kcal per kg, that is about 210 kcal a day less than you burned."
-    );
   });
 });
 

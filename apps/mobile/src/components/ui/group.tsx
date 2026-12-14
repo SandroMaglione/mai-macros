@@ -11,14 +11,12 @@ import {
 export function Group({
   action,
   children,
-  description,
   lined = false,
   style,
   title,
 }: {
   readonly action?: ReactNode;
   readonly children: ReactNode;
-  readonly description?: string;
   readonly lined?: boolean;
   readonly style?: StyleProp<ViewStyle>;
   readonly title?: string;
@@ -34,9 +32,6 @@ export function Group({
           )}
           {action}
         </View>
-      )}
-      {description === undefined ? null : (
-        <Text style={styles.description}>{description}</Text>
       )}
       {children}
     </View>
@@ -63,8 +58,5 @@ const styles = StyleSheet.create({
     ...textStyle.heading,
     minWidth: 0,
     flex: 1,
-  },
-  description: {
-    ...textStyle.small,
   },
 });

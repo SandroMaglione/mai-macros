@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Group } from "@/components/ui/group";
-import { IconTile } from "@/components/ui/icon-tile";
 import { Row } from "@/components/ui/row";
 import { LoadingOverlay } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
@@ -19,7 +18,7 @@ import {
 import { color, spacing, textStyle } from "@/theme/tokens";
 import { Option } from "effect";
 import { router } from "expo-router";
-import { Download, Smartphone, Upload, X } from "lucide-react-native";
+import { Download, Upload, X } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 
 export default function BackupScreen() {
@@ -35,7 +34,6 @@ export default function BackupScreen() {
           router.replace("/settings");
         },
       }}
-      subtitle="Everything here works on the data stored on the server."
       title="Data & backup"
     >
       <ExportBackupSection />
@@ -43,9 +41,7 @@ export default function BackupScreen() {
       <Group lined title="This phone">
         <Row
           accessibilityHint="Opens the upload of data recorded on this phone before it used the server"
-          detail="Data recorded before this phone used the server"
           divider={false}
-          leading={<IconTile icon={Smartphone} tone="cool" />}
           onPress={() => {
             router.push("/device-data");
           }}
@@ -63,10 +59,7 @@ function ExportBackupSection() {
   const exporting = snapshot.state.path === "Exporting";
   return (
     <>
-      <Group
-        description="Downloads all of the server's data to a backup file."
-        title="Back up"
-      >
+      <Group title="Back up">
         <View style={styles.sectionBody}>
           <Field
             autoCapitalize="words"

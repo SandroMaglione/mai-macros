@@ -11,7 +11,7 @@ export const nutrientTargetLabels = {
 export const nutrientTargetOptions = [
   {
     value: "minimum",
-    label: `Reach target (up to ${Reporting.TargetOverageToleranceFraction * 100}% over)`,
+    label: `Reach, up to ${Reporting.TargetOverageToleranceFraction * 100}% over`,
   },
-  { value: "maximum", label: "Stay at or below target" },
+  { value: "maximum", label: "Limit" },
 ] as const;

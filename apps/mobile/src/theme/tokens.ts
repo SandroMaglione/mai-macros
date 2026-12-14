@@ -143,6 +143,15 @@ export const color = {
   inkSubtle: palette.fog400,
 } as const;
 
+export const dayStatusColor = {
+  onTarget: color.ok,
+  offTarget: color.targetExceeded,
+  fasting: color.cool,
+  notRecorded: color.notRecordedText,
+  missing: color.textSubtle,
+  inProgress: color.accent,
+} as const;
+
 export const spacing = {
   xxs: 2,
   xs: 4,

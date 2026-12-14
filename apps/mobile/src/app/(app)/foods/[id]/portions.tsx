@@ -3,7 +3,6 @@ import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { Field, NumberField } from "@/components/ui/field";
 import { Group } from "@/components/ui/group";
-import { IconTile } from "@/components/ui/icon-tile";
 import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
@@ -27,7 +26,7 @@ import { color, spacing, textStyle } from "@/theme/tokens";
 import { Domain, Foods } from "@mai/nutrition";
 import { Array, Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import { CopyPlus, Plus, Ruler, Save, Trash2 } from "lucide-react-native";
+import { CopyPlus, Plus, Save, Trash2 } from "lucide-react-native";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 
 const RouteParams = Schema.Struct({ id: Domain.FoodId });
@@ -157,15 +156,9 @@ function FoodPortionsScreen({ data }: { readonly data: FoodPortionsData }) {
                       ? "Opens the portion to change it everywhere it is used"
                       : "Opens the portion to change it"
                   }
-                  detail={`${formatNumber({ maximumFractionDigits: 2, value: portion.size.amount })} ${portion.size.unit === "l" ? "L" : portion.size.unit}`}
+                  detail={`${formatNumber({ maximumFractionDigits: 2, value: portion.size.amount })} ${portion.size.unit === "l" ? "L" : portion.size.unit} · ${usedCount === 0 ? "Not used" : `${usedCount} ${usedCount === 1 ? "entry" : "entries"}`}`}
                   divider={index > 0}
                   key={portion.id}
-                  leading={<IconTile icon={Ruler} tone="cool" />}
-                  meta={
-                    usedCount === 0
-                      ? "Not used yet"
-                      : `Used in ${usedCount} ${usedCount === 1 ? "entry" : "entries"}`
-                  }
                   onPress={() => {
                     send(
                       FoodPortionsEvents.EditPortion({ portionId: portion.id })
@@ -221,12 +214,7 @@ function FoodPortionsScreen({ data }: { readonly data: FoodPortionsData }) {
           </View>
         ) : (
           <View style={styles.empty}>
-            <IconTile icon={Ruler} tone="cool" />
             <Text style={styles.emptyTitle}>No portions yet</Text>
-            <Text style={styles.muted}>
-              Add a name you use for this food, such as a slice or a scoop, and
-              how much it is.
-            </Text>
           </View>
         )}
       </Page>
@@ -265,9 +253,6 @@ function FoodPortionsScreen({ data }: { readonly data: FoodPortionsData }) {
         }}
         title="New portion"
       >
-        <Text style={styles.muted}>
-          Entries already logged stay as they are.
-        </Text>
         <PortionFields
           disabled={saving}
           form={form}
@@ -358,13 +343,7 @@ function FoodPortionsScreen({ data }: { readonly data: FoodPortionsData }) {
               message={`Saving updates ${selectedUsage.mealEntryCount} logged ${selectedUsage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(selectedUsage)}.`}
               tone="warning"
             />
-          ) : (
-            <Text style={styles.muted}>
-              {isNew
-                ? "Entries already logged stay as they are."
-                : "Not used yet, so changes touch no logged entry."}
-            </Text>
-          )}
+          ) : null}
           <PortionFields
             disabled={saving || reviewing}
             form={form}
@@ -626,10 +605,6 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     ...textStyle.heading,
-  },
-  muted: {
-    ...textStyle.small,
-    color: color.textMuted,
   },
   dialogScroll: { flexGrow: 0 },
   dialogScrollContent: { gap: spacing.sm },
