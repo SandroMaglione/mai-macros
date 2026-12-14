@@ -6,7 +6,6 @@ import { Machine } from "@typeonce/effect-machine";
 import { Array, Duration, Effect, Match, Order, Schema } from "effect";
 
 import * as FoodMeasurements from "../lib/food-measurements.ts";
-import { formatLoggedFoodQuantity } from "../lib/format.ts";
 import { reloadOnDataChange } from "./services/data-changes.ts";
 import { Navigation } from "./services/navigation.ts";
 
@@ -69,6 +68,18 @@ export function findMealFoodUsage({
     (usage) => usage.mealId === meal
   );
 }
+
+const _latestFoodQuantity = ({
+  foodId,
+  foodUsage,
+  meal,
+}: {
+  readonly foodId: Domain.FoodId;
+  readonly foodUsage: readonly MealEntries.MealFoodUsage[];
+  readonly meal: Domain.MealId;
+}) =>
+  findMealFoodUsage({ foodId, foodUsage, meal })?.latestQuantity ??
+  findFoodUsage({ foodId, foodUsage })?.latestQuantity;
 
 const _loadMeal = ({
   dateKey,
@@ -242,7 +253,6 @@ export const MealLoaderMachine = Machine.make({
 
 export const MealStates = Machine.state({
   fields: {
-    addedFoodIds: Schema.Array(Domain.FoodId),
     confirmation: Schema.NullOr(Schema.String),
     dateKey: Domain.DateKey,
     foodUsage: Schema.Array(MealFoodUsage),
@@ -262,7 +272,6 @@ export const MealStates = Machine.state({
       states: {
         Starting: {},
         SelectingFood: {},
-        QuickAdding: { fields: { food: Domain.Food } },
         Quantity: {
           fields: { selectedFood: Domain.Food },
           states: {
@@ -280,7 +289,6 @@ export const MealEvents = Machine.events({
   ChangeQuantity: { quantityAmount: Schema.String },
   ClearSelectedFood: {},
   SelectMeasurementUnit: { unit: Domain.MeasurementUnit },
-  QuickAdd: { food: Domain.Food },
   SelectPortion: { portionId: Domain.FoodPortionId },
   Submit: {},
 });
@@ -347,7 +355,6 @@ export const MealMachine = Machine.make({
 }).handle({
   root: ({ input }) => ({
     ..._emptyQuantity,
-    addedFoodIds: [],
     confirmation: null,
     dateKey: input.dateKey,
     foodUsage: input.foodUsage,
@@ -423,11 +430,11 @@ export const MealMachine = Machine.make({
                         ...FoodMeasurements.quantitySelectionFromLoggedQuantity(
                           {
                             food: initialFood,
-                            quantity: findMealFoodUsage({
+                            quantity: _latestFoodQuantity({
                               foodId: initialFood.id,
                               foodUsage: root.foodUsage,
                               meal: root.meal,
-                            })?.latestQuantity,
+                            }),
                           }
                         ),
                       },
@@ -436,86 +443,8 @@ export const MealMachine = Machine.make({
             },
           },
         },
-        QuickAdding: {
-          invoke: {
-            src: "addMealEntry",
-            input: ({ root, state }) => {
-              const mealUsage = findMealFoodUsage({
-                foodId: state.food.id,
-                foodUsage: root.foodUsage,
-                meal: root.meal,
-              });
-
-              return {
-                dateKey: root.dateKey,
-                foodId: state.food.id,
-                mealId: root.meal,
-                quantity: FoodMeasurements.mealEntryQuantityInputFromSelection(
-                  FoodMeasurements.quantitySelectionFromLoggedQuantity({
-                    food: state.food,
-                    quantity: mealUsage?.latestQuantity,
-                  })
-                ),
-                quantityAccuracy:
-                  mealUsage?.latestQuantityAccuracy ?? "unspecified",
-              };
-            },
-            onDone: {
-              target: "Logging.SelectingFood",
-              update: {
-                root: ({ output, root, state }) => {
-                  const mealUsage = findMealFoodUsage({
-                    foodId: state.food.id,
-                    foodUsage: root.foodUsage,
-                    meal: root.meal,
-                  });
-
-                  return {
-                    ...root,
-                    addedFoodIds: [...root.addedFoodIds, state.food.id],
-                    confirmation:
-                      mealUsage === undefined
-                        ? `Added ${state.food.name}`
-                        : `Added ${state.food.name}, ${formatLoggedFoodQuantity({ quantity: mealUsage.latestQuantity })}`,
-                    foodUsage: output.foodUsage,
-                    foods: output.foods,
-                    mealEntries: output.mealEntries,
-                    notice: null,
-                  };
-                },
-              },
-            },
-            onFailure: {
-              target: "Logging.SelectingFood",
-              update: {
-                root: ({ root, error }) => ({
-                  ...root,
-                  confirmation: null,
-                  notice: _addMealEntryNotice(error),
-                }),
-              },
-            },
-          },
-        },
         SelectingFood: {
           on: {
-            QuickAdd: {
-              target: "Logging.QuickAdding",
-              guard: ({ root, event }) =>
-                findMealFoodUsage({
-                  foodId: event.food.id,
-                  foodUsage: root.foodUsage,
-                  meal: root.meal,
-                }) !== undefined,
-              update: {
-                root: ({ root }) => ({
-                  ...root,
-                  confirmation: null,
-                  notice: null,
-                }),
-              },
-              data: ({ event }) => ({ food: event.food }),
-            },
             FoodSearchSelected: {
               branches: [
                 { target: "Logging.Quantity", update: "root" },
@@ -528,11 +457,6 @@ export const MealMachine = Machine.make({
                   });
                 }
 
-                const mealUsage = findMealFoodUsage({
-                  foodId: event.food.id,
-                  foodUsage: root.foodUsage,
-                  meal: root.meal,
-                });
                 const quantitySelection =
                   event.selection === "firstMatching" &&
                   root.quantityAmount.trim() !== ""
@@ -543,7 +467,11 @@ export const MealMachine = Machine.make({
                       }
                     : FoodMeasurements.quantitySelectionFromLoggedQuantity({
                         food: event.food,
-                        quantity: mealUsage?.latestQuantity,
+                        quantity: _latestFoodQuantity({
+                          foodId: event.food.id,
+                          foodUsage: root.foodUsage,
+                          meal: root.meal,
+                        }),
                       });
 
                 return select.target("Logging.Quantity", {
@@ -634,10 +562,6 @@ export const MealMachine = Machine.make({
                     root: ({ ancestors, output, root }) => ({
                       ...root,
                       ..._emptyQuantity,
-                      addedFoodIds: [
-                        ...root.addedFoodIds,
-                        ancestors["Logging.Quantity"].selectedFood.id,
-                      ],
                       confirmation: `Added ${ancestors["Logging.Quantity"].selectedFood.name}`,
                       foodUsage: output.foodUsage,
                       foods: output.foods,

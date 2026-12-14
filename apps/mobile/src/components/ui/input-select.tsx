@@ -79,6 +79,33 @@ export function InputSelect<Value extends string>({
     send(InputSelectDialogEvents.Open());
   };
 
+  if (options.length <= 1) {
+    return (
+      <View
+        accessibilityLabel={
+          selectedOption?.accessibilityLabel ??
+          `${title}, ${selectedOption?.label ?? selectedValue}`
+        }
+        accessible
+        style={[
+          styles.selector,
+          variant === "header" ? styles.selectorHeader : null,
+        ]}
+      >
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.selectorLabel,
+            styles.selectorLabelStatic,
+            variant === "header" ? styles.selectorLabelHeader : null,
+          ]}
+        >
+          {triggerLabel ?? selectedOption?.label ?? selectedValue}
+        </Text>
+      </View>
+    );
+  }
+
   return (
     <>
       <Pressable
@@ -221,6 +248,9 @@ const styles = StyleSheet.create({
     ...textStyle.small,
     color: color.accent,
     fontWeight: textStyle.bodyStrong.fontWeight,
+  },
+  selectorLabelStatic: {
+    color: color.textMuted,
   },
   selectorLabelHeader: {
     color: color.white,

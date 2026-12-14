@@ -1,8 +1,8 @@
 import { MealPlanForm } from "@/components/nutrition/meal-plan-form";
-import { IconTile } from "@/components/ui/icon-tile";
 import { Row } from "@/components/ui/row";
 import { LoadingOverlay, LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
+import { PortionStrip } from "@/components/ui/portion-strip";
 import { Page } from "@/components/ui/page";
 import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
@@ -19,12 +19,12 @@ import {
   type PlansRouteData,
   type PlansTabIndex,
 } from "@/machines/plans-machine";
-import { color } from "@/theme/tokens";
+import { color, spacing, textStyle } from "@/theme/tokens";
 import { Domain, Reporting, type MealPlans } from "@mai/nutrition";
-import { Option, Schema } from "effect";
+import { Array, Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import { ClipboardList, Plus } from "lucide-react-native";
-import { StyleSheet, View } from "react-native";
+import { Plus } from "lucide-react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 const PlansSearchParams = Schema.Struct({
   dateKey: Schema.optionalKey(Domain.DateKey),
@@ -226,37 +226,88 @@ function ReadyPlansScreen({
         <View>
           {data.day.plans.map((plan, index) => {
             const isSelected = plan.id === selectedPlan.id;
-            const summary = {
-              energy: `${_planTarget({ nutrientName: "energyKcal", plan })} kcal`,
-              macros: `Protein ${_planTarget({ nutrientName: "proteinGrams", plan })} g · Carbs ${_planTarget({ nutrientName: "carbsGrams", plan })} g · Fat ${_planTarget({ nutrientName: "fatGrams", plan })} g`,
-            };
+            const energy = Reporting.getPlanNutrientTargetAmount({
+              nutrientName: "energyKcal",
+              plan,
+            });
+            const macros = planMacros.flatMap((macro) => {
+              const target = Reporting.getPlanNutrientTarget({
+                nutrientName: macro.nutrientName,
+                plan,
+              });
+
+              return target === undefined
+                ? []
+                : [
+                    {
+                      ...macro,
+                      amount: target.amount,
+                      symbol: nutrientTargetLabels[target.semantics].symbol,
+                    },
+                  ];
+            });
+            const select = isSelected
+              ? undefined
+              : () => {
+                  onChangePlan(plan);
+                };
 
             return (
               <Row
                 accessibilityHint={
                   isSelected ? undefined : "Uses this plan for the day"
                 }
-                accessibilityLabel={`${plan.name}, ${summary.energy}${isSelected ? ", in use" : ""}`}
-                detail={summary.energy}
+                accessibilityLabel={[
+                  plan.name,
+                  energy === undefined
+                    ? null
+                    : `${formatNumber({ maximumFractionDigits: 0, value: energy })} kilocalories`,
+                  ...macros.map(
+                    (macro) =>
+                      `${macro.label} ${macro.symbol} ${formatNumber({ maximumFractionDigits: 0, value: macro.amount })} grams`
+                  ),
+                  isSelected ? "in use" : null,
+                ]
+                  .filter((part): part is string => part !== null)
+                  .join(", ")}
+                below={
+                  Array.isReadonlyArrayNonEmpty(macros) ? (
+                    <Pressable
+                      accessible={false}
+                      disabled={disabled || isSelected}
+                      onPress={select}
+                      style={styles.macros}
+                    >
+                      <PortionStrip
+                        segments={macros.map((macro) => ({
+                          colorValue: macro.colorValue,
+                          key: macro.nutrientName,
+                          weight: macro.amount * macro.kcalPerGram,
+                        }))}
+                      />
+                      <View style={styles.legend}>
+                        {macros.map((macro) => (
+                          <Text
+                            key={macro.nutrientName}
+                            style={styles.legendItem}
+                          >
+                            <Text style={{ color: macro.colorValue }}>
+                              {macro.label}
+                            </Text>
+                            <Text style={styles.legendValue}>
+                              {` ${formatNumber({ maximumFractionDigits: 0, value: macro.amount })} g`}
+                            </Text>
+                          </Text>
+                        ))}
+                      </View>
+                    </Pressable>
+                  ) : null
+                }
+                detail={isSelected ? "In use" : null}
                 disabled={disabled || isSelected}
                 divider={index > 0}
                 key={plan.id}
-                leading={
-                  <IconTile
-                    icon={ClipboardList}
-                    tone={isSelected ? "ok" : "neutral"}
-                  />
-                }
-                meta={
-                  isSelected ? `In use · ${summary.macros}` : summary.macros
-                }
-                onPress={
-                  isSelected
-                    ? undefined
-                    : () => {
-                        onChangePlan(plan);
-                      }
-                }
+                onPress={select}
                 title={plan.name}
                 trailing={
                   <TextAction
@@ -270,6 +321,12 @@ function ReadyPlansScreen({
                     tone="accent"
                   />
                 }
+                unit={energy === undefined ? undefined : "kcal"}
+                value={
+                  energy === undefined
+                    ? null
+                    : formatNumber({ maximumFractionDigits: 0, value: energy })
+                }
               />
             );
           })}
@@ -281,28 +338,52 @@ function ReadyPlansScreen({
   );
 }
 
-function _planTarget({
-  nutrientName,
-  plan,
-}: {
+const planMacros = [
+  {
+    colorValue: color.protein,
+    kcalPerGram: 4,
+    label: "Protein",
+    nutrientName: "proteinGrams",
+  },
+  {
+    colorValue: color.carbs,
+    kcalPerGram: 4,
+    label: "Carbs",
+    nutrientName: "carbsGrams",
+  },
+  {
+    colorValue: color.fat,
+    kcalPerGram: 9,
+    label: "Fat",
+    nutrientName: "fatGrams",
+  },
+] as const satisfies readonly {
+  readonly colorValue: string;
+  readonly kcalPerGram: number;
+  readonly label: string;
   readonly nutrientName: Reporting.NutrientName;
-  readonly plan: Domain.Plan;
-}) {
-  return Option.match(
-    Option.fromNullishOr(
-      Reporting.getPlanNutrientTarget({ nutrientName, plan })
-    ),
-    {
-      onNone: () => "–",
-      onSome: ({ amount, semantics }) =>
-        `${nutrientTargetLabels[semantics].symbol} ${formatNumber({ maximumFractionDigits: 0, value: amount })}`,
-    }
-  );
-}
+}[];
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: color.bg,
+  },
+  macros: {
+    gap: spacing.sm,
+  },
+  legend: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: spacing.lg,
+    rowGap: spacing.xxs,
+  },
+  legendItem: {
+    ...textStyle.small,
+    fontWeight: textStyle.bodyStrong.fontWeight,
+  },
+  legendValue: {
+    color: color.text,
+    fontVariant: ["tabular-nums"],
   },
 });

@@ -12,7 +12,6 @@ import { InputSelect } from "@/components/ui/input-select";
 import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
-import { IconButton } from "@/components/ui/icon-button";
 import { PortionStrip } from "@/components/ui/portion-strip";
 import { SectionHeader } from "@/components/ui/section-header";
 import { TextAction } from "@/components/ui/text-action";
@@ -138,7 +137,6 @@ function ReadyMealRoute({ data }: { readonly data: MealData }) {
     MachineAtoms.make(MealMachine, data)
   );
   const {
-    addedFoodIds,
     confirmation,
     dateKey,
     foods,
@@ -157,16 +155,7 @@ function ReadyMealRoute({ data }: { readonly data: MealData }) {
     Option.map((quantity) => quantity.selectedFood),
     Option.getOrNull
   );
-  const disabled =
-    MealStates.matches(snapshot, "Logging.Quantity.Submitting") ||
-    MealStates.matches(snapshot, "Logging.QuickAdding");
-  const quickAddingFoodId = MealStates.get(
-    snapshot,
-    "Logging.QuickAdding"
-  ).pipe(
-    Option.map((state) => state.food.id),
-    Option.getOrNull
-  );
+  const disabled = MealStates.matches(snapshot, "Logging.Quantity.Submitting");
 
   const recentFoodIds = foods
     .flatMap((food) => {
@@ -224,26 +213,6 @@ function ReadyMealRoute({ data }: { readonly data: MealData }) {
                 });
           }}
           leadingFoodIds={recentFoodIds}
-          renderTrailing={(food) => {
-            if (!recentFoodIds.includes(food.id)) {
-              return null;
-            }
-
-            const added = addedFoodIds.includes(food.id);
-
-            return (
-              <IconButton
-                accessibilityLabel={`Add ${food.name} again`}
-                disabled={disabled}
-                icon={added ? Check : Plus}
-                loading={quickAddingFoodId === food.id}
-                onPress={() => {
-                  send(MealEvents.QuickAdd({ food }));
-                }}
-                variant={added ? "primary" : "secondary"}
-              />
-            );
-          }}
           header={
             <MealHeader
               confirmation={confirmation}
@@ -557,6 +526,7 @@ function MealHeader({
                   });
                 }}
                 title={name}
+                unit={energy._tag === "Unknown" ? undefined : "kcal"}
                 value={value}
               />
             );
