@@ -18,7 +18,7 @@ import { FoodSearchMachine } from "@mai/machines";
 import { Utils, type Domain } from "@mai/nutrition";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Array, Option } from "effect";
-import { Check, ChevronDown, Search } from "lucide-react-native";
+import { ArrowDownUp, Check, Search } from "lucide-react-native";
 import {
   ActionSheetIOS,
   Modal,
@@ -174,8 +174,8 @@ const foodSearchMacroOrderOptions = [
 export function FoodSearch({
   foodSearch,
   disabled = false,
-  emptyFoodsText = "No foods yet. Add one with New food, or ask your agent.",
-  emptySearchText = "No match. Add it with New food, or ask your agent.",
+  emptyFoodsText = "No foods yet",
+  emptySearchText = "No match",
   getPrimaryLabel,
   getSecondaryLabel,
   placeholder = "Search food or brand",
@@ -326,14 +326,15 @@ function FoodSearchMacroOrderSelector({
         disabled ? styles.orderSelectorDisabled : null,
       ]}
     >
-      <View
-        accessible={false}
-        style={[
-          styles.orderSelectorDot,
-          { backgroundColor: selectedOption.color },
-        ]}
+      <ArrowDownUp
+        color={
+          selectedOption.key === foodSearchDefaultMacroOrderOption.key
+            ? color.textSubtle
+            : selectedOption.color
+        }
+        size={control.iconSize.regular}
+        strokeWidth={2.2}
       />
-      <ChevronDown color={color.textSubtle} size={14} strokeWidth={3} />
     </Pressable>
   );
 }
@@ -664,11 +665,6 @@ const styles = StyleSheet.create({
   },
   orderSelectorDisabled: {
     opacity: 0.5,
-  },
-  orderSelectorDot: {
-    width: spacing.sm + spacing.xxs,
-    height: spacing.sm + spacing.xxs,
-    borderRadius: radius.pill,
   },
   orderDialogBackdrop: {
     flex: 1,

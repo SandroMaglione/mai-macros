@@ -157,7 +157,7 @@ const DevelopmentScreen = Schema.Literals([
 
 const ParameterizedDevelopmentScreen = Schema.String.check(
   Schema.isPattern(
-    /^((day|week|day-details):\d{4}-\d{2}-\d{2}|meal:\d{4}-\d{2}-\d{2}:.+|(food|plan):.+)$/
+    /^((day|week|day-details):\d{4}-\d{2}-\d{2}|(meal|meal-details):\d{4}-\d{2}-\d{2}:.+|(food|plan):.+)$/
   )
 );
 
@@ -205,6 +205,10 @@ export const SessionLayer = Layer.effect(
                     })),
                     Match.when("meal", (): Href => ({
                       pathname: "/days/[dateKey]/meals/[meal]",
+                      params: { dateKey, meal: value.slice(11) },
+                    })),
+                    Match.when("meal-details", (): Href => ({
+                      pathname: "/days/[dateKey]/meals/[meal]/details",
                       params: { dateKey, meal: value.slice(11) },
                     })),
                     Match.when("food", (): Href => ({

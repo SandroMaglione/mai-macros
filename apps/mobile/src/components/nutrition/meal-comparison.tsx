@@ -69,8 +69,7 @@ export function MealComparison({
       {expanded ? (
         baseline === undefined ? (
           <Text style={styles.empty}>
-            No matching {mealLabel.toLowerCase()} meals in the previous{" "}
-            {MealComparisons.LOOKBACK_DAYS} days.
+            {`No ${mealLabel.toLowerCase()} in the last ${MealComparisons.LOOKBACK_DAYS} days`}
           </Text>
         ) : (
           <View style={styles.details}>

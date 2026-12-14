@@ -16,8 +16,8 @@ import {
   formatDateRange,
   formatKcal,
   formatPercent,
+  formatSignedKcal,
   formatSignedKilograms,
-  maintenanceDerivationText,
   maintenanceRefusalText,
 } from "@/lib/period-labels";
 import {
@@ -87,7 +87,7 @@ export default function MaintenanceScreen() {
         Maintenance
       </Text>
       {summary !== null ? (
-        <MaintenanceContent rangeDayCount={rangeDayCount} summary={summary} />
+        <MaintenanceContent summary={summary} />
       ) : failed !== null ? (
         <PeriodFailed
           message={failed.message}
@@ -105,35 +105,40 @@ export default function MaintenanceScreen() {
 }
 
 function MaintenanceContent({
-  rangeDayCount,
   summary,
 }: {
-  readonly rangeDayCount: MonthRangeDayCount;
   readonly summary: PeriodSummary.PeriodSummary;
 }) {
   const maintenance = summary.maintenance;
   const energy = summary.nutrients.energyKcal;
   const weight = summary.weight;
-  const rangeLabel = rangeDayCount === 365 ? "year" : `${rangeDayCount} days`;
   const facts = [
+    ...(maintenance._tag === "MaintenanceEstimateAvailable"
+      ? [
+          {
+            label: "Average intake",
+            value: `${formatKcal({ value: maintenance.averageIntakeKcal })} kcal/day`,
+          },
+          {
+            label: "From weight change",
+            value: `${formatSignedKcal({ value: maintenance.energyBalanceKcalPerDay })} kcal/day`,
+          },
+        ]
+      : []),
+    {
+      label: "Weight trend",
+      value:
+        weight.changeKilograms === null
+          ? "–"
+          : `${formatSignedKilograms({ value: weight.changeKilograms })} kg in ${dayCountLabel({ count: weight.spanDays })}`,
+    },
     {
       label: "Fully logged days",
-      value: `${energy.dayCount} of ${dayCountLabel({ count: summary.dayAccounting.elapsedDayCount })}`,
+      value: `${energy.dayCount} of ${summary.dayAccounting.elapsedDayCount}`,
     },
     {
       label: "Weigh-ins",
       value: String(weight.weighInCount),
-    },
-    {
-      label: "Trend measured over",
-      value: dayCountLabel({ count: weight.spanDays }),
-    },
-    {
-      label: "Weight trend change",
-      value:
-        weight.changeKilograms === null
-          ? "–"
-          : `${formatSignedKilograms({ value: weight.changeKilograms })} kg`,
     },
     {
       label: "Calories estimated",
@@ -150,27 +155,15 @@ function MaintenanceContent({
         {maintenance._tag === "MaintenanceEstimateAvailable" ? (
           <BigValue
             accessibilityLabel={`Estimated maintenance ${formatKcal({ value: maintenance.maintenanceKcalPerDay })} kilocalories a day`}
-            unit="kcal a day"
+            unit="kcal/day"
             value={formatKcal({ value: maintenance.maintenanceKcalPerDay })}
           />
         ) : (
           <BigValue tone="muted" unit="" value="Not yet" />
         )}
-        <Text style={periodStyles.caption}>
-          {`Estimated from your intake and weight trend over the last ${rangeLabel}.`}
-        </Text>
       </View>
 
-      {maintenance._tag === "MaintenanceEstimateAvailable" ? (
-        <View style={[styles.section, periodStyles.lined]}>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>
-            How it is worked out
-          </Text>
-          <Text style={styles.body}>
-            {maintenanceDerivationText({ estimate: maintenance })}
-          </Text>
-        </View>
-      ) : (
+      {maintenance._tag === "MaintenanceEstimateAvailable" ? null : (
         <View style={[styles.section, periodStyles.lined]}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>
             What it still needs
@@ -187,9 +180,6 @@ function MaintenanceContent({
       )}
 
       <View style={[styles.section, periodStyles.lined]}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>
-          Data behind this
-        </Text>
         {facts.map((fact, index) => (
           <View
             accessible
@@ -227,10 +217,6 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     ...textStyle.heading,
-  },
-  body: {
-    ...textStyle.body,
-    color: color.textMuted,
   },
   reason: {
     flexDirection: "row",

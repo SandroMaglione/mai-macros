@@ -2,7 +2,6 @@ import { MeasurementUnitSelect } from "@/components/nutrition/measurement-unit-s
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { NumberField } from "@/components/ui/field";
-import { Group } from "@/components/ui/group";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
@@ -136,74 +135,73 @@ function FoodConversionScreen({ data }: { readonly data: FoodConversionData }) {
         title="Weight and volume"
       >
         <View style={styles.lead}>
-          <Text maxFontSizeMultiplier={1.4} style={styles.current}>
+          <Text
+            adjustsFontSizeToFit
+            maxFontSizeMultiplier={1.4}
+            numberOfLines={1}
+            style={[
+              styles.current,
+              conversionLabel === null ? styles.currentEmpty : null,
+            ]}
+          >
             {conversionLabel ?? "Not set"}
-          </Text>
-          <Text style={styles.helpText}>
-            One weight-to-volume match for this food. Used when a quantity and a
-            price are measured differently.
           </Text>
         </View>
         {usage.mealEntryCount === 0 ? null : (
           <Notice
-            message={`Changing it can recalculate ${usage.mealEntryCount} previous meal ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}.`}
+            message={`Changing it recalculates ${usage.mealEntryCount} ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}.`}
             tone="warning"
           />
         )}
         {message === null ? null : (
           <Notice message={message} tone={messageTone} />
         )}
-        <Group title={conversionLabel === null ? "Set it" : "Change it"}>
-          <View style={styles.stack}>
-            <NumberField
-              editable={!busy}
-              label="Weight"
-              onChangeText={(value) => {
-                send(FoodConversionEvents.ChangeMassAmount({ value }));
-              }}
-              placeholder="1.03"
-              rightElement={
-                <MeasurementUnitSelect
-                  disabled={busy}
-                  onSelect={(unit) => {
-                    if (Measurements.isMassUnit(unit)) {
-                      send(FoodConversionEvents.ChangeMassUnit({ unit }));
-                    }
-                  }}
-                  selectedUnit={form.massUnit}
-                  title="Mass unit"
-                  units={["g", "kg", "oz", "lb"]}
-                />
-              }
-              value={form.massAmount}
-            />
-            <NumberField
-              editable={!busy}
-              label="Equals this volume"
-              onChangeText={(value) => {
-                send(FoodConversionEvents.ChangeVolumeAmount({ value }));
-              }}
-              placeholder="1"
-              rightElement={
-                <MeasurementUnitSelect
-                  disabled={busy}
-                  onSelect={(unit) => {
-                    if (Measurements.isVolumeUnit(unit)) {
-                      send(FoodConversionEvents.ChangeVolumeUnit({ unit }));
-                    }
-                  }}
-                  selectedUnit={form.volumeUnit}
-                  title="Volume unit"
-                  units={["ml", "l"]}
-                />
-              }
-              value={form.volumeAmount}
-            />
-            <Text style={styles.helpText}>
-              For a density of 1.03 kg/L, enter 1.03 kg = 1 L.
-            </Text>
-          </View>
-        </Group>
+        <View style={styles.stack}>
+          <NumberField
+            editable={!busy}
+            label="Weight"
+            onChangeText={(value) => {
+              send(FoodConversionEvents.ChangeMassAmount({ value }));
+            }}
+            placeholder="1.03"
+            rightElement={
+              <MeasurementUnitSelect
+                disabled={busy}
+                onSelect={(unit) => {
+                  if (Measurements.isMassUnit(unit)) {
+                    send(FoodConversionEvents.ChangeMassUnit({ unit }));
+                  }
+                }}
+                selectedUnit={form.massUnit}
+                title="Mass unit"
+                units={["g", "kg", "oz", "lb"]}
+              />
+            }
+            value={form.massAmount}
+          />
+          <NumberField
+            editable={!busy}
+            label="Equals this volume"
+            onChangeText={(value) => {
+              send(FoodConversionEvents.ChangeVolumeAmount({ value }));
+            }}
+            placeholder="1"
+            rightElement={
+              <MeasurementUnitSelect
+                disabled={busy}
+                onSelect={(unit) => {
+                  if (Measurements.isVolumeUnit(unit)) {
+                    send(FoodConversionEvents.ChangeVolumeUnit({ unit }));
+                  }
+                }}
+                selectedUnit={form.volumeUnit}
+                title="Volume unit"
+                units={["ml", "l"]}
+              />
+            }
+            value={form.volumeAmount}
+          />
+        </View>
       </Page>
       <ReviewDialog
         food={food}
@@ -309,13 +307,13 @@ const styles = StyleSheet.create({
     ...textStyle.hero,
     color: color.ok,
   },
+  currentEmpty: {
+    color: color.textMuted,
+  },
   dialogChange: {
     ...textStyle.heading,
   },
   dialogScroll: { flexShrink: 1 },
-  helpText: {
-    ...textStyle.small,
-  },
   lead: { gap: spacing.sm },
   stack: { gap: spacing.lg },
 });

@@ -238,21 +238,3 @@ export const weekDayAccessibilityLabel = ({
     Match.exhaustive
   );
 };
-
-export const maintenanceDerivationText = ({
-  estimate,
-}: {
-  readonly estimate: typeof PeriodSummary.MaintenanceEstimateAvailable.Type;
-}) => {
-  const intake = `You ate ${formatKcal({ value: estimate.averageIntakeKcal })} kcal a day on average over ${dayCountLabel({ count: estimate.intakeDayCount })} fully logged.`;
-  const balance = Math.abs(estimate.energyBalanceKcalPerDay);
-  const span = dayCountLabel({ count: estimate.weightSpanDays });
-
-  if (balance < 10) {
-    return `${intake} Your weight trend held steady over ${span}, so that is about what you burned.`;
-  }
-
-  const change = `${formatKilograms({ value: Math.abs(estimate.weightChangeKilograms) })} kg`;
-
-  return `${intake} Your weight trend ${estimate.weightChangeKilograms < 0 ? "fell" : "rose"} ${change} over ${span}. At ${formatKcal({ value: estimate.energyPerKilogramKcal })} kcal per kg, that is about ${formatKcal({ value: balance })} kcal a day ${estimate.energyBalanceKcalPerDay < 0 ? "less" : "more"} than you burned.`;
-};
