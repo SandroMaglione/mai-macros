@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
   },
   tab: {
-    minHeight: layout.chipHeight,
+    minHeight: layout.controlHeight,
     minWidth: 0,
     flex: 1,
     alignItems: "center",

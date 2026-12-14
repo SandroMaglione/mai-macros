@@ -1,4 +1,4 @@
-import { color, radius, spacing } from "@/theme/tokens";
+import { color, layout, radius, spacing } from "@/theme/tokens";
 import type { LucideIcon } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -67,8 +67,8 @@ const styles = StyleSheet.create({
     borderColor: color.hairline,
   },
   option: {
-    width: 44,
-    height: 44,
+    width: layout.compactControlHeight,
+    height: layout.compactControlHeight,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.sm,

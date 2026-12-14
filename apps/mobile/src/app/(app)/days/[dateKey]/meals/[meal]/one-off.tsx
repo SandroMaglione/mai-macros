@@ -81,18 +81,42 @@ function OneOffForm({ route }: { readonly route: OneOffRoute }) {
       flush={isHistory}
       footer={
         showingForm ? (
-          <Button
-            disabled={
-              disabled ||
-              values.name.trim() === "" ||
-              Array.isReadonlyArrayNonEmpty(quickInputIssues)
-            }
-            loading={OneOffEntryStates.matches(snapshot, "Saving")}
-            onPress={() => send(OneOffEntryEvents.Save())}
-            style={styles.footerButton}
-          >
-            {route.mealEntryId === null ? "Add to meal" : "Save entry"}
-          </Button>
+          <>
+            <Button
+              disabled={
+                disabled ||
+                values.name.trim() === "" ||
+                Array.isReadonlyArrayNonEmpty(quickInputIssues)
+              }
+              loading={OneOffEntryStates.matches(snapshot, "Saving")}
+              onPress={() => send(OneOffEntryEvents.Save())}
+            >
+              {route.mealEntryId === null ? "Add to meal" : "Save entry"}
+            </Button>
+            {route.mealEntryId === null ? null : (
+              <Button
+                disabled={disabled}
+                icon={Trash2}
+                onPress={() =>
+                  Alert.alert(
+                    "Delete entry?",
+                    "Remove this one-off entry from the diary?",
+                    [
+                      { text: "Cancel", style: "cancel" },
+                      {
+                        text: "Delete",
+                        style: "destructive",
+                        onPress: () => send(OneOffEntryEvents.Delete()),
+                      },
+                    ]
+                  )
+                }
+                variant="danger"
+              >
+                Delete entry
+              </Button>
+            )}
+          </>
         ) : undefined
       }
       scroll={!isHistory}
@@ -283,30 +307,6 @@ function OneOffForm({ route }: { readonly route: OneOffRoute }) {
             />
           </DisclosureCard>
           {notice === null ? null : <Notice message={notice} tone="danger" />}
-          {route.mealEntryId === null ? null : (
-            <View style={styles.start}>
-              <TextAction
-                disabled={disabled}
-                icon={Trash2}
-                label="Delete entry"
-                onPress={() =>
-                  Alert.alert(
-                    "Delete entry?",
-                    "Remove this one-off entry from the diary?",
-                    [
-                      { text: "Cancel", style: "cancel" },
-                      {
-                        text: "Delete",
-                        style: "destructive",
-                        onPress: () => send(OneOffEntryEvents.Delete()),
-                      },
-                    ]
-                  )
-                }
-                tone="danger"
-              />
-            </View>
-          )}
         </>
       )}
     </Page>

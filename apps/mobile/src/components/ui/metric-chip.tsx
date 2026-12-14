@@ -122,7 +122,7 @@ export function MetricChipAction({
 
 const styles = StyleSheet.create({
   root: {
-    minHeight: layout.chipHeight,
+    minHeight: layout.controlHeight,
     minWidth: 0,
     flexDirection: "row",
     alignItems: "stretch",
@@ -130,7 +130,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.chip,
   },
   main: {
-    minHeight: layout.chipHeight,
+    minHeight: layout.controlHeight,
     minWidth: 0,
     flex: 1,
     flexDirection: "row",

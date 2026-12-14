@@ -1,8 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { BackBar } from "@/components/ui/back-bar";
-import { IconButton } from "@/components/ui/icon-button";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { InputSelect } from "@/components/ui/input-select";
 import { Notice } from "@/components/ui/notice";
 import { shiftDateKey, todayDateKey } from "@/lib/date-keys";
 import { formatDateRange } from "@/lib/period-labels";
@@ -19,7 +18,6 @@ import {
 } from "@/machines/insight-range-editor-machine";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Option, Schema } from "effect";
-import { CalendarDays } from "lucide-react-native";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -34,6 +32,7 @@ const rangeOptions = [
   { label: "30 days", value: "30" },
   { label: "90 days", value: "90" },
   { label: "1 year", value: "365" },
+  { label: "Choose dates…", value: "custom" },
 ] as const;
 
 export function InsightRangeHeader({
@@ -67,43 +66,42 @@ export function InsightRangeHeader({
 
   return (
     <>
-      <BackBar
-        detail={rangeLabel}
-        label={backLabel}
-        onPress={onBack}
-        trailing={
-          <IconButton
-            accessibilityHint="Opens a form to type a start and end date"
-            accessibilityLabel={`Choose dates, now ${rangeLabel}`}
-            icon={CalendarDays}
-            iconColor={color.textMuted}
-            iconSize={20}
-            onPress={() => {
+      <BackBar detail={rangeLabel} label={backLabel} onPress={onBack} />
+      <View style={styles.headingRow}>
+        <Text
+          accessibilityRole="header"
+          numberOfLines={1}
+          style={styles.heading}
+        >
+          {title}
+        </Text>
+        <InputSelect
+          onSelect={(value) => {
+            if (value === "custom") {
               send(
                 InsightRangeEditorEvents.Open({
                   end: shown.endDateKey,
                   start: shown.startDateKey,
                 })
               );
-            }}
-            style={styles.datesButton}
-            variant="ghost"
-          />
-        }
-      />
-      <Text accessibilityRole="header" style={styles.heading}>
-        {title}
-      </Text>
-      <SegmentedControl
-        accessibilityRole="radiogroup"
-        onSelect={(value) => {
-          onSelect(Number(value), null);
-        }}
-        options={rangeOptions}
-        selected={dateRange === null ? String(rangeDayCount) : "custom"}
-        style={styles.range}
-        tone="quiet"
-      />
+              return;
+            }
+
+            onSelect(Number(value), null);
+          }}
+          options={rangeOptions}
+          selectedValue={dateRange === null ? String(rangeDayCount) : "custom"}
+          title="Show"
+          triggerLabel={
+            dateRange === null
+              ? rangeOptions.find(
+                  (option) => option.value === String(rangeDayCount)
+                )?.label
+              : "Custom"
+          }
+          variant="button"
+        />
+      </View>
       <Modal
         transparent
         visible={InsightRangeEditorStates.matches(snapshot, "Open")}
@@ -188,15 +186,17 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   title: { ...textStyle.heading },
+  headingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
+    marginTop: spacing.lg,
+    marginBottom: spacing.sm,
+  },
   heading: {
     ...textStyle.title,
-    marginTop: spacing.lg,
-    marginBottom: spacing.md,
-  },
-  range: {
-    marginBottom: spacing.xs,
-  },
-  datesButton: {
-    marginRight: -spacing.sm,
+    minWidth: 0,
+    flexShrink: 1,
   },
 });

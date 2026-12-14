@@ -1,4 +1,5 @@
-import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
+import type { ControlSize } from "@/components/ui/button";
+import { color, control, layout, spacing, textStyle } from "@/theme/tokens";
 import { useRef, type ReactNode } from "react";
 import {
   StyleSheet,
@@ -19,6 +20,7 @@ type FieldProps = Omit<TextInputProps, "style"> & {
   readonly label?: string;
   readonly labelStyle?: StyleProp<TextStyle>;
   readonly rightElement?: ReactNode;
+  readonly size?: ControlSize;
   readonly style?: StyleProp<ViewStyle>;
 };
 
@@ -31,6 +33,7 @@ export function Field({
   placeholderTextColor = color.textSubtle,
   rightElement,
   selectTextOnFocus,
+  size = "regular",
   onFocus,
   onBlur,
   onChangeText,
@@ -49,6 +52,7 @@ export function Field({
       <View
         style={[
           styles.inputShell,
+          size === "compact" ? styles.inputShellCompact : null,
           error === undefined ? null : styles.inputShellError,
         ]}
       >
@@ -77,6 +81,7 @@ export function Field({
           selectionColor={color.primary}
           style={[
             styles.input,
+            size === "compact" ? styles.inputCompact : null,
             inputProps.multiline === true ? styles.inputMultiline : null,
             inputStyle,
           ]}
@@ -127,13 +132,16 @@ const styles = StyleSheet.create({
     ...textStyle.small,
   },
   inputShell: {
-    minHeight: layout.fieldHeight,
+    minHeight: layout.controlHeight,
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1,
-    borderColor: color.transparent,
-    borderRadius: radius.field,
+    borderWidth: control.borderWidth,
+    borderColor: color.controlBorder,
+    borderRadius: control.radius,
     backgroundColor: color.surface,
+  },
+  inputShellCompact: {
+    minHeight: layout.compactControlHeight,
   },
   inputShellError: {
     borderColor: color.dangerBorder,
@@ -145,8 +153,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
+  inputCompact: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 0,
+  },
   inputMultiline: {
-    minHeight: layout.fieldHeight * 2,
+    minHeight: layout.controlHeight * 2,
   },
   rightElement: {
     flexShrink: 0,

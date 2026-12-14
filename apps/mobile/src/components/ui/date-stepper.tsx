@@ -1,4 +1,5 @@
-import { color, layout, spacing, textStyle } from "@/theme/tokens";
+import { IconButton } from "@/components/ui/icon-button";
+import { layout, spacing, textStyle } from "@/theme/tokens";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -21,14 +22,12 @@ export function DateStepper({
 }) {
   return (
     <View style={styles.root}>
-      <Pressable
+      <IconButton
         accessibilityLabel={previousLabel}
-        accessibilityRole="button"
+        icon={ChevronLeft}
         onPress={onPrevious}
-        style={({ pressed }) => [styles.step, pressed ? styles.pressed : null]}
-      >
-        <ChevronLeft color={color.textMuted} size={20} strokeWidth={2} />
-      </Pressable>
+        size="regular"
+      />
       <Pressable
         accessibilityHint={accessibilityHint}
         accessibilityRole="button"
@@ -47,32 +46,26 @@ export function DateStepper({
           {label}
         </Text>
       </Pressable>
-      <Pressable
+      <IconButton
         accessibilityLabel={nextLabel}
-        accessibilityRole="button"
+        icon={ChevronRight}
         onPress={onNext}
-        style={({ pressed }) => [styles.step, pressed ? styles.pressed : null]}
-      >
-        <ChevronRight color={color.textMuted} size={20} strokeWidth={2} />
-      </Pressable>
+        size="regular"
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
-    minHeight: layout.minTapTarget,
+    minHeight: layout.controlHeight,
     flexDirection: "row",
     alignItems: "center",
-  },
-  step: {
-    width: layout.minTapTarget,
-    height: layout.minTapTarget,
-    alignItems: "center",
-    justifyContent: "center",
+    gap: spacing.sm,
+    marginTop: spacing.md,
   },
   center: {
-    minHeight: layout.minTapTarget,
+    minHeight: layout.controlHeight,
     minWidth: 0,
     flex: 1,
     alignItems: "center",
@@ -80,7 +73,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
   },
   label: {
-    ...textStyle.body,
+    ...textStyle.heading,
   },
   pressed: {
     opacity: 0.72,

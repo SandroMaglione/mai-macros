@@ -14,7 +14,7 @@ import { ItemRow } from "@/components/ui/item-row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { MetricChip } from "@/components/ui/metric-chip";
 import { Notice } from "@/components/ui/notice";
-import { PillButton } from "@/components/ui/pill-button";
+import { IconButton } from "@/components/ui/icon-button";
 import { PortionStrip } from "@/components/ui/portion-strip";
 import { SectionHeader } from "@/components/ui/section-header";
 import { useChildMachine, useMachine } from "@/hooks/use-machine";
@@ -170,6 +170,22 @@ function ReadyMealRoute({ data }: { readonly data: MealData }) {
     Option.getOrNull
   );
 
+  const recentFoodIds = foods
+    .flatMap((food) => {
+      const usage = findMealFoodUsage({ foodId: food.id, foodUsage, meal });
+
+      return usage === undefined
+        ? []
+        : [{ foodId: food.id, latestUsedAt: usage.latestUsedAt }];
+    })
+    .sort(
+      (left, right) =>
+        right.latestUsedAt.epochMilliseconds -
+        left.latestUsedAt.epochMilliseconds
+    )
+    .slice(0, recentFoodLimit)
+    .map(({ foodId }) => foodId);
+
   if (selectedFood === null) {
     return (
       <SafeAreaView edges={["top"]} style={styles.screen}>
@@ -209,23 +225,38 @@ function ReadyMealRoute({ data }: { readonly data: MealData }) {
                   quantity: mealHistory.latestQuantity,
                 });
           }}
+          leadingFoodIds={recentFoodIds}
+          renderTrailing={(food) => {
+            if (!recentFoodIds.includes(food.id)) {
+              return null;
+            }
+
+            const added = addedFoodIds.includes(food.id);
+
+            return (
+              <IconButton
+                accessibilityLabel={`Add ${food.name} again`}
+                disabled={disabled}
+                icon={added ? Check : Plus}
+                loading={quickAddingFoodId === food.id}
+                onPress={() => {
+                  send(MealEvents.QuickAdd({ food }));
+                }}
+                variant={added ? "primary" : "secondary"}
+              />
+            );
+          }}
           header={
             <MealHeader
-              addedFoodIds={addedFoodIds}
               confirmation={confirmation}
               dateKey={dateKey}
               disabled={disabled}
               foodSearch={foodSearch}
-              foodUsage={foodUsage}
               foods={foods}
               meal={meal}
               mealEntries={mealEntries}
               mealLabel={mealLabel}
               notice={notice}
-              onQuickAdd={(food) => {
-                send(MealEvents.QuickAdd({ food }));
-              }}
-              quickAddingFoodId={quickAddingFoodId}
             />
           }
         />
@@ -377,35 +408,27 @@ function ReadyMealRoute({ data }: { readonly data: MealData }) {
 }
 
 function MealHeader({
-  addedFoodIds,
   confirmation,
   dateKey,
   disabled,
   foodSearch,
-  foodUsage,
   foods,
   meal,
   mealEntries,
   mealLabel,
   notice,
-  onQuickAdd,
-  quickAddingFoodId,
 }: {
-  readonly addedFoodIds: readonly Domain.FoodId[];
   readonly confirmation: string | null;
   readonly dateKey: Domain.DateKey;
   readonly disabled: boolean;
   readonly foodSearch: Parameters<typeof FoodSearchField>[0]["foodSearch"];
-  readonly foodUsage: MealData["foodUsage"];
   readonly foods: readonly Domain.Food[];
   readonly meal: Domain.MealId;
   readonly mealEntries: readonly Domain.MealEntry[];
   readonly mealLabel: string;
   readonly notice: string | null;
-  readonly onQuickAdd: (food: Domain.Food) => void;
-  readonly quickAddingFoodId: Domain.FoodId | null;
 }) {
-  const [search, sendSearch] = useChildMachine(foodSearch);
+  const [search] = useChildMachine(foodSearch);
   const searching = Option.match(search, {
     onNone: () => false,
     onSome: (current) => current.value.query.trim() !== "",
@@ -422,18 +445,6 @@ function MealHeader({
 
     return { energy, food, mealEntry };
   });
-  const recentFoods = foods
-    .flatMap((food) => {
-      const usage = findMealFoodUsage({ foodId: food.id, foodUsage, meal });
-
-      return usage === undefined ? [] : [{ food, usage }];
-    })
-    .sort(
-      (left, right) =>
-        right.usage.latestUsedAt.epochMilliseconds -
-        left.usage.latestUsedAt.epochMilliseconds
-    )
-    .slice(0, recentFoodLimit);
   const totalEnergy = Array.isReadonlyArrayNonEmpty(mealEntries)
     ? mealEntriesEnergyAmount({ foods, mealEntries })
     : null;
@@ -471,9 +482,7 @@ function MealHeader({
             </Pressable>
           </View>
           {totalEnergy === null ? (
-            <Text style={styles.emptyHint}>
-              Nothing logged yet. Search or pick a recent food below.
-            </Text>
+            <Text style={styles.emptyHint}>Nothing logged yet.</Text>
           ) : (
             <>
               <Text
@@ -601,66 +610,7 @@ function MealHeader({
         </View>
       </View>
 
-      {searching || !Array.isReadonlyArrayNonEmpty(recentFoods) ? null : (
-        <View>
-          <SectionHeader title={`Recent in ${mealLabel}`} />
-          {recentFoods.map(({ food, usage }, index) => {
-            const added = addedFoodIds.includes(food.id);
-            const nutrients = FoodMeasurements.nutrientsFromLoggedQuantity({
-              food,
-              quantity: usage.latestQuantity,
-            });
-            const amountLabel = `${usage.latestQuantityAccuracy === "estimated" ? "≈ " : ""}${formatLoggedFoodQuantity({ quantity: usage.latestQuantity })}`;
-
-            return (
-              <View
-                key={food.id}
-                style={[styles.recentRow, index > 0 ? styles.divider : null]}
-              >
-                <Pressable
-                  accessibilityHint="Opens the amount"
-                  accessibilityLabel={`${food.name}, ${amountLabel}`}
-                  accessibilityRole="button"
-                  disabled={disabled}
-                  onPress={() => {
-                    sendSearch(
-                      FoodSearchMachine.FoodSearchEvents.SelectFood({
-                        foodId: food.id,
-                      })
-                    );
-                  }}
-                  style={({ pressed }) => [
-                    styles.recentCopy,
-                    pressed ? styles.pressed : null,
-                  ]}
-                >
-                  <Text numberOfLines={1} style={styles.recentName}>
-                    {food.name}
-                  </Text>
-                  <Text numberOfLines={1} style={styles.recentDetail}>
-                    {amountLabel}
-                    {nutrients === undefined
-                      ? ""
-                      : ` · ${formatNumber({ maximumFractionDigits: 0, value: nutrients.energyKcal })} kcal`}
-                  </Text>
-                </Pressable>
-                <PillButton
-                  accessibilityLabel={`Add ${food.name}, ${amountLabel}`}
-                  disabled={disabled}
-                  icon={added ? Check : Plus}
-                  loading={quickAddingFoodId === food.id}
-                  onPress={() => {
-                    onQuickAdd(food);
-                  }}
-                  variant={added ? "primary" : "secondary"}
-                />
-              </View>
-            );
-          })}
-        </View>
-      )}
-
-      <SectionHeader title={searching ? "Results" : "All foods"} />
+      <SectionHeader title={searching ? "Results" : "Foods"} />
     </View>
   );
 }
@@ -748,30 +698,6 @@ const styles = StyleSheet.create({
   addActions: {
     flexDirection: "row",
     gap: spacing.md,
-  },
-  recentRow: {
-    minHeight: layout.rowHeight,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-  },
-  divider: {
-    borderTopWidth: StyleSheet.hairlineWidth * 2,
-    borderTopColor: color.rule,
-  },
-  recentCopy: {
-    minHeight: layout.rowHeight,
-    minWidth: 0,
-    flex: 1,
-    justifyContent: "center",
-    gap: spacing.xxs,
-  },
-  recentName: {
-    ...textStyle.bodyStrong,
-  },
-  recentDetail: {
-    ...textStyle.small,
-    fontVariant: ["tabular-nums"],
   },
   pressed: {
     opacity: 0.72,

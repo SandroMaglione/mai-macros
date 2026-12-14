@@ -3,7 +3,6 @@ import { NumberField } from "@/components/ui/field";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
-import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { MachineAtoms } from "@/lib/machine-runtime";
@@ -91,18 +90,45 @@ function FoodNutritionEditor({ data }: { readonly data: FoodNutritionData }) {
     <Page
       back={_back}
       footer={
-        <Button
-          style={styles.save}
-          icon={Save}
-          loading={busy}
-          disabled={busy || !valid || !hasChanges}
-          onPress={() => {
-            Keyboard.dismiss();
-            send(FoodNutritionEvents.Save());
-          }}
-        >
-          Save nutrition
-        </Button>
+        <>
+          <Button
+            icon={Save}
+            loading={busy}
+            disabled={busy || !valid || !hasChanges}
+            onPress={() => {
+              Keyboard.dismiss();
+              send(FoodNutritionEvents.Save());
+            }}
+          >
+            Save nutrition
+          </Button>
+          {hasCorrections ? (
+            <Button
+              disabled={busy}
+              icon={RotateCcw}
+              onPress={() => {
+                Keyboard.dismiss();
+                Alert.alert(
+                  "Reset to catalog?",
+                  "Restore the original nutrition for all past and future entries using this food.",
+                  [
+                    { text: "Cancel", style: "cancel" },
+                    {
+                      text: "Reset",
+                      style: "destructive",
+                      onPress: () => {
+                        send(FoodNutritionEvents.Reset());
+                      },
+                    },
+                  ]
+                );
+              }}
+              variant="danger"
+            >
+              Reset to catalog
+            </Button>
+          ) : null}
+        </>
       }
       subtitle={`${food.name} · per ${food.nutritionReference.amount} ${food.nutritionReference.unit === "l" ? "L" : food.nutritionReference.unit}`}
       title="Nutrition"
@@ -144,33 +170,6 @@ function FoodNutritionEditor({ data }: { readonly data: FoodNutritionData }) {
       {message === null ? null : (
         <Notice message={message} tone={hasChanges ? "danger" : "neutral"} />
       )}
-      {hasCorrections ? (
-        <View style={styles.reset}>
-          <TextAction
-            disabled={busy}
-            icon={RotateCcw}
-            label="Reset to catalog"
-            onPress={() => {
-              Keyboard.dismiss();
-              Alert.alert(
-                "Reset to catalog?",
-                "Restore the original nutrition for all past and future entries using this food.",
-                [
-                  { text: "Cancel", style: "cancel" },
-                  {
-                    text: "Reset",
-                    style: "destructive",
-                    onPress: () => {
-                      send(FoodNutritionEvents.Reset());
-                    },
-                  },
-                ]
-              );
-            }}
-            tone="danger"
-          />
-        </View>
-      ) : null}
     </Page>
   );
 }

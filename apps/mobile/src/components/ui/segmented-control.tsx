@@ -82,7 +82,7 @@ export function SegmentedControl<Value extends string>({
 
 const styles = StyleSheet.create({
   root: {
-    minHeight: layout.chipHeight,
+    minHeight: layout.controlHeight,
     flexDirection: "row",
     borderRadius: radius.segment + spacing.xs,
     backgroundColor: color.segmentTrack,

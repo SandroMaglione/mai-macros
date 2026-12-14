@@ -81,8 +81,8 @@ const styles = StyleSheet.create({
     opacity: 0.72,
   },
   marker: {
-    width: 5,
-    height: 24,
+    width: layout.portionMarker,
+    height: layout.portionMarker,
     borderRadius: radius.xs,
   },
   copy: {

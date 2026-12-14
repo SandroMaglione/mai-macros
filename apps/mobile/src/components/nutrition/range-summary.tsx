@@ -494,7 +494,6 @@ function CostCoverageDialog({
               accessibilityLabel="Close cost coverage"
               icon={X}
               iconColor={color.textMuted}
-              iconSize={20}
               onPress={onClose}
               variant="ghost"
             />

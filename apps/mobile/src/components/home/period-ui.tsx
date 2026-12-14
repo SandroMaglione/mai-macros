@@ -484,7 +484,7 @@ const styles = StyleSheet.create({
     color: color.textMuted,
   },
   attention: {
-    minHeight: layout.chipHeight + spacing.md,
+    minHeight: layout.controlHeight + spacing.md,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
@@ -492,7 +492,7 @@ const styles = StyleSheet.create({
     paddingRight: spacing.sm,
   },
   attentionMain: {
-    minHeight: layout.chipHeight + spacing.md,
+    minHeight: layout.controlHeight + spacing.md,
     minWidth: 0,
     flex: 1,
     flexDirection: "row",

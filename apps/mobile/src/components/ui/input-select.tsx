@@ -1,4 +1,11 @@
-import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
+import {
+  color,
+  control,
+  layout,
+  radius,
+  spacing,
+  textStyle,
+} from "@/theme/tokens";
 import { useMachine } from "@/hooks/use-machine";
 import {
   InputSelectDialogEvents,
@@ -39,7 +46,7 @@ export function InputSelect<Value extends string>({
   readonly selectedValue: Value;
   readonly triggerLabel?: string;
   readonly title: string;
-  readonly variant?: "default" | "header";
+  readonly variant?: "default" | "header" | "button";
 }) {
   const [snapshot, send] = useMachine(() =>
     AtomMachine.make(InputSelectDialogMachine)
@@ -86,26 +93,37 @@ export function InputSelect<Value extends string>({
         style={({ pressed }) => [
           styles.selector,
           variant === "header" ? styles.selectorHeader : null,
+          variant === "button" ? styles.selectorButton : null,
           pressed && !disabled
             ? variant === "header"
               ? styles.selectorHeaderPressed
-              : styles.selectorPressed
+              : variant === "button"
+                ? styles.selectorButtonPressed
+                : styles.selectorPressed
             : null,
           disabled ? styles.selectorDisabled : null,
         ]}
       >
         <Text
+          numberOfLines={1}
           style={[
             styles.selectorLabel,
             variant === "header" ? styles.selectorLabelHeader : null,
+            variant === "button" ? styles.selectorLabelButton : null,
           ]}
         >
           {triggerLabel ?? selectedOption?.label ?? selectedValue}
         </Text>
         <ChevronDown
-          color={variant === "header" ? color.white : color.accent}
-          size={14}
-          strokeWidth={3}
+          color={
+            variant === "header"
+              ? color.white
+              : variant === "button"
+                ? color.textMuted
+                : color.accent
+          }
+          size={variant === "button" ? control.iconSize.compact : 14}
+          strokeWidth={variant === "button" ? 2 : 3}
         />
       </Pressable>
 
@@ -183,6 +201,19 @@ const styles = StyleSheet.create({
   selectorHeaderPressed: {
     backgroundColor: color.pressedOverlayStrong,
   },
+  selectorButton: {
+    minHeight: layout.compactControlHeight,
+    gap: spacing.sm,
+    borderWidth: control.borderWidth,
+    borderColor: color.controlBorder,
+    borderRadius: radius.pill,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.md,
+    backgroundColor: color.surface,
+  },
+  selectorButtonPressed: {
+    opacity: 0.82,
+  },
   selectorDisabled: {
     opacity: 0.5,
   },
@@ -193,6 +224,9 @@ const styles = StyleSheet.create({
   },
   selectorLabelHeader: {
     color: color.white,
+  },
+  selectorLabelButton: {
+    color: color.text,
   },
   dialogBackdrop: {
     flex: 1,
@@ -219,7 +253,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   dialogOption: {
-    minHeight: layout.chipHeight,
+    minHeight: layout.controlHeight,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,

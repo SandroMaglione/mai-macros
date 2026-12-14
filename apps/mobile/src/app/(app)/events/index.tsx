@@ -1387,7 +1387,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   quickEvent: {
-    minHeight: layout.chipHeight,
+    minHeight: layout.controlHeight,
     maxWidth: spacing.huge * 4,
     flexDirection: "row",
     alignItems: "center",

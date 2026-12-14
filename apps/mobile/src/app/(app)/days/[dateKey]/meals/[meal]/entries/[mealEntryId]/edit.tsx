@@ -6,7 +6,6 @@ import { InputSelect } from "@/components/ui/input-select";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
-import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { dayBackLabel } from "@/lib/date-labels";
@@ -19,12 +18,12 @@ import {
   EditMealEntryMachine,
   type EditMealEntryData,
 } from "@/machines/edit-meal-entry-machine";
-import { spacing, textStyle } from "@/theme/tokens";
+import { textStyle } from "@/theme/tokens";
 import * as Domain from "@mai/nutrition/domain";
 import { Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
 import { Save, Trash2 } from "lucide-react-native";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text } from "react-native";
 
 const EditMealEntryRouteParams = Schema.Struct({
   dateKey: Domain.DateKey,
@@ -168,17 +167,44 @@ function ReadyEditMealEntryScreen({
         },
       }}
       footer={
-        <Button
-          disabled={disabled || snapshot.value.quantityAmount.trim() === ""}
-          icon={Save}
-          loading={routeState === "Saving"}
-          onPress={() => {
-            send(EditMealEntryEvents.Submit());
-          }}
-          style={styles.footerButton}
-        >
-          Save
-        </Button>
+        <>
+          <Button
+            disabled={disabled || snapshot.value.quantityAmount.trim() === ""}
+            icon={Save}
+            loading={routeState === "Saving"}
+            onPress={() => {
+              send(EditMealEntryEvents.Submit());
+            }}
+          >
+            Save
+          </Button>
+          <Button
+            disabled={disabled}
+            icon={Trash2}
+            onPress={() => {
+              Alert.alert(
+                "Delete entry?",
+                "This removes the meal entry from this day.",
+                [
+                  {
+                    style: "cancel",
+                    text: "Cancel",
+                  },
+                  {
+                    onPress: () => {
+                      send(EditMealEntryEvents.Delete());
+                    },
+                    style: "destructive",
+                    text: "Delete",
+                  },
+                ]
+              );
+            }}
+            variant="danger"
+          >
+            Delete entry
+          </Button>
+        </>
       }
       subtitle={`${mealLabel} · ${formatLoggedFoodQuantity({
         quantity: data.mealEntry.quantity,
@@ -253,33 +279,6 @@ function ReadyEditMealEntryScreen({
           send(EditMealEntryEvents.ChangeAccuracy({ accuracy }))
         }
       />
-      <View style={styles.delete}>
-        <TextAction
-          disabled={disabled}
-          icon={Trash2}
-          label="Delete entry"
-          onPress={() => {
-            Alert.alert(
-              "Delete entry?",
-              "This removes the meal entry from this day.",
-              [
-                {
-                  style: "cancel",
-                  text: "Cancel",
-                },
-                {
-                  onPress: () => {
-                    send(EditMealEntryEvents.Delete());
-                  },
-                  style: "destructive",
-                  text: "Delete",
-                },
-              ]
-            );
-          }}
-          tone="danger"
-        />
-      </View>
     </Page>
   );
 }
@@ -287,12 +286,5 @@ function ReadyEditMealEntryScreen({
 const styles = StyleSheet.create({
   unitLabel: {
     ...textStyle.small,
-  },
-  delete: {
-    alignItems: "flex-start",
-    marginTop: -spacing.md,
-  },
-  footerButton: {
-    flex: 1,
   },
 });

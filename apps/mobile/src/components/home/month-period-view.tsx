@@ -13,11 +13,12 @@ import {
   WeightDelta,
   periodStyles,
 } from "@/components/home/period-ui";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { InputSelect } from "@/components/ui/input-select";
 import { useMachine } from "@/hooks/use-machine";
 import { openMaintenance, openPeriodDetails } from "@/lib/home-navigation";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
 import {
+  formatDateRange,
   formatDayMonth,
   formatKcal,
   formatKilograms,
@@ -102,22 +103,31 @@ function MonthPeriodScreen({
 
   return (
     <HomeScreen anchorDateKey={anchorDateKey} period="month">
-      <SegmentedControl
-        accessibilityRole="radiogroup"
-        onSelect={(value) => {
-          send(
-            MonthPeriodEvents.SelectRange({
-              rangeDayCount: _rangeDayCounts[value],
-            })
-          );
-        }}
-        options={rangeOptions}
-        selected={
-          rangeDayCount === 365 ? "365" : rangeDayCount === 90 ? "90" : "30"
-        }
-        style={styles.range}
-        tone="quiet"
-      />
+      <View style={styles.rangeRow}>
+        <Text numberOfLines={1} style={styles.rangeLabel}>
+          {ready === null
+            ? ""
+            : formatDateRange({
+                endDateKey: ready.view.summary.endDateKey,
+                startDateKey: ready.view.summary.startDateKey,
+              })}
+        </Text>
+        <InputSelect
+          onSelect={(value) => {
+            send(
+              MonthPeriodEvents.SelectRange({
+                rangeDayCount: _rangeDayCounts[value],
+              })
+            );
+          }}
+          options={rangeOptions}
+          selectedValue={
+            rangeDayCount === 365 ? "365" : rangeDayCount === 90 ? "90" : "30"
+          }
+          title="Show the last"
+          variant="button"
+        />
+      </View>
       {ready !== null ? (
         <>
           <ConnectionHint />
@@ -338,14 +348,21 @@ function MonthPeriodContent({
 }
 
 const styles = StyleSheet.create({
-  range: {
-    alignSelf: "center",
-    width: "92%",
-    marginTop: spacing.sm,
+  rangeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
+    marginTop: spacing.lg,
+  },
+  rangeLabel: {
+    ...textStyle.small,
+    minWidth: 0,
+    flexShrink: 1,
   },
   weight: {
     gap: spacing.xs,
-    marginTop: spacing.lg,
+    marginTop: spacing.xl,
     marginBottom: spacing.xxl,
   },
   noData: {

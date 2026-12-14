@@ -1,5 +1,7 @@
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { IconButton } from "@/components/ui/icon-button";
 import { MetricChip } from "@/components/ui/metric-chip";
-import { PillButton } from "@/components/ui/pill-button";
 import { useMachine } from "@/hooks/use-machine";
 import { todayDateKey } from "@/lib/date-keys";
 import { formatNumber } from "@/lib/format";
@@ -12,14 +14,7 @@ import {
 import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import type * as Domain from "@mai/nutrition/domain";
 import { Trash2, Weight } from "lucide-react-native";
-import {
-  Alert,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 
 export function DayWeightRow({
   dateKey,
@@ -85,6 +80,15 @@ export function DayWeightRow({
     );
   }
 
+  const previousAmount =
+    previousEntry === null
+      ? null
+      : formatNumber({
+          maximumFractionDigits: 2,
+          value: previousEntry.weightKilograms,
+        });
+  const detail = message ?? (entry === null ? null : "Tap to cancel");
+
   return (
     <View style={styles.card}>
       <Pressable
@@ -100,50 +104,45 @@ export function DayWeightRow({
       >
         <View style={styles.labelRow}>
           <Weight color={color.warm} size={18} strokeWidth={1.9} />
-          <Text style={styles.label}>Weight</Text>
+          <Text numberOfLines={1} style={styles.label}>
+            Weight
+          </Text>
         </View>
-        <Text
-          numberOfLines={2}
-          style={message === null ? styles.detail : styles.error}
-        >
-          {message ??
-            (entry === null
-              ? previousEntry === null
-                ? notLoggedLabel
-                : `${notLoggedLabel} · last ${formatNumber({ maximumFractionDigits: 2, value: previousEntry.weightKilograms })} kg`
-              : "Tap here to cancel")}
-        </Text>
+        {detail === null ? null : (
+          <Text
+            numberOfLines={message === null ? 1 : 2}
+            style={message === null ? styles.detail : styles.error}
+          >
+            {detail}
+          </Text>
+        )}
       </Pressable>
-      <View style={styles.inputShell}>
-        <TextInput
-          accessibilityLabel="Body weight in kilograms"
-          editable={!busy}
-          inputMode="decimal"
-          keyboardType="decimal-pad"
-          onChangeText={(value) => {
-            send(DailyBodyWeightEvents.ChangeWeight({ value }));
-          }}
-          onSubmitEditing={() => {
-            send(DailyBodyWeightEvents.Save());
-          }}
-          placeholder={
-            previousEntry === null
-              ? "0.0"
-              : formatNumber({
-                  maximumFractionDigits: 2,
-                  value: previousEntry.weightKilograms,
-                })
-          }
-          placeholderTextColor={color.textSubtle}
-          returnKeyType="done"
-          selectionColor={color.primary}
-          style={styles.input}
-          value={weightInput}
-        />
-        <Text style={styles.detail}>kg</Text>
-      </View>
+      <Field
+        accessibilityHint={
+          previousAmount === null
+            ? notLoggedLabel
+            : `${notLoggedLabel}, last ${previousAmount} kilograms`
+        }
+        accessibilityLabel="Body weight in kilograms"
+        editable={!busy}
+        inputMode="decimal"
+        inputStyle={styles.input}
+        keyboardType="decimal-pad"
+        onChangeText={(value) => {
+          send(DailyBodyWeightEvents.ChangeWeight({ value }));
+        }}
+        onSubmitEditing={() => {
+          send(DailyBodyWeightEvents.Save());
+        }}
+        placeholder={previousAmount ?? "0.0"}
+        returnKeyType="done"
+        rightElement={<Text style={styles.unit}>kg</Text>}
+        size="compact"
+        style={styles.field}
+        value={weightInput}
+      />
       {entry === null ? null : (
-        <PillButton
+        <IconButton
           accessibilityLabel="Delete body weight"
           disabled={busy}
           icon={Trash2}
@@ -165,16 +164,17 @@ export function DayWeightRow({
           }}
         />
       )}
-      <PillButton
+      <Button
         accessibilityLabel="Save body weight"
         disabled={busy || weightInput.trim() === ""}
-        label={entry === null ? "Add" : "Save"}
         loading={DailyBodyWeightStates.matches(snapshot, "Saving")}
         onPress={() => {
           send(DailyBodyWeightEvents.Save());
         }}
-        variant="primary"
-      />
+        size="compact"
+      >
+        {entry === null ? "Add" : "Save"}
+      </Button>
     </View>
   );
 }
@@ -185,14 +185,15 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   card: {
-    minHeight: layout.chipHeight,
+    minHeight: layout.controlHeight,
     flexBasis: "100%",
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
     borderRadius: radius.chip,
     backgroundColor: color.warmSoft,
-    paddingHorizontal: spacing.md,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.sm,
     paddingVertical: spacing.sm,
   },
   copy: {
@@ -207,6 +208,7 @@ const styles = StyleSheet.create({
   },
   label: {
     ...textStyle.small,
+    flexShrink: 1,
     color: color.warm,
     fontWeight: textStyle.bodyStrong.fontWeight,
   },
@@ -217,21 +219,14 @@ const styles = StyleSheet.create({
     ...textStyle.caption,
     color: color.dangerText,
   },
-  inputShell: {
-    minHeight: layout.minTapTarget,
-    width: 96,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    borderRadius: radius.field,
-    backgroundColor: color.field,
-    paddingHorizontal: spacing.md,
+  field: {
+    width: 104,
   },
   input: {
     ...textStyle.bodyStrong,
-    minWidth: 0,
-    flex: 1,
     fontVariant: ["tabular-nums"],
-    padding: 0,
+  },
+  unit: {
+    ...textStyle.caption,
   },
 });

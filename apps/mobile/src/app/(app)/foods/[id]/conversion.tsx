@@ -6,7 +6,6 @@ import { Group } from "@/components/ui/group";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
-import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { formatNumber, formatShortDate } from "@/lib/format";
@@ -106,17 +105,30 @@ function FoodConversionScreen({ data }: { readonly data: FoodConversionData }) {
       <Page
         back={_back}
         footer={
-          <Button
-            disabled={busy || !formIsValid || !hasChanges}
-            icon={Save}
-            loading={busy}
-            onPress={() => {
-              send(FoodConversionEvents.Submit());
-            }}
-            style={styles.action}
-          >
-            Save conversion
-          </Button>
+          <>
+            <Button
+              disabled={busy || !formIsValid || !hasChanges}
+              icon={Save}
+              loading={busy}
+              onPress={() => {
+                send(FoodConversionEvents.Submit());
+              }}
+            >
+              Save conversion
+            </Button>
+            {food.massVolumeConversion === undefined ? null : (
+              <Button
+                disabled={busy}
+                icon={Trash2}
+                onPress={() => {
+                  send(FoodConversionEvents.Remove());
+                }}
+                variant="danger"
+              >
+                Remove conversion
+              </Button>
+            )}
+          </>
         }
         subtitle={[food.name, food.brand]
           .filter((part) => part !== undefined)
@@ -192,19 +204,6 @@ function FoodConversionScreen({ data }: { readonly data: FoodConversionData }) {
             </Text>
           </View>
         </Group>
-        {food.massVolumeConversion === undefined ? null : (
-          <View style={styles.remove}>
-            <TextAction
-              disabled={busy}
-              icon={Trash2}
-              label="Remove conversion"
-              onPress={() => {
-                send(FoodConversionEvents.Remove());
-              }}
-              tone="danger"
-            />
-          </View>
-        )}
       </Page>
       <ReviewDialog
         food={food}
@@ -319,6 +318,5 @@ const styles = StyleSheet.create({
     ...textStyle.small,
   },
   lead: { gap: spacing.sm },
-  remove: { alignItems: "flex-start" },
   stack: { gap: spacing.lg },
 });
