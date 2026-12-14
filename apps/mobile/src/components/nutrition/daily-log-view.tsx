@@ -35,7 +35,7 @@ import * as Reporting from "@mai/nutrition/reporting";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Array, Option, Schema } from "effect";
 import { router } from "expo-router";
-import { ChevronRight, Droplet, Plus, RotateCcw } from "lucide-react-native";
+import { Droplet, Plus, RotateCcw } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 const canSetWaterProjection = AtomMachine.can(
@@ -275,17 +275,10 @@ function DailyLogView({
                 {energy === null ? (
                   <RowAdd />
                 ) : (
-                  <>
-                    <Text style={styles.mealEnergy}>
-                      {energy}
-                      <Text style={styles.mealUnit}> kcal</Text>
-                    </Text>
-                    <ChevronRight
-                      color={color.textSubtle}
-                      size={16}
-                      strokeWidth={2}
-                    />
-                  </>
+                  <Text style={styles.mealEnergy}>
+                    {energy}
+                    <Text style={styles.mealUnit}> kcal</Text>
+                  </Text>
                 )}
               </View>
               {Array.isReadonlyArrayNonEmpty(lines) ? (
@@ -392,7 +385,7 @@ const styles = StyleSheet.create({
   meal: {
     minHeight: layout.rowHeight,
     justifyContent: "center",
-    gap: spacing.md,
+    gap: spacing.lg,
     paddingVertical: spacing.xxl,
   },
   mealDivider: {
@@ -421,8 +414,7 @@ const styles = StyleSheet.create({
     fontWeight: textStyle.small.fontWeight,
   },
   mealLines: {
-    gap: spacing.md,
-    paddingRight: spacing.lg + spacing.md,
+    gap: spacing.lg,
   },
   mealLine: {
     gap: spacing.xs + 1,

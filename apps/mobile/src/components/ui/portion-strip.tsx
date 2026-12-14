@@ -4,12 +4,14 @@ import { StyleSheet, View } from "react-native";
 
 export function PortionStrip({
   segments,
+  size = "regular",
 }: {
   readonly segments: readonly {
     readonly colorValue: string;
     readonly key: string;
     readonly weight: number;
   }[];
+  readonly size?: "regular" | "thin";
 }) {
   const visible = segments.filter((segment) => segment.weight > 0);
 
@@ -21,7 +23,7 @@ export function PortionStrip({
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={styles.root}
+      style={[styles.root, size === "thin" ? styles.thin : null]}
     >
       {visible.map((segment) => (
         <View
@@ -41,6 +43,9 @@ const styles = StyleSheet.create({
     height: layout.portionStripHeight,
     flexDirection: "row",
     gap: spacing.xs,
+  },
+  thin: {
+    height: layout.portionStripThinHeight,
   },
   segment: {
     borderRadius: radius.xs,
