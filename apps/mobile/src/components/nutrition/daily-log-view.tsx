@@ -14,7 +14,7 @@ import { shiftDateKey, todayDateKey } from "@/lib/date-keys";
 import { dayTitleLabel } from "@/lib/date-labels";
 import { formatNumber } from "@/lib/format";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
-import { mealEntriesEnergyAmount } from "@/lib/meal-labels";
+import { mealEntriesEnergyAmount, mealFoodNamesLabel } from "@/lib/meal-labels";
 import { TodayMachine } from "@/machines/today-machine";
 import {
   DailyLogRouteEvents,
@@ -210,6 +210,10 @@ function DailyLogView({
           const energy = Array.isReadonlyArrayNonEmpty(mealEntries)
             ? mealEntriesEnergyAmount({ foods: data.foods, mealEntries })
             : null;
+          const foodNames = mealFoodNamesLabel({
+            foods: data.foods,
+            mealEntries,
+          });
 
           return (
             <Row
@@ -221,8 +225,10 @@ function DailyLogView({
               accessibilityLabel={
                 energy === null
                   ? `${meal.name}, nothing logged`
-                  : `${meal.name}, ${energy} kilocalories`
+                  : `${meal.name}, ${energy} kilocalories, ${foodNames ?? ""}`
               }
+              detail={foodNames}
+              detailLines={2}
               divider={index > 0}
               key={meal.id}
               onPress={() => {

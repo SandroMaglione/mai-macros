@@ -25,6 +25,7 @@ export function Row({
   below,
   chevron,
   detail,
+  detailLines,
   dimmed = false,
   disabled = false,
   divider,
@@ -48,6 +49,7 @@ export function Row({
   readonly below?: ReactNode;
   readonly chevron?: RowChevron;
   readonly detail?: string | null;
+  readonly detailLines?: number;
   readonly dimmed?: boolean;
   readonly disabled?: boolean;
   readonly divider: boolean;
@@ -88,7 +90,7 @@ export function Row({
           {title}
         </Text>
         {hasDetail ? (
-          <Text style={styles.detail}>
+          <Text numberOfLines={detailLines} style={styles.detail}>
             {detail ?? ""}
             {alert === undefined || alert === null ? null : (
               <Text style={styles.alert}>
