@@ -96,7 +96,6 @@ const _seed = Effect.gen(function* () {
     yield* Schema.decodeEffect(Domain.Food)({
       id: foodId,
       name: "Home food",
-      origin: "user",
       nutritionReference: { amount: 100, unit: "g" },
       energyKcal: 200,
       proteinGrams: 10,
@@ -429,7 +428,7 @@ describe("one-off entries and local backups", () => {
         yield* backups.importFromJson({ input: { json: before.json } });
         const after = yield* backups.exportToJson();
         assert.deepEqual(after.backup.stores, before.backup.stores);
-        assert.equal(after.backup.source.databaseVersion, 13);
+        assert.equal(after.backup.source.databaseVersion, 14);
         const restored = after.backup.stores.mealEntries.find(
           Domain.isOneOffMealEntry
         );
@@ -464,6 +463,10 @@ describe("one-off entries and local backups", () => {
             source: { ...encoded.source, databaseVersion },
             stores: {
               ...encoded.stores,
+              foods: encoded.stores.foods.map((food) => ({
+                ...food,
+                origin: "user",
+              })),
               mealEntries: encoded.stores.mealEntries
                 .filter((entry) => entry.kind === "catalog")
                 .map((entry) =>
@@ -512,7 +515,7 @@ describe("one-off entries and local backups", () => {
               ),
             },
           },
-          { ...encoded, source: { ...encoded.source, databaseVersion: 14 } },
+          { ...encoded, source: { ...encoded.source, databaseVersion: 15 } },
           {
             ...encoded,
             integrity: {

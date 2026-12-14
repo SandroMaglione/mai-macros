@@ -1,4 +1,3 @@
-import { DefaultFoods } from "@mai/nutrition";
 import { Effect, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
@@ -315,6 +314,7 @@ describe("food measurement SQLite migration", () => {
       { id: 9, name: "daily-water" },
       { id: 10, name: "one-off-meal-entries" },
       { id: 11, name: "plan-target-rules" },
+      { id: 12, name: "ordinary-foods" },
     ]);
     assert.deepStrictEqual(result.firstStartup.food, {
       brand: "Legacy brand",
@@ -378,10 +378,7 @@ describe("food measurement SQLite migration", () => {
       { count: 2, tableName: "dailyLogs" },
       { count: 0, tableName: "foodPortions" },
       { count: 0, tableName: "foodPrices" },
-      {
-        count: DefaultFoods.DefaultFoods.length + 1,
-        tableName: "foods",
-      },
+      { count: 1, tableName: "foods" },
       { count: 2, tableName: "mealEntries" },
       { count: 3, tableName: "planMeals" },
       { count: 1, tableName: "plans" },

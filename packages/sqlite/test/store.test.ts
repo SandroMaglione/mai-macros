@@ -1,6 +1,5 @@
 import {
   Backup,
-  DefaultFoods,
   Domain,
   LocalData as NutritionLocalData,
   Migrations,
@@ -28,7 +27,7 @@ const testLayer = Backup.Backups.layer.pipe(
 );
 
 describe("SqliteNutritionStore", () => {
-  it("seeds app default foods during initial migration", async () => {
+  it("starts without foods after the migrations", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {
         const store = yield* Store.NutritionStore;
@@ -37,10 +36,7 @@ describe("SqliteNutritionStore", () => {
       }).pipe(Effect.provide(testLayer))
     );
 
-    assert.equal(
-      result.filter((food) => food.origin === "app-default").length,
-      DefaultFoods.DefaultFoods.length
-    );
+    assert.deepEqual(result, []);
   });
 
   it("persists and reads the current nutrition model", async () => {
@@ -105,9 +101,7 @@ describe("SqliteNutritionStore", () => {
     assert.equal(result.dailyLogsByRange[0]?.mode, "fasting");
     assert.deepEqual(result.emptyFoodsByIds, []);
     const persistedFood = result.foods.find(
-      (food) =>
-        food.id === "9535a059-a61f-42e1-a2e0-35ec87203c24" &&
-        food.origin === "import"
+      (food) => food.id === "9535a059-a61f-42e1-a2e0-35ec87203c24"
     );
     assert.isDefined(persistedFood);
     assert.equal(persistedFood.nutritionReference.amount, 100);
@@ -825,7 +819,7 @@ describe("SqliteNutritionStore", () => {
       }).pipe(Effect.provide(testLayer))
     );
 
-    assert.equal(result.foods.length, DefaultFoods.DefaultFoods.length + 1);
+    assert.equal(result.foods.length, 1);
     assert.equal(result.bodyWeightEntries.length, 1);
     assert.equal(result.bodyWeightEntries[0]?.weightKilograms, 82.4);
     assert.equal(result.plans.length, 1);
@@ -854,7 +848,7 @@ describe("SqliteNutritionStore", () => {
         const foodsBeforePrices = encoded.stores.foods.map(
           ({ prices, ...food }) => {
             void prices;
-            return food;
+            return { ...food, origin: "user" };
           }
         );
         const legacyJson = yield* Schema.encodeEffect(
@@ -899,7 +893,7 @@ describe("SqliteNutritionStore", () => {
 
         const exported = yield* backups.exportToJson();
         const legacyJson = exported.json
-          .replace('"databaseVersion":13', '"databaseVersion":4')
+          .replace('"databaseVersion":14', '"databaseVersion":4')
           .replace('"bodyWeightEntries":0,', "")
           .replace('"bodyWeightEntries":[],', "")
           .replaceAll('"nutritionReference":{"amount":100,"unit":"g"},', "")
@@ -931,7 +925,7 @@ describe("SqliteNutritionStore", () => {
     assert.equal(result.plans.length, 1);
   });
 
-  it("resets the sqlite database back to migration-seeded defaults", async () => {
+  it("resets the sqlite database back to an empty migrated database", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {
         const store = yield* Store.NutritionStore;
@@ -952,7 +946,7 @@ describe("SqliteNutritionStore", () => {
     assert.equal(result.dailyLogs.length, 0);
     assert.equal(result.mealEntries.length, 0);
     assert.equal(result.plans.length, 0);
-    assert.equal(result.foods.length, DefaultFoods.DefaultFoods.length);
+    assert.equal(result.foods.length, 0);
     assert.isUndefined(
       result.foods.find(
         (food) => food.id === "9535a059-a61f-42e1-a2e0-35ec87203c24"
@@ -971,7 +965,6 @@ const testFood = Schema.decodeEffect(Domain.Food)({
   id: "9535a059-a61f-42e1-a2e0-35ec87203c24",
   name: "Greek yogurt",
   nutritionReference: { amount: 100, unit: "ml" },
-  origin: "import",
   portions: [
     {
       id: "9535a059-a61f-42e1-a2e0-35ec87203c27",

@@ -18,7 +18,6 @@ const seed = Effect.gen(function* () {
   const food = yield* Schema.decodeEffect(Domain.Food)({
     id: "11111111-1111-4111-8111-111111111111",
     name: "Unused food",
-    origin: "user",
     energyKcal: 100,
     proteinGrams: 5,
     carbsGrams: 10,
@@ -82,33 +81,6 @@ it("deletes an unused user food with its portions and prices", async () => {
   );
 });
 
-it.each(["app-default", "import"] as const)(
-  "rejects deleting %s foods in the service and store",
-  async (origin) => {
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const food = yield* seed;
-        const store = yield* Store.NutritionStore;
-        const service = yield* Foods.Foods;
-        const protectedFood = yield* Schema.decodeEffect(Domain.Food)({
-          ...(yield* Schema.encodeEffect(Domain.Food)(food)),
-          origin,
-        });
-        yield* store.upsertFood(protectedFood);
-        assert.isTrue(
-          Exit.isFailure(
-            yield* Effect.exit(
-              service.deleteUnused({ input: { foodId: food.id } })
-            )
-          )
-        );
-        assert.isFalse(yield* store.deleteUnusedUserFood(food.id));
-        assert.deepEqual(yield* store.findFoodById(food.id), [protectedFood]);
-      }).pipe(Effect.provide(testLayer))
-    );
-  }
-);
-
 it("rejects a food used after the editor inspected it and preserves its related data", async () => {
   await Effect.runPromise(
     Effect.gen(function* () {
@@ -125,7 +97,7 @@ it("rejects a food used after the editor inspected it and preserves its related 
       yield* sql`INSERT INTO plan_meals (id, plan_id, name, position, created_at) VALUES ('meal', '55555555-5555-4555-8555-555555555555', 'Lunch', 0, 1)`;
       yield* sql`INSERT INTO meal_entries (id, date_key, meal_id, food_id, kind, quantity_kind, quantity_amount, quantity_unit, nutrition_multiplier, created_at, updated_at) VALUES ('44444444-4444-4444-8444-444444444444', '2026-01-01', 'meal', ${food.id}, 'catalog', 'measured', 100, 'g', 1, 1, 1)`;
       const before = yield* store.readStores;
-      assert.isFalse(yield* store.deleteUnusedUserFood(food.id));
+      assert.isFalse(yield* store.deleteUnusedFood(food.id));
       assert.isTrue(
         Exit.isFailure(
           yield* Effect.exit(

@@ -112,7 +112,6 @@ describe("meal comparisons", () => {
         const foodInput = {
           id: "44444444-4444-4444-8444-444444444444",
           name: "Food",
-          origin: "user" as const,
           energyKcal: 500,
           carbsGrams: 20,
           proteinGrams: 10,

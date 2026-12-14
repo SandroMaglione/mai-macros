@@ -40,7 +40,6 @@ import {
   OpenedDay,
   RemovedDay,
 } from "@mai/nutrition/services/daily-logs";
-import { ImportedFoodCatalog } from "@mai/nutrition/services/food-catalog-transfer";
 import {
   AddedFoodPortion,
   AddedFoodPrice,
@@ -138,7 +137,6 @@ export const sumEnergyKcal = (
 
 const _FoodChangeByOperation: Readonly<Record<string, FoodChange>> = {
   "Foods.setFoodMassVolumeConversion": "conversion",
-  "Foods.setNutritionCorrections": "corrections",
 };
 
 const _foodSummary = ({
@@ -557,12 +555,6 @@ export const summarize = Effect.fn("summarize")(function* ({
           } satisfies PlainActivitySummary;
         }
         return fallback;
-      }
-      if (result instanceof ImportedFoodCatalog) {
-        return {
-          _tag: "FoodsImported",
-          count: result.importedFoods.length,
-        } satisfies PlainActivitySummary;
       }
       if (
         result instanceof CreatedMealPlan ||

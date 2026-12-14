@@ -216,36 +216,14 @@ export const FoodCategory = Schema.Literals([
 
 export type FoodCategory = typeof FoodCategory.Type;
 
-export const FoodOrigin = Schema.Literals(["import", "app-default", "user"]);
-
-export type FoodOrigin = typeof FoodOrigin.Type;
-
-export const FoodNutritionCorrections = Schema.Struct({
-  energyKcal: Schema.optional(NonNegativeNumber),
-  proteinGrams: Schema.optional(NonNegativeNumber),
-  carbsGrams: Schema.optional(NonNegativeNumber),
-  fatGrams: Schema.optional(NonNegativeNumber),
-  fiberGrams: Schema.optional(NonNegativeNumber),
-  sugarGrams: Schema.optional(NonNegativeNumber),
-  saturatedFatGrams: Schema.optional(NonNegativeNumber),
-  saltGrams: Schema.optional(NonNegativeNumber),
-});
-
-export type FoodNutritionCorrections = typeof FoodNutritionCorrections.Type;
-
 export class Food extends Schema.Class<Food>("Food")({
   id: FoodId,
   name: NonEmptyString,
   brand: Schema.optional(NonEmptyString),
   category: Schema.optional(FoodCategory),
-  origin: FoodOrigin,
-  nutritionCorrections: FoodNutritionCorrections.annotate({
-    description:
-      "Per-nutrient overrides, including explicit zero. Overrides take precedence over the base nutrition values for calculations, including linked historical entries.",
-  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
   nutritionReference: MeasuredQuantity.annotate({
     description:
-      "Quantity to which base nutrition and corrections refer. Never assume 100 g; the reference can use mass or volume.",
+      "Quantity to which the nutrition values refer. Never assume 100 g; the reference can use mass or volume.",
   }).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed({ amount: 100, unit: "g" }))
   ),
@@ -413,7 +391,7 @@ export class CatalogMealEntry extends Schema.Class<CatalogMealEntry>(
   quantity: LoggedFoodQuantity,
   nutritionMultiplier: NutritionMultiplier.annotate({
     description:
-      "Stored multiplier applied once to the effective catalog nutrient reference values. MAI uses this for consumed nutrition, including logged portion snapshots.",
+      "Stored multiplier applied once to the food's nutrient reference values. MAI uses this for consumed nutrition, including logged portion snapshots.",
   }),
   quantityAccuracy: QuantityAccuracy.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("unspecified"))

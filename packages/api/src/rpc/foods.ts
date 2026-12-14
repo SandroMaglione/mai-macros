@@ -1,7 +1,6 @@
 import {
   Food,
   FoodId,
-  FoodNutritionCorrections,
   FoodPortion,
   FoodPortionId,
   FoodPrice,
@@ -12,8 +11,6 @@ import { IncompatibleFoodMeasurement } from "@mai/nutrition/measurements";
 import {
   AddedFoodPortion,
   AddedFoodPrice,
-  AppDefaultFoodEditNotAllowed,
-  CatalogNutritionCorrectionNotAllowed,
   CopiedFood,
   CreatedFood,
   EditedFood,
@@ -54,20 +51,6 @@ export const FoodNotFoundWire = dataClass({
 const FoodDeletionNotAllowedWire = dataClass({
   schema: Schema.TaggedStruct("FoodDeletionNotAllowed", { foodId: FoodId }),
   self: FoodDeletionNotAllowed,
-});
-
-const AppDefaultFoodEditNotAllowedWire = dataClass({
-  schema: Schema.TaggedStruct("AppDefaultFoodEditNotAllowed", {
-    foodId: FoodId,
-  }),
-  self: AppDefaultFoodEditNotAllowed,
-});
-
-const CatalogNutritionCorrectionNotAllowedWire = dataClass({
-  schema: Schema.TaggedStruct("CatalogNutritionCorrectionNotAllowed", {
-    foodId: FoodId,
-  }),
-  self: CatalogNutritionCorrectionNotAllowed,
 });
 
 const FoodPortionNotFoundWire = dataClass({
@@ -189,11 +172,6 @@ const SelectedCurrentFoodPriceWire = dataClass({
   self: SelectedCurrentFoodPrice,
 });
 
-export const SetNutritionCorrectionsInput = Schema.Struct({
-  foodId: FoodId,
-  corrections: FoodNutritionCorrections,
-});
-
 const payload = Schema.toEncoded;
 
 export const FoodsRpcs = RpcGroup.make(
@@ -207,16 +185,6 @@ export const FoodsRpcs = RpcGroup.make(
       Invalid,
     ]),
   }).annotate(RequiredScope, "agent"),
-  Rpc.make("Foods.setNutritionCorrections", {
-    payload: payload(SetNutritionCorrectionsInput),
-    success: Food,
-    error: Schema.Union([
-      CatalogNutritionCorrectionNotAllowedWire,
-      FoodNotFoundWire,
-      Store,
-      Invalid,
-    ]),
-  }).annotate(RequiredScope, "log"),
   Rpc.make("Foods.list", {
     success: Schema.Array(Food),
     error: Store,
@@ -250,7 +218,6 @@ export const FoodsRpcs = RpcGroup.make(
     payload: payload(FoodsInputSchemas.previewFoodDetailsEdit),
     success: FoodEditPreview,
     error: Schema.Union([
-      AppDefaultFoodEditNotAllowedWire,
       FoodNotFoundWire,
       IncompatibleFoodMeasurementWire,
       Store,
@@ -261,7 +228,6 @@ export const FoodsRpcs = RpcGroup.make(
     payload: payload(FoodsInputSchemas.editFoodDetails),
     success: EditedFoodWire,
     error: Schema.Union([
-      AppDefaultFoodEditNotAllowedWire,
       FoodNotFoundWire,
       IncompatibleFoodMeasurementWire,
       Store,
@@ -292,7 +258,6 @@ export const FoodsRpcs = RpcGroup.make(
     payload: payload(FoodsInputSchemas.addFoodPortion),
     success: AddedFoodPortionWire,
     error: Schema.Union([
-      AppDefaultFoodEditNotAllowedWire,
       FoodNotFoundWire,
       FoodPortionNameAlreadyExistsWire,
       Store,
@@ -303,7 +268,6 @@ export const FoodsRpcs = RpcGroup.make(
     payload: payload(FoodsInputSchemas.previewFoodPortionEdit),
     success: FoodPortionEditPreview,
     error: Schema.Union([
-      AppDefaultFoodEditNotAllowedWire,
       FoodNotFoundWire,
       FoodPortionNameAlreadyExistsWire,
       FoodPortionNotFoundWire,
@@ -316,7 +280,6 @@ export const FoodsRpcs = RpcGroup.make(
     payload: payload(FoodsInputSchemas.editFoodPortionEverywhere),
     success: EditedFoodPortionWire,
     error: Schema.Union([
-      AppDefaultFoodEditNotAllowedWire,
       FoodNotFoundWire,
       FoodPortionNameAlreadyExistsWire,
       FoodPortionNotFoundWire,
@@ -329,7 +292,6 @@ export const FoodsRpcs = RpcGroup.make(
     payload: payload(FoodsInputSchemas.removeUnusedFoodPortion),
     success: RemovedFoodPortionWire,
     error: Schema.Union([
-      AppDefaultFoodEditNotAllowedWire,
       FoodNotFoundWire,
       FoodPortionNotFoundWire,
       Store,

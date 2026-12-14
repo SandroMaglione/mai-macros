@@ -92,8 +92,8 @@ function ManageFoodsPanel({ data }: { readonly data: ManageFoodsData }) {
       </View>
       <FoodSearchResults
         disabled={false}
-        emptyFoodsText="Create a food before managing it."
-        emptySearchText="No foods found."
+        emptyFoodsText="No foods yet. Add one with New food, or ask your agent."
+        emptySearchText="No match. Add it with New food, or ask your agent."
         foodSearch={foodSearch}
         getSecondaryLabel={(food) =>
           foodUsage.some((usage) => usage.foodId === food.id)

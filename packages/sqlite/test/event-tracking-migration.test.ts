@@ -212,6 +212,7 @@ describe("event tracking SQLite migration", () => {
       { id: 9, name: "daily-water" },
       { id: 10, name: "one-off-meal-entries" },
       { id: 11, name: "plan-target-rules" },
+      { id: 12, name: "ordinary-foods" },
     ]);
     assert.deepStrictEqual(
       result.schemaObjects.map(({ name, type }) => ({ name, type })),
@@ -308,6 +309,7 @@ describe("event tracking SQLite migration", () => {
       { id: 9, name: "daily-water" },
       { id: 10, name: "one-off-meal-entries" },
       { id: 11, name: "plan-target-rules" },
+      { id: 12, name: "ordinary-foods" },
     ]);
   });
 
@@ -473,6 +475,7 @@ describe("event tracking SQLite migration", () => {
       { id: 9, name: "daily-water" },
       { id: 10, name: "one-off-meal-entries" },
       { id: 11, name: "plan-target-rules" },
+      { id: 12, name: "ordinary-foods" },
     ]);
   });
 

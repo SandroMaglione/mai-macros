@@ -2,7 +2,6 @@ import { Foods, FoodsInputSchemas } from "@mai/nutrition/services/foods";
 import { NutritionStoreError } from "@mai/nutrition/services/store";
 import { Effect, Layer } from "effect";
 
-import { SetNutritionCorrectionsInput } from "../rpc/foods.ts";
 import { MaiRpcClient } from "./rpc-client.ts";
 import { asStoreFailure, sendValid } from "./transport.ts";
 
@@ -19,14 +18,6 @@ export const RemoteFoodsLayer = Layer.effect(
             schema: FoodsInputSchemas.deleteUnused,
             input,
             send: () => client["Foods.deleteUnused"](input),
-          })
-        ),
-      setNutritionCorrections: ({ input }) =>
-        remote(
-          sendValid({
-            schema: SetNutritionCorrectionsInput,
-            input,
-            send: () => client["Foods.setNutritionCorrections"](input),
           })
         ),
       list: () => remote(client["Foods.list"]()),

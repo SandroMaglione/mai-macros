@@ -1,3 +1,3 @@
 export const DatabaseName = "mai";
 
-export const CurrentDatabaseVersion = 13;
+export const CurrentDatabaseVersion = 14;

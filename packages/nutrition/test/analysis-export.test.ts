@@ -114,14 +114,6 @@ describe("agent analysis data", () => {
       ),
       "250 ml"
     );
-    assert.include(
-      await Effect.runPromise(
-        Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
-          docs.backupSchema
-        )
-      ),
-      "Overrides take precedence"
-    );
     assert.include(docs.guide, "not meal times");
   });
 

@@ -157,7 +157,6 @@ export const FoodCreatedSummary = Schema.TaggedStruct("FoodCreated", {
 export const FoodChange = Schema.Literals([
   "details",
   "conversion",
-  "corrections",
   "portion-added",
   "portion-changed-everywhere",
   "portion-removed",
@@ -182,10 +181,6 @@ export const FoodDeletedSummary = Schema.TaggedStruct("FoodDeleted", {
   foodId: FoodId,
   name: Schema.String,
   brand: Schema.NullOr(Schema.String),
-});
-
-export const FoodsImportedSummary = Schema.TaggedStruct("FoodsImported", {
-  count: Schema.Int,
 });
 
 export const PlanChangedSummary = Schema.TaggedStruct("PlanChanged", {
@@ -228,7 +223,6 @@ const PlainSummaries = [
   FoodCreatedSummary,
   FoodChangedSummary,
   FoodDeletedSummary,
-  FoodsImportedSummary,
   PlanChangedSummary,
   DataImportedSummary,
   ChangedSummary,

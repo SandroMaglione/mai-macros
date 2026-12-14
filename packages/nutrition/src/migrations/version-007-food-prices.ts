@@ -1,16 +1,18 @@
 import { Effect, Schema } from "effect";
 
 import {
-  Food,
   FoodCategory,
   FoodId,
   FoodMassVolumeConversion,
-  FoodOrigin,
   FoodPortion,
   MeasuredQuantity,
   NonEmptyString,
   NonNegativeNumber,
 } from "../domain.ts";
+import {
+  FoodBeforeOrdinaryFoods,
+  FoodOriginBeforeOrdinaryFoods,
+} from "./version-014-ordinary-foods.ts";
 
 export class FoodBeforePrices extends Schema.Class<FoodBeforePrices>(
   "FoodBeforePrices"
@@ -19,7 +21,7 @@ export class FoodBeforePrices extends Schema.Class<FoodBeforePrices>(
   name: NonEmptyString,
   brand: Schema.optional(NonEmptyString),
   category: Schema.optional(FoodCategory),
-  origin: FoodOrigin,
+  origin: FoodOriginBeforeOrdinaryFoods,
   nutritionReference: MeasuredQuantity.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed({ amount: 100, unit: "g" }))
   ),
@@ -46,7 +48,7 @@ export const migrateFoodToPrices = Effect.fn("migrateFoodToPrices")(function* ({
 }) {
   const encodedFood = yield* Schema.encodeEffect(FoodBeforePrices)(food);
 
-  return yield* Schema.decodeEffect(Food)({
+  return yield* Schema.decodeEffect(FoodBeforeOrdinaryFoods)({
     ...encodedFood,
     prices: [],
   });

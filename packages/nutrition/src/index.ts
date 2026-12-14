@@ -3,7 +3,6 @@ import * as AppDataStoreService from "./services/app-data-store.ts";
 import * as BodyWeightReportsService from "./services/body-weight-reports.ts";
 import * as BodyWeightsService from "./services/body-weights.ts";
 import * as DailyLogsService from "./services/daily-logs.ts";
-import * as FoodCatalogTransferService from "./services/food-catalog-transfer.ts";
 import * as FoodsService from "./services/foods.ts";
 import * as LocalDataService from "./services/local-data.ts";
 import * as MealEntriesService from "./services/meal-entries.ts";
@@ -14,7 +13,6 @@ import * as NutritionViewsService from "./services/nutrition-views.ts";
 import * as StoreService from "./services/store.ts";
 
 export * as DateKeyArithmetic from "./date-key-arithmetic.ts";
-export * as DefaultFoods from "./default-foods.ts";
 export * as Domain from "./domain.ts";
 export * as FoodQuickInput from "./food-quick-input.ts";
 export * as Metadata from "./metadata.ts";
@@ -33,7 +31,6 @@ export {
   BodyWeightReportsService as BodyWeightReports,
   BodyWeightsService as BodyWeights,
   DailyLogsService as DailyLogs,
-  FoodCatalogTransferService as FoodCatalogTransfer,
   FoodsService as Foods,
   LocalDataService as LocalData,
   MealEntriesService as MealEntries,
@@ -49,7 +46,6 @@ export const Service = {
   BodyWeightReports: BodyWeightReportsService,
   BodyWeights: BodyWeightsService,
   DailyLogs: DailyLogsService,
-  FoodCatalogTransfer: FoodCatalogTransferService,
   Foods: FoodsService,
   LocalData: LocalDataService,
   MealEntries: MealEntriesService,

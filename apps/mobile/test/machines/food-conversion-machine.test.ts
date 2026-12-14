@@ -23,10 +23,9 @@ const _food = (
       }
     | undefined
 ) =>
-  Schema.decodeUnknownEffect(Domain.Food)({
+  Schema.decodeEffect(Domain.Food)({
     id: foodId,
     name: "Milk",
-    origin: "user",
     energyKcal: 64,
     proteinGrams: 3.4,
     carbsGrams: 4.8,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { FoodFormMachine } from "@mai/machines";
-import { Domain, Foods, Store } from "@mai/nutrition";
+import { Domain, Foods, Measurements, Store } from "@mai/nutrition";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Schema } from "effect";
@@ -13,17 +13,10 @@ import {
 
 const _foodId = Domain.FoodId.make("11111111-1111-4111-8111-111111111111");
 
-const _decodeFood = ({
-  name,
-  origin,
-}: {
-  readonly name: string;
-  readonly origin: "app-default" | "user";
-}) =>
+const _decodeFood = ({ name }: { readonly name: string }) =>
   Schema.decodeEffect(Domain.Food)({
     id: _foodId,
     name,
-    origin,
     energyKcal: 140,
     proteinGrams: 12,
     carbsGrams: 1,
@@ -84,8 +77,8 @@ describe("FoodEditorMachine", () => {
 
   it.live("copies a loaded food through the form and review steps", () =>
     Effect.gen(function* () {
-      const food = yield* _decodeFood({ name: "Eggs", origin: "app-default" });
-      const copy = yield* _decodeFood({ name: "My eggs", origin: "user" });
+      const food = yield* _decodeFood({ name: "Eggs" });
+      const copy = yield* _decodeFood({ name: "My eggs" });
       const copied: string[] = [];
       const editor = yield* LocalMachine.start(FoodEditorMachine, {
         foodId: _foodId,
@@ -116,7 +109,7 @@ describe("FoodEditorMachine", () => {
           choosing.state,
           FoodEditorEvents.ChooseEdit()
         )
-      ).toBe(false);
+      ).toBe(true);
       expect(
         yield* Machine.can(
           FoodEditorMachine,
@@ -182,7 +175,7 @@ describe("FoodEditorMachine", () => {
 
   it.live("previews, reports failures and confirms an edit", () =>
     Effect.gen(function* () {
-      const food = yield* _decodeFood({ name: "Eggs", origin: "user" });
+      const food = yield* _decodeFood({ name: "Eggs" });
       const usage = yield* _usage({ mealEntryCount: 1 });
       const previews: string[] = [];
       const editor = yield* LocalMachine.start(FoodEditorMachine, {
@@ -198,8 +191,9 @@ describe("FoodEditorMachine", () => {
 
                 return input.name === "Broken"
                   ? Effect.fail(
-                      new Foods.AppDefaultFoodEditNotAllowed({
-                        foodId: _foodId,
+                      new Measurements.IncompatibleFoodMeasurement({
+                        sourceUnit: "g",
+                        targetUnit: "ml",
                       })
                     )
                   : Effect.succeed(new Foods.FoodEditPreview({ usage }));
@@ -252,7 +246,7 @@ describe("FoodEditorMachine", () => {
       );
 
       expect(failed.state.value.message).toBe(
-        "Pre-installed foods cannot be edited. Create a copy instead."
+        "The edited measurement settings cannot interpret every previous entry."
       );
 
       yield* foodForm.send(
@@ -297,7 +291,7 @@ describe("FoodEditorMachine", () => {
 
   it.live("deletes an unused user food and reloads after a failed delete", () =>
     Effect.gen(function* () {
-      const food = yield* _decodeFood({ name: "Eggs", origin: "user" });
+      const food = yield* _decodeFood({ name: "Eggs" });
       const deletions: string[] = [];
       const loads: number[] = [];
       const editor = yield* LocalMachine.start(FoodEditorMachine, {
@@ -360,7 +354,7 @@ describe("FoodEditorMachine", () => {
 
   it.live("shows a retryable load failure", () =>
     Effect.gen(function* () {
-      const food = yield* _decodeFood({ name: "Eggs", origin: "user" });
+      const food = yield* _decodeFood({ name: "Eggs" });
       const attempts: number[] = [];
       const editor = yield* LocalMachine.start(FoodEditorMachine, {
         foodId: _foodId,

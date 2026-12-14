@@ -4,7 +4,6 @@ import type { Backups } from "@mai/nutrition/services/backup";
 import type { BodyWeightReports } from "@mai/nutrition/services/body-weight-reports";
 import type { BodyWeights } from "@mai/nutrition/services/body-weights";
 import type { DailyLogs } from "@mai/nutrition/services/daily-logs";
-import type { FoodCatalogTransfers } from "@mai/nutrition/services/food-catalog-transfer";
 import type { Foods } from "@mai/nutrition/services/foods";
 import type { MealEntries } from "@mai/nutrition/services/meal-entries";
 import type { MealPlans } from "@mai/nutrition/services/meal-plans";
@@ -20,7 +19,6 @@ import type { BackupsRpcs } from "./backups.ts";
 import type { BodyWeightReportsRpcs } from "./body-weight-reports.ts";
 import type { BodyWeightsRpcs } from "./body-weights.ts";
 import type { DailyLogsRpcs } from "./daily-logs.ts";
-import type { FoodCatalogTransfersRpcs } from "./food-catalog-transfers.ts";
 import type { FoodsRpcs } from "./foods.ts";
 import type { MealEntriesRpcs } from "./meal-entries.ts";
 import type { MealPlansRpcs } from "./meal-plans.ts";
@@ -111,13 +109,6 @@ export type MirroredServices = [
     >
   >,
   Mirrored<MirrorsService<Backups["Service"], typeof BackupsRpcs, "Backups">>,
-  Mirrored<
-    MirrorsService<
-      FoodCatalogTransfers["Service"],
-      typeof FoodCatalogTransfersRpcs,
-      "FoodCatalogTransfers"
-    >
-  >,
   Mirrored<
     MirrorsService<
       RecordableEvents["Service"],

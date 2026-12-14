@@ -33,7 +33,6 @@ describe("one-off nutrition reporting", () => {
         const food = yield* Schema.decodeEffect(Domain.Food)({
           id: "22222222-2222-4222-8222-222222222222",
           name: "Complete food",
-          origin: "user",
           energyKcal: 900,
           proteinGrams: 60,
           carbsGrams: 100,
@@ -123,7 +122,6 @@ describe("one-off nutrition reporting", () => {
         const food = yield* Schema.decodeEffect(Domain.Food)({
           id: "22222222-2222-4222-8222-222222222222",
           name: "Rice",
-          origin: "user",
           energyKcal: 100,
           proteinGrams: 3,
           carbsGrams: 20,

@@ -1,16 +1,8 @@
 import { describeRemoteFailure } from "@mai/api/client/failure";
-import { Backup, Domain, FoodCatalogTransfer } from "@mai/nutrition";
-import { BackupFileTransfer, FoodCatalogShare, Gzip } from "@mai/services";
+import { Backup } from "@mai/nutrition";
+import { BackupFileTransfer, Gzip } from "@mai/services";
 import { Machine } from "@typeonce/effect-machine";
-import {
-  Array,
-  DateTime,
-  Effect,
-  HashSet,
-  Match,
-  Option,
-  Schema,
-} from "effect";
+import { DateTime, Effect, Match, Option, Schema } from "effect";
 
 import { DataCounts } from "./services/device-data.ts";
 import { ServerData } from "./services/server-data.ts";
@@ -26,25 +18,6 @@ export const BackupImportMimeTypes = [
 export const GzipFileMimeType = "application/gzip";
 export const GzipFileUti = "org.gnu.gnu-zip-archive";
 
-const _decodeMobileJsonFile = ({
-  bytes,
-  fileName,
-}: {
-  readonly bytes: Uint8Array;
-  readonly fileName: string;
-}) =>
-  Effect.gen(function* () {
-    const gzip = yield* Gzip.Gzip;
-
-    return fileName.toLowerCase().endsWith(".gz") || Gzip.isGzipBytes({ bytes })
-      ? yield* gzip.gunzipText({
-          bytes,
-        })
-      : yield* gzip.bytesToText({
-          bytes,
-        });
-  });
-
 const _backupErrorMessage = ({ error }: { readonly error: unknown }) => {
   const remote = describeRemoteFailure(error);
   if (Option.isSome(remote)) {
@@ -55,18 +28,6 @@ const _backupErrorMessage = ({ error }: { readonly error: unknown }) => {
   }
 
   if (error instanceof Gzip.GzipError) {
-    return error.detail;
-  }
-
-  if (error instanceof FoodCatalogShare.FoodCatalogShareDecodeError) {
-    return error.detail;
-  }
-
-  if (error instanceof FoodCatalogTransfer.FoodCatalogImportSelectionError) {
-    return error.detail;
-  }
-
-  if (error instanceof FoodCatalogTransfer.FoodCatalogIntegrityError) {
     return error.detail;
   }
 
@@ -232,10 +193,12 @@ export const BackupImportMachine = Machine.make({
           BackupFilePickCanceled: () =>
             Effect.succeed({ _tag: "Canceled" as const }),
           PickedBackupFile: Effect.fnUntraced(function* (pickedFile) {
-            const json = yield* _decodeMobileJsonFile({
-              bytes: pickedFile.bytes,
-              fileName: pickedFile.fileName,
-            });
+            const gzip = yield* Gzip.Gzip;
+            const json =
+              pickedFile.fileName.toLowerCase().endsWith(".gz") ||
+              Gzip.isGzipBytes({ bytes: pickedFile.bytes })
+                ? yield* gzip.gunzipText({ bytes: pickedFile.bytes })
+                : yield* gzip.bytesToText({ bytes: pickedFile.bytes });
             const { integrity } = yield* Schema.decodeEffect(FileBackupCounts)(
               json
             ).pipe(
@@ -354,274 +317,6 @@ export const BackupImportMachine = Machine.make({
               }),
             },
           },
-        },
-      },
-    },
-  },
-});
-
-export const CatalogExportStates = Machine.state({
-  states: {
-    Idle: {},
-    ExportingCatalog: {},
-    Failed: { fields: { message: Schema.NonEmptyString } },
-    Success: { fields: { message: Schema.NonEmptyString } },
-  },
-});
-
-export const CatalogExportEvents = Machine.events({ ExportCatalog: {} });
-
-export const CatalogExportMachine = Machine.make({
-  id: "CatalogExport",
-  root: CatalogExportStates,
-  events: CatalogExportEvents,
-  timers: { exportCatalogSuccess: "3 seconds" },
-  effects: {
-    exportCatalog: Effect.gen(function* () {
-      const fileTransfers = yield* BackupFileTransfer.BackupFileTransfer;
-      const transfers = yield* FoodCatalogTransfer.FoodCatalogTransfers;
-      const gzip = yield* Gzip.Gzip;
-      const exportedCatalog = yield* transfers.exportToJson();
-      const exportedAt = DateTime.formatIso(
-        exportedCatalog.catalog.source.exportedAt
-      );
-      const fileName = `mai-food-catalog-format-v${exportedCatalog.catalog.formatVersion}-db-v${exportedCatalog.catalog.source.databaseVersion}-${exportedAt.slice(0, 10)}.json.gz`;
-      const bytes = yield* gzip.gzipText({
-        text: exportedCatalog.json,
-      });
-
-      yield* fileTransfers.shareFile({
-        bytes,
-        dialogTitle: "Export food catalog",
-        fileName,
-        mimeType: GzipFileMimeType,
-        uti: GzipFileUti,
-      });
-
-      return {
-        message: `Downloaded the catalog. Opened share options for ${fileName}.`,
-      };
-    }),
-  },
-}).handle({
-  initial: { target: "Idle" },
-  states: {
-    Idle: { on: { ExportCatalog: { target: "ExportingCatalog" } } },
-    ExportingCatalog: {
-      invoke: {
-        src: "exportCatalog",
-        onDone: {
-          target: "Success",
-          data: ({ output }) => ({ message: output.message }),
-        },
-        onFailure: {
-          target: "Failed",
-          data: ({ error }) => ({ message: _backupErrorMessage({ error }) }),
-        },
-      },
-    },
-    Failed: { on: { ExportCatalog: { target: "ExportingCatalog" } } },
-    Success: {
-      invoke: { src: "exportCatalogSuccess", onDone: { target: "Idle" } },
-    },
-  },
-});
-
-export const CatalogImportStates = Machine.state({
-  states: {
-    Idle: {},
-    ImportingPreview: {},
-    PreviewFailed: { fields: { message: Schema.NonEmptyString } },
-    CatalogPreview: {
-      fields: {
-        catalogJson: Schema.String,
-        previewCandidates: Schema.Array(
-          FoodCatalogTransfer.FoodCatalogImportCandidate
-        ),
-        selectedFoodIds: Schema.HashSet(Domain.FoodId),
-      },
-      states: {
-        SelectFoods: {},
-        ImportingCatalog: {},
-        Failed: { fields: { message: Schema.NonEmptyString } },
-        Success: { fields: { message: Schema.NonEmptyString } },
-      },
-    },
-  },
-});
-
-export const CatalogImportEvents = Machine.events({
-  ImportSelectedCatalogFoods: {},
-  OpenPreviewCatalogImportFile: {},
-  ToggleCatalogFood: { foodId: Domain.FoodId },
-});
-
-export const CatalogImportMachine = Machine.make({
-  id: "CatalogImport",
-  root: CatalogImportStates,
-  events: CatalogImportEvents,
-  timers: { importCatalogSuccess: "3 seconds" },
-  effects: {
-    previewCatalogImportFile: Effect.gen(function* () {
-      const fileTransfers = yield* BackupFileTransfer.BackupFileTransfer;
-      const pickedFile = yield* fileTransfers.pickFile({
-        mimeTypes: BackupImportMimeTypes,
-      });
-
-      return yield* Match.value(pickedFile).pipe(
-        Match.tagsExhaustive({
-          BackupFilePickCanceled: () =>
-            Effect.succeed({ _tag: "Canceled" as const }),
-          PickedBackupFile: Effect.fnUntraced(function* (pickedFile) {
-            const json = yield* _decodeMobileJsonFile({
-              bytes: pickedFile.bytes,
-              fileName: pickedFile.fileName,
-            });
-            const transfers = yield* FoodCatalogTransfer.FoodCatalogTransfers;
-            const decodedCatalog = yield* FoodCatalogShare.decodeShareText({
-              text: json,
-            });
-            const preview = yield* transfers.previewImportFromJson({
-              input: { json: decodedCatalog.catalogJson },
-            });
-            const selectedFoodIds = preview.candidates
-              .filter(
-                (candidate) =>
-                  candidate.selection.selectable &&
-                  candidate.selection.defaultSelected &&
-                  candidate.status !== "already-present" &&
-                  candidate.nameStatus !== "same-name-local"
-              )
-              .map((candidate) => candidate.food.id);
-
-            return {
-              _tag: "Previewed" as const,
-              catalogJson: decodedCatalog.catalogJson,
-              candidates: preview.candidates,
-              message: `Previewed ${pickedFile.fileName}. Previewed ${preview.candidates.length} foods. ${selectedFoodIds.length} selected by default.`,
-              selectedFoodIds,
-            };
-          }),
-        })
-      );
-    }),
-    importSelectedCatalogFoods: ({
-      catalogJson,
-      selectedFoodIds,
-    }: {
-      readonly catalogJson: string;
-      readonly selectedFoodIds: readonly Domain.FoodId[];
-    }) =>
-      Effect.gen(function* () {
-        const transfers = yield* FoodCatalogTransfer.FoodCatalogTransfers;
-        const importedCatalog = yield* transfers.importSelectedFromJson({
-          input: { json: catalogJson, selectedFoodIds },
-        });
-
-        return {
-          message: `Imported ${importedCatalog.importedFoods.length} foods.`,
-        };
-      }),
-  },
-}).handle({
-  initial: { target: "Idle" },
-  states: {
-    Idle: {
-      on: { OpenPreviewCatalogImportFile: { target: "ImportingPreview" } },
-    },
-    ImportingPreview: {
-      invoke: {
-        src: "previewCatalogImportFile",
-        onDone: {
-          branches: [{ target: "Idle" }, { target: "CatalogPreview" }],
-          resolve: ({ output, select }) =>
-            Match.value(output).pipe(
-              Match.tagsExhaustive({
-                Canceled: () => select.target("Idle"),
-                Previewed: ({ candidates, catalogJson, selectedFoodIds }) =>
-                  select.target("CatalogPreview", {
-                    data: {
-                      catalogJson,
-                      previewCandidates: candidates,
-                      selectedFoodIds: HashSet.fromIterable(selectedFoodIds),
-                    },
-                  }),
-              })
-            ),
-        },
-        onFailure: {
-          target: "PreviewFailed",
-          data: ({ error }) => ({ message: _backupErrorMessage({ error }) }),
-        },
-      },
-    },
-    PreviewFailed: {
-      on: { OpenPreviewCatalogImportFile: { target: "ImportingPreview" } },
-    },
-    CatalogPreview: {
-      initial: { target: "CatalogPreview.SelectFoods" },
-      on: {
-        ToggleCatalogFood: {
-          update: {
-            CatalogPreview: ({ state, event }) => ({
-              ...state,
-              selectedFoodIds: Option.match(
-                Array.findFirst(
-                  state.previewCandidates,
-                  (candidate) =>
-                    candidate.food.id === event.foodId &&
-                    candidate.selection.selectable
-                ),
-                {
-                  onNone: () => state.selectedFoodIds,
-                  onSome: () =>
-                    HashSet.has(state.selectedFoodIds, event.foodId)
-                      ? HashSet.remove(state.selectedFoodIds, event.foodId)
-                      : HashSet.add(state.selectedFoodIds, event.foodId),
-                }
-              ),
-            }),
-          },
-        },
-      },
-      states: {
-        SelectFoods: {
-          on: {
-            ImportSelectedCatalogFoods: {
-              target: "CatalogPreview.ImportingCatalog",
-            },
-          },
-        },
-        ImportingCatalog: {
-          invoke: {
-            src: "importSelectedCatalogFoods",
-            input: ({ ancestors }) => ({
-              catalogJson: ancestors.CatalogPreview.catalogJson,
-              selectedFoodIds: Array.fromIterable(
-                ancestors.CatalogPreview.selectedFoodIds
-              ),
-            }),
-            onDone: {
-              target: "CatalogPreview.Success",
-              data: ({ output }) => ({ message: output.message }),
-            },
-            onFailure: {
-              target: "CatalogPreview.Failed",
-              data: ({ error }) => ({
-                message: _backupErrorMessage({ error }),
-              }),
-            },
-          },
-        },
-        Failed: {
-          on: {
-            ImportSelectedCatalogFoods: {
-              target: "CatalogPreview.ImportingCatalog",
-            },
-          },
-        },
-        Success: {
-          invoke: { src: "importCatalogSuccess", onDone: { target: "Idle" } },
         },
       },
     },

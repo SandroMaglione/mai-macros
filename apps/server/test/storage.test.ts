@@ -6,7 +6,6 @@ import { Backups } from "@mai/nutrition/services/backup";
 import { BodyWeightReports } from "@mai/nutrition/services/body-weight-reports";
 import { BodyWeights } from "@mai/nutrition/services/body-weights";
 import { DailyLogs } from "@mai/nutrition/services/daily-logs";
-import { FoodCatalogTransfers } from "@mai/nutrition/services/food-catalog-transfer";
 import { Foods } from "@mai/nutrition/services/foods";
 import { MealEntries } from "@mai/nutrition/services/meal-entries";
 import { MealPlans } from "@mai/nutrition/services/meal-plans";
@@ -112,7 +111,6 @@ describe("Durable Object SQLite", () => {
         const bodyWeights = yield* BodyWeights;
         const bodyWeightReports = yield* BodyWeightReports;
         const backups = yield* Backups;
-        const transfers = yield* FoodCatalogTransfers;
         const recordableEvents = yield* RecordableEvents;
         const recordedEvents = yield* RecordedEvents;
 
@@ -181,8 +179,6 @@ describe("Durable Object SQLite", () => {
         expect(exported.backup.stores.foods.map((item) => item.name)).toContain(
           "Oats"
         );
-        const catalog = yield* transfers.exportToJson();
-        expect(catalog.catalog.stores.foods.length).toBeGreaterThan(0);
         const walk = yield* recordableEvents.create({
           input: { emoji: "🚶", name: "Walk" },
         });

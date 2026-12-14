@@ -191,8 +191,8 @@ function ReadyMealRoute({ data }: { readonly data: MealData }) {
       <SafeAreaView edges={["top"]} style={styles.screen}>
         <FoodSearchResults
           disabled={disabled}
-          emptyFoodsText="Create a food before logging this meal."
-          emptySearchText="No foods found."
+          emptyFoodsText="No foods yet. Add one with New food, or ask your agent."
+          emptySearchText="No match. Add it with New food, or ask your agent."
           foodSearch={foodSearch}
           getPrimaryLabel={(food) => {
             const mealHistory = findMealFoodUsage({

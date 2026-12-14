@@ -1,4 +1,4 @@
-import { DefaultFoods, Domain } from "@mai/nutrition";
+import { Migrations } from "@mai/nutrition";
 import { Effect, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -131,15 +131,17 @@ export default Effect.gen(function* () {
   yield* sql`CREATE INDEX meal_entries_by_date_meal ON meal_entries(date_key, meal)`;
   yield* sql`CREATE INDEX meal_entries_by_food ON meal_entries(food_id)`;
 
-  const defaultFoods = yield* Schema.decodeEffect(Schema.Array(Domain.Food))(
-    DefaultFoods.DefaultFoods
-  );
+  const defaultFoods = yield* Schema.decodeEffect(
+    Schema.Array(Migrations.Version014OrdinaryFoods.FoodBeforeOrdinaryFoods)
+  )(Migrations.Version001DefaultFoods.DefaultFoods);
 
   yield* Effect.forEach(
     defaultFoods,
     (food) =>
       Effect.gen(function* () {
-        const encodedFood = yield* Schema.encodeEffect(Domain.Food)(food);
+        const encodedFood = yield* Schema.encodeEffect(
+          Migrations.Version014OrdinaryFoods.FoodBeforeOrdinaryFoods
+        )(food);
 
         yield* sql`
           INSERT INTO foods ${sql.insert({

@@ -37,7 +37,6 @@ const baseFoodInput: typeof Domain.Food.Encoded = {
   fiberGrams: 30,
   id: baseFoodId,
   name: "Plan day",
-  origin: "user",
   proteinGrams: 100,
   saltGrams: 1,
   saturatedFatGrams: 10,
@@ -53,7 +52,6 @@ const butterFoodInput: typeof Domain.Food.Encoded = {
   fiberGrams: 0,
   id: butterFoodId,
   name: "Saturated fat only",
-  origin: "user",
   proteinGrams: 0,
   saltGrams: 0,
   saturatedFatGrams: 15,
@@ -264,7 +262,7 @@ export const memoryStore = (
   deleteDailyLog: () => Effect.void,
   deleteMealEntry: () => Effect.void,
   findMealEntriesForRecentDays: () => Effect.succeed([]),
-  deleteUnusedUserFood: () => Effect.succeed(false),
+  deleteUnusedFood: () => Effect.succeed(false),
   findActiveMealPlanSelectionById: (activeMealPlanSelectionId) =>
     Effect.succeed(
       stores.activeMealPlanSelections.filter(

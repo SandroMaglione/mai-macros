@@ -9,7 +9,7 @@ import {
   FoodSearchMachine,
   FoodSearchParentEvents,
   getFoodNameGroupLabel,
-  sortFoodsByOriginAndName,
+  sortFoodsByName,
 } from "../src/food-search-machine.ts";
 
 describe("food search name groups", () => {
@@ -37,7 +37,7 @@ describe("food search name groups", () => {
     assert.equal(getFoodNameGroupLabel({ food: older, foods }), "Older");
     assert.equal(getFoodNameGroupLabel({ food: unrelated, foods }), null);
     assert.deepEqual(
-      sortFoodsByOriginAndName({ foods })
+      sortFoodsByName({ foods })
         .filter(
           (food) => food.name.trim().toLocaleLowerCase() === "greek yogurt"
         )
@@ -353,7 +353,6 @@ function _food({
       id,
       name,
       ...(brand === undefined ? {} : { brand }),
-      origin: "user",
       energyKcal: 60,
       proteinGrams: 3,
       carbsGrams: 5,
