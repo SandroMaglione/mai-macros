@@ -2,7 +2,6 @@ import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { Field } from "@/components/ui/field";
 import { Group } from "@/components/ui/group";
-import { iconTileSize } from "@/components/ui/icon-tile";
 import { Row } from "@/components/ui/row";
 import { LoadingOverlay, LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
@@ -179,11 +178,6 @@ function EventTrackerRoute({
         back={back}
         flush={!managing}
         scroll={managing}
-        subtitle={
-          managing
-            ? "The events you can record, in the order they appear."
-            : undefined
-        }
         title={title}
         titleAction={
           managing ? undefined : (
@@ -411,11 +405,7 @@ function RecordEventsPanel({
                   Loading earlier days
                 </Text>
               </>
-            ) : (
-              <Text style={styles.timelineFooterText}>
-                Scroll for earlier days
-              </Text>
-            )}
+            ) : null}
           </View>
         }
         onEndReached={() => {
@@ -468,9 +458,7 @@ function RecordEventsPanel({
             ))}
           </ScrollView>
         ) : (
-          <Text style={styles.emptyText}>
-            Add an event in Manage to start recording.
-          </Text>
+          <Text style={styles.emptyText}>No events yet</Text>
         )}
       </View>
 
@@ -625,7 +613,7 @@ const EventTimelineDayRow = memo(
             })
           ) : (
             <Text style={styles.timelineEmpty}>
-              {dayDisabled ? "Nothing recorded" : "Nothing yet · tap to add"}
+              {dayDisabled ? "Nothing recorded" : "Nothing yet"}
             </Text>
           )}
         </View>
@@ -923,11 +911,6 @@ function ManageEventsPanel({
             />
           ) : undefined
         }
-        description={
-          editing
-            ? "Names must be unique. Use exactly one emoji from your keyboard."
-            : undefined
-        }
         title={editing ? "Edit event" : "New event"}
       >
         <View style={styles.formStack}>
@@ -981,9 +964,7 @@ function ManageEventsPanel({
 
       <Group lined title="Active">
         {!Array.isReadonlyArrayNonEmpty(activeRecordableEvents) ? (
-          <Text style={styles.emptyText}>
-            Add an event above or restore one from the archive.
-          </Text>
+          <Text style={styles.emptyText}>No active events</Text>
         ) : (
           <View>
             {activeRecordableEvents.map((recordableEvent, index) => (
@@ -1009,13 +990,9 @@ function ManageEventsPanel({
         )}
       </Group>
 
-      <Group
-        description="Archived events stay in history and can be restored."
-        lined
-        title="Archived"
-      >
+      <Group lined title="Archived">
         {!Array.isReadonlyArrayNonEmpty(archivedRecordableEvents) ? (
-          <Text style={styles.emptyText}>No archived events.</Text>
+          <Text style={styles.emptyText}>No archived events</Text>
         ) : (
           <View>
             {archivedRecordableEvents.map((recordableEvent, index) => (
@@ -1067,19 +1044,15 @@ function RecordableEventRow({
     <Row
       accessibilityHint={`Edits ${recordableEvent.name}`}
       accessibilityLabel={`${recordableEvent.name}, ${archived ? "archived" : "active"}${selected ? ", editing" : ""}`}
-      detail={selected ? "Editing above" : undefined}
       dimmed={archived}
       disabled={busy}
       divider={divider}
       leading={
-        <View
-          style={[styles.emojiTile, selected ? styles.emojiTileSelected : null]}
-        >
-          <Text style={styles.definitionEmoji}>{recordableEvent.emoji}</Text>
-        </View>
+        <Text style={styles.definitionEmoji}>{recordableEvent.emoji}</Text>
       }
       onPress={onEdit}
       title={recordableEvent.name}
+      titleColor={selected ? color.accent : undefined}
       trailing={
         <TextAction
           accessibilityLabel={`${archived ? "Restore" : "Archive"} ${recordableEvent.name}`}
@@ -1461,18 +1434,9 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flex: 1,
   },
-  emojiTile: {
-    width: iconTileSize,
-    height: iconTileSize,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.chip,
-    backgroundColor: color.surface,
-  },
-  emojiTileSelected: {
-    backgroundColor: color.accentSoft,
-  },
   definitionEmoji: {
     ...textStyle.heading,
+    width: 28,
+    textAlign: "center",
   },
 });

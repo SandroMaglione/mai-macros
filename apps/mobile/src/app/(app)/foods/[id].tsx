@@ -1,7 +1,6 @@
 import { FoodForm } from "@/components/nutrition/food-form";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
-import { IconTile } from "@/components/ui/icon-tile";
 import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
@@ -25,15 +24,7 @@ import { FoodFormMachine } from "@mai/machines";
 import { Domain, Utils, type Foods } from "@mai/nutrition";
 import { Array, Option, Schema } from "effect";
 import { Redirect, router, useFocusEffect } from "expo-router";
-import {
-  Copy,
-  Pencil,
-  ReceiptEuro,
-  Ruler,
-  Save,
-  Scale,
-  Trash2,
-} from "lucide-react-native";
+import { Save, Trash2 } from "lucide-react-native";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useCallback, type ReactNode } from "react";
 
@@ -144,12 +135,6 @@ function FoodEditorScreen({
         foodForm={foodForm}
         hasFailed={false}
         heading="Copy food"
-        intro={
-          <Notice
-            message="This creates a separate food. The source food and previous meal entries will not change."
-            tone="neutral"
-          />
-        }
         onBack={() => {
           send(FoodEditorEvents.BackToChoice());
         }}
@@ -231,51 +216,41 @@ function FoodEditorScreen({
     const reference = `${formatNumber({ maximumFractionDigits: 2, value: food.nutritionReference.amount })} ${food.nutritionReference.unit === "l" ? "L" : food.nutritionReference.unit}`;
     const rows = [
       {
-        detail: "Name, brand and nutrients",
-        icon: Pencil,
+        detail: null,
         onPress: () => {
           send(FoodEditorEvents.ChooseEdit());
         },
         title: "Details",
-        tone: "accent" as const,
       },
       {
         detail: Array.isReadonlyArrayNonEmpty(food.portions)
           ? food.portions.map((portion) => portion.name).join(", ")
           : "None yet",
-        icon: Ruler,
         onPress: () => router.push(`/foods/${food.id}/portions`),
         title: "Portions",
-        tone: "cool" as const,
       },
       {
         detail:
           currentPrice === undefined
             ? "No price"
             : `${formatCurrencyMinor({ currency: currentPrice.currency, minorValue: currentPrice.priceMinor })} per ${formatNumber({ maximumFractionDigits: 2, value: currentPrice.referenceQuantity.amount })} ${currentPrice.referenceQuantity.unit === "l" ? "L" : currentPrice.referenceQuantity.unit}`,
-        icon: ReceiptEuro,
         onPress: () => router.push(`/foods/${food.id}/prices`),
         title: "Prices",
-        tone: "warm" as const,
       },
       {
         detail:
           conversion === undefined
             ? "Not set"
             : `${formatNumber({ maximumFractionDigits: 2, value: conversion.mass.amount })} ${conversion.mass.unit} = ${formatNumber({ maximumFractionDigits: 2, value: conversion.volume.amount })} ${conversion.volume.unit === "l" ? "L" : conversion.volume.unit}`,
-        icon: Scale,
         onPress: () => router.push(`/foods/${food.id}/conversion`),
         title: "Weight and volume",
-        tone: "ok" as const,
       },
       {
-        detail: "A separate food; past entries stay",
-        icon: Copy,
+        detail: null,
         onPress: () => {
           send(FoodEditorEvents.ChooseCopy());
         },
         title: "Copy food",
-        tone: "violet" as const,
       },
     ];
 
@@ -322,18 +297,26 @@ function FoodEditorScreen({
           </View>
           <Text style={styles.usage}>
             {usage.mealEntryCount === 0
-              ? "Not used in any entry yet"
-              : `Used in ${usage.mealEntryCount} ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}`}
+              ? "Not used yet"
+              : [
+                  `${usage.mealEntryCount} ${usage.mealEntryCount === 1 ? "entry" : "entries"}`,
+                  usage.firstDateKey === undefined ||
+                  usage.lastDateKey === undefined
+                    ? null
+                    : usage.firstDateKey === usage.lastDateKey
+                      ? formatShortDate({ dateKey: usage.firstDateKey })
+                      : `${formatShortDate({ dateKey: usage.firstDateKey })} – ${formatShortDate({ dateKey: usage.lastDateKey })}`,
+                ]
+                  .filter((part): part is string => part !== null)
+                  .join(" · ")}
           </Text>
         </View>
         <View>
           {rows.map((row, index) => (
             <Row
-              accessibilityLabel={`${row.title}, ${row.detail}`}
               detail={row.detail}
               divider={index > 0}
               key={row.title}
-              leading={<IconTile icon={row.icon} tone={row.tone} />}
               onPress={row.onPress}
               title={row.title}
             />
@@ -383,13 +366,9 @@ function FoodEditorScreen({
     ).length;
     return (
       <WorkflowPage food={food} title="Review food copy">
-        <Notice
-          message="A new food and new portion definitions will be created. The source food and every previous entry stay unchanged."
-          tone="neutral"
-        />
         {duplicateCount === 0 ? null : (
           <Notice
-            message={`${duplicateCount} existing ${duplicateCount === 1 ? "food has" : "foods have"} the same name and brand. Search will mark this copy as Newest and the previous matches as Older.`}
+            message={`${duplicateCount} ${duplicateCount === 1 ? "food has" : "foods have"} the same name and brand. This copy shows as Newest.`}
             tone="warning"
           />
         )}
@@ -499,8 +478,8 @@ function EditImpactDialog({
       <ScrollView style={styles.dialogScroll}>
         <Text style={styles.dialogMessage}>
           {usage.mealEntryCount === 0
-            ? "It has never been used, so no previous day changes."
-            : `It appears in ${usage.mealEntryCount} meal ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}. Saving recalculates those days. Portions are managed separately.`}
+            ? "Not used yet."
+            : `Used in ${usage.mealEntryCount} ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}. Saving recalculates those days.`}
         </Text>
       </ScrollView>
     </Sheet>
@@ -550,7 +529,7 @@ function EditReviewDialog({
       onDismiss={loading ? null : onCancel}
       subtitle={
         usage.mealEntryCount === 0
-          ? "No previous entry changes."
+          ? undefined
           : `Recalculates ${usage.mealEntryCount} previous ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}. This cannot be undone.`
       }
       title="Review changes"

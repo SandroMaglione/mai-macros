@@ -1,4 +1,3 @@
-import { iconTileSize } from "@/components/ui/icon-tile";
 import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import {
   ChevronDown,
@@ -165,14 +164,7 @@ export function Row({
         </Pressable>
       )}
       {below === undefined || below === null ? null : (
-        <View
-          style={[
-            styles.below,
-            leading === undefined ? null : styles.belowIndented,
-          ]}
-        >
-          {below}
-        </View>
+        <View style={styles.below}>{below}</View>
       )}
     </View>
   );
@@ -252,9 +244,6 @@ const styles = StyleSheet.create({
   below: {
     gap: spacing.md,
     paddingBottom: spacing.lg,
-  },
-  belowIndented: {
-    marginLeft: iconTileSize + spacing.md,
   },
   pressed: {
     opacity: 0.72,

@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Group } from "@/components/ui/group";
-import { IconTile } from "@/components/ui/icon-tile";
 import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
@@ -25,14 +24,7 @@ import {
 import { color, layout, spacing, textStyle } from "@/theme/tokens";
 import { Array, Option } from "effect";
 import { router } from "expo-router";
-import {
-  Check,
-  ChevronRight,
-  KeyRound,
-  Plus,
-  Smartphone,
-  Sparkles,
-} from "lucide-react-native";
+import { Check, ChevronRight, KeyRound, Plus } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 const _dateTime = new Intl.DateTimeFormat("en-GB", {
@@ -189,20 +181,11 @@ function AccountContent({
                         }
                         title={`Disconnect ${app.clientName}?`}
                       />
-                    ) : (
-                      <Text style={styles.description}>
-                        {scopeDescription[app.scope]}
-                        {"\n"}
-                        {app.lastUsedAt === null
-                          ? "Not used yet"
-                          : `Last used ${_dateTime.format(new Date(app.lastUsedAt))}`}
-                      </Text>
-                    )
+                    ) : null
                   }
-                  detail={scopeLabel[app.scope]}
+                  detail={`${scopeLabel[app.scope]} · ${app.lastUsedAt === null ? "Not used yet" : `Last used ${_dateTime.format(new Date(app.lastUsedAt))}`}`}
                   divider={index > 0}
                   key={app.id}
-                  leading={<IconTile icon={Sparkles} tone="violet" />}
                   title={app.clientName}
                   trailing={
                     pending ? null : (
@@ -226,9 +209,7 @@ function AccountContent({
             })}
           </View>
         ) : (
-          <Text style={styles.empty}>
-            No apps connected. An app asks for your approval when it connects.
-          </Text>
+          <Text style={styles.empty}>No apps connected</Text>
         )}
         {account.appsNotice === null ? null : (
           <Notice message={account.appsNotice} tone="danger" />
@@ -343,10 +324,7 @@ function AccountContent({
             ))}
           </View>
         ) : composing || creating ? null : (
-          <Text style={styles.empty}>
-            No tokens. A token lets a script or an agent use your data without
-            signing in.
-          </Text>
+          <Text style={styles.empty}>No tokens</Text>
         )}
         {composing || creating || account.notice === null ? null : (
           <Notice message={account.notice} tone="danger" />
@@ -363,7 +341,6 @@ function AccountContent({
                 detail="This phone"
                 divider={index > 0}
                 key={credential.id}
-                leading={<IconTile icon={Smartphone} tone="cool" />}
                 title={credential.name}
               />
             ) : (
@@ -439,12 +416,6 @@ function CredentialRow({
       }
       detail={detail}
       divider={divider}
-      leading={
-        <IconTile
-          icon={kind === "token" ? KeyRound : Smartphone}
-          tone={kind === "token" ? "warm" : "cool"}
-        />
-      }
       title={name}
       trailing={
         confirming ? null : (

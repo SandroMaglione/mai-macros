@@ -28,8 +28,7 @@ export default function EditPlanScreen() {
       }),
       onSome: (params) => ({
         _tag: "Valid" as const,
-        dateKey: params.dateKey,
-        planId: params.planId,
+        ...params,
       }),
     })
   );

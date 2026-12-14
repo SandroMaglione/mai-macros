@@ -28,14 +28,12 @@ export function FoodPriceFields({
   onPriceChange,
   onQuantityChange,
   onQuantityUnitChange,
-  subtitle,
   title = "Price details",
 }: FoodPriceInputFieldsProps & {
-  readonly subtitle?: string | undefined;
   readonly title?: string | undefined;
 }) {
   return (
-    <Group description={subtitle} title={title}>
+    <Group title={title}>
       <FoodPriceInputFields
         disabled={disabled}
         onPriceChange={onPriceChange}

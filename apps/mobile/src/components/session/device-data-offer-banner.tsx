@@ -1,5 +1,4 @@
 import { Button } from "@/components/ui/button";
-import { IconTile } from "@/components/ui/icon-tile";
 import { TextAction } from "@/components/ui/text-action";
 import { useSharedMachine } from "@/hooks/use-machine";
 import { SessionMachineAtom } from "@/lib/session-machine-atom";
@@ -7,7 +6,7 @@ import { SessionEvents, SessionStates } from "@/machines/session-machine";
 import { color, radius, spacing, textStyle } from "@/theme/tokens";
 import { Option } from "effect";
 import { router } from "expo-router";
-import { CloudUpload, Smartphone } from "lucide-react-native";
+import { CloudUpload } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 
 export function DeviceDataOfferBanner() {
@@ -23,16 +22,11 @@ export function DeviceDataOfferBanner() {
 
   return (
     <View style={styles.root}>
-      <View style={styles.lead}>
-        <IconTile icon={Smartphone} tone="warm" />
-        <View style={styles.copy}>
-          <Text style={styles.title}>This phone has data from before</Text>
-          <Text style={styles.message}>
-            {offer.value.foods} foods, {offer.value.mealEntries} entries and{" "}
-            {offer.value.bodyWeightEntries} weights are stored only on this
-            phone.
-          </Text>
-        </View>
+      <View style={styles.copy}>
+        <Text style={styles.title}>Older data on this phone</Text>
+        <Text style={styles.message}>
+          {`${offer.value.foods} foods · ${offer.value.mealEntries} entries · ${offer.value.bodyWeightEntries} weights`}
+        </Text>
       </View>
       <View style={styles.actions}>
         <TextAction
@@ -61,14 +55,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.warmSoft,
     padding: spacing.lg,
   },
-  lead: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing.md,
-  },
   copy: {
-    minWidth: 0,
-    flex: 1,
     gap: spacing.xxs,
   },
   title: {

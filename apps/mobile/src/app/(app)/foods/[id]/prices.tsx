@@ -1,7 +1,6 @@
 import { FoodPriceFields } from "@/components/nutrition/food-price-fields";
 import { Button } from "@/components/ui/button";
 import { Group } from "@/components/ui/group";
-import { IconTile } from "@/components/ui/icon-tile";
 import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
@@ -23,7 +22,7 @@ import { color, layout, spacing, textStyle } from "@/theme/tokens";
 import { Domain, Measurements } from "@mai/nutrition";
 import { Array, DateTime, Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import { Plus, ReceiptEuro, Save, Trash2 } from "lucide-react-native";
+import { Plus, Save, Trash2 } from "lucide-react-native";
 import { Alert, StyleSheet, Text, View } from "react-native";
 
 const RouteParams = Schema.Struct({ id: Domain.FoodId });
@@ -157,7 +156,6 @@ function FoodPricesScreen({ data }: { readonly data: FoodPricesData }) {
           price={form.price}
           quantity={form.quantityAmount}
           quantityUnit={form.quantityUnit}
-          subtitle="In euros, for the amount you bought."
           title="Price"
           onPriceChange={(value) => {
             send(FoodPricesEvents.ChangePrice({ value }));
@@ -171,7 +169,7 @@ function FoodPricesScreen({ data }: { readonly data: FoodPricesData }) {
         />
         {needsMassVolumeConversion ? (
           <Notice
-            message="This price uses volume while the food uses weight, or the other way round. Set weight and volume for this food so spending can be worked out."
+            message="Set the food's weight and volume to count this price."
             title="Conversion needed"
             tone="warning"
           />
@@ -202,14 +200,24 @@ function FoodPricesScreen({ data }: { readonly data: FoodPricesData }) {
       }
     >
       <View style={styles.lead}>
-        <Text maxFontSizeMultiplier={1.4} style={styles.hero}>
-          {currentPrice === undefined ? "No price" : _priceLabel(currentPrice)}
-        </Text>
-        <Text style={styles.help}>
-          {currentPrice === undefined
-            ? "Pick a price to see what meals and days cost."
-            : "Used to work out what meals and days cost."}
-        </Text>
+        {currentPrice === undefined ? (
+          <Text style={[styles.hero, styles.heroEmpty]}>No price</Text>
+        ) : (
+          <Text
+            adjustsFontSizeToFit
+            maxFontSizeMultiplier={1.4}
+            numberOfLines={1}
+            style={styles.hero}
+          >
+            {formatCurrencyMinor({
+              currency: currentPrice.currency,
+              minorValue: currentPrice.priceMinor,
+            })}
+            <Text style={styles.heroUnit}>
+              {` per ${formatNumber({ maximumFractionDigits: 2, value: currentPrice.referenceQuantity.amount })} ${currentPrice.referenceQuantity.unit === "l" ? "L" : currentPrice.referenceQuantity.unit}`}
+            </Text>
+          </Text>
+        )}
       </View>
       {message === null ? null : (
         <Notice message={message} tone={messageTone} />
@@ -225,12 +233,6 @@ function FoodPricesScreen({ data }: { readonly data: FoodPricesData }) {
                 disabled={busy}
                 divider={index > 0}
                 key={price.id}
-                leading={
-                  <IconTile
-                    icon={ReceiptEuro}
-                    tone={price.isCurrent ? "warm" : "neutral"}
-                  />
-                }
                 onPress={() => {
                   send(FoodPricesEvents.Edit({ priceId: price.id }));
                 }}
@@ -291,12 +293,16 @@ function _addedAt(price: Domain.FoodPrice) {
 }
 
 const styles = StyleSheet.create({
-  help: {
-    ...textStyle.small,
-  },
   hero: {
     ...textStyle.hero,
     color: color.warm,
+  },
+  heroEmpty: {
+    color: color.textMuted,
+  },
+  heroUnit: {
+    ...textStyle.heading,
+    color: color.textMuted,
   },
   lead: { gap: spacing.sm },
   trailing: { minWidth: layout.minTapTarget * 1.5, alignItems: "flex-end" },

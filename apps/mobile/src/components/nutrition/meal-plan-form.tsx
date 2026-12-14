@@ -181,7 +181,6 @@ export function MealPlanForm({
             })}
             <Text style={styles.energyUnit}> kcal</Text>
           </Text>
-          <Text style={styles.energyHint}>Worked out from the macros</Text>
         </View>
         <TargetRuleSelect
           label="Calories"
@@ -524,9 +523,6 @@ const styles = StyleSheet.create({
   energyUnit: {
     ...textStyle.heading,
     color: color.textMuted,
-  },
-  energyHint: {
-    ...textStyle.caption,
   },
   footerButton: {
     flex: 1,

@@ -1,5 +1,4 @@
 import { Group } from "@/components/ui/group";
-import { IconTile } from "@/components/ui/icon-tile";
 import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
@@ -29,7 +28,6 @@ import { router } from "expo-router";
 import {
   BellRing,
   ChevronDown,
-  History,
   KeyRound,
   Smartphone,
   Sparkles,
@@ -88,12 +86,7 @@ function ActivityContent() {
   if (!Array.isReadonlyArrayNonEmpty(activity.entries)) {
     return (
       <View style={styles.empty}>
-        <IconTile icon={History} tone="violet" />
         <Text style={styles.emptyTitle}>Nothing changed yet</Text>
-        <Text style={styles.emptyText}>
-          What this phone, your tokens and connected apps write shows up here,
-          with undo.
-        </Text>
       </View>
     );
   }
@@ -226,9 +219,6 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     ...textStyle.heading,
-  },
-  emptyText: {
-    ...textStyle.small,
   },
   more: {
     minHeight: layout.rowHeight,
