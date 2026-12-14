@@ -801,8 +801,30 @@ function EventDetailsDialog({
   readonly recordableEvent: EventDomain.RecordableEvent;
   readonly recordedEvents: readonly EventDomain.RecordedEvent[];
 }) {
+  const [onlyRecordedEvent] = recordedEvents;
+  const single = recordedEvents.length === 1 && onlyRecordedEvent !== undefined;
+
   return (
     <Sheet
+      actions={
+        single ? (
+          <Button
+            disabled={busy}
+            onPress={() => {
+              _confirmRemoveRecording({
+                dateKey,
+                onConfirm: () => {
+                  onDelete(onlyRecordedEvent.id);
+                },
+                recordableEvent,
+              });
+            }}
+            variant="danger"
+          >
+            Remove
+          </Button>
+        ) : undefined
+      }
       dismissLabel="Close event details"
       onDismiss={busy ? null : onClose}
       subtitle={EventTrackerViewModel.formatShortDate({ dateKey })}
@@ -819,34 +841,48 @@ function EventDetailsDialog({
             key={recordedEvent.id}
             title={`Recording ${index + 1}`}
             trailing={
-              <TextAction
-                accessibilityLabel={`Remove recording ${index + 1} of ${recordableEvent.name}`}
-                disabled={busy}
-                icon={Trash2}
-                label="Remove"
-                onPress={() => {
-                  Alert.alert(
-                    "Remove this recording?",
-                    `${recordableEvent.emoji} ${recordableEvent.name} will be removed from ${EventTrackerViewModel.formatDateHeading({ dateKey })}.`,
-                    [
-                      { style: "cancel", text: "Cancel" },
-                      {
-                        onPress: () => {
-                          onDelete(recordedEvent.id);
-                        },
-                        style: "destructive",
-                        text: "Remove",
+              single ? undefined : (
+                <TextAction
+                  accessibilityLabel={`Remove recording ${index + 1} of ${recordableEvent.name}`}
+                  disabled={busy}
+                  icon={Trash2}
+                  label="Remove"
+                  onPress={() => {
+                    _confirmRemoveRecording({
+                      dateKey,
+                      onConfirm: () => {
+                        onDelete(recordedEvent.id);
                       },
-                    ]
-                  );
-                }}
-                tone="danger"
-              />
+                      recordableEvent,
+                    });
+                  }}
+                  tone="danger"
+                />
+              )
             }
           />
         ))}
       </ScrollView>
     </Sheet>
+  );
+}
+
+function _confirmRemoveRecording({
+  dateKey,
+  onConfirm,
+  recordableEvent,
+}: {
+  readonly dateKey: EventDomain.DateKey;
+  readonly onConfirm: () => void;
+  readonly recordableEvent: EventDomain.RecordableEvent;
+}) {
+  Alert.alert(
+    "Remove this recording?",
+    `${recordableEvent.emoji} ${recordableEvent.name} will be removed from ${EventTrackerViewModel.formatDateHeading({ dateKey })}.`,
+    [
+      { style: "cancel", text: "Cancel" },
+      { onPress: onConfirm, style: "destructive", text: "Remove" },
+    ]
   );
 }
 

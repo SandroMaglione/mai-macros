@@ -13,7 +13,6 @@ import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
 import { PortionStrip } from "@/components/ui/portion-strip";
-import { SectionHeader } from "@/components/ui/section-header";
 import { TextAction } from "@/components/ui/text-action";
 import { useChildMachine, useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
@@ -25,7 +24,11 @@ import {
 import * as FoodMeasurements from "@/lib/food-measurements";
 import { formatLoggedFoodQuantity, formatNumber } from "@/lib/format";
 import { MachineAtoms } from "@/lib/machine-runtime";
-import { itemCountLabel, mealEntriesEnergyAmount } from "@/lib/meal-labels";
+import {
+  itemCountLabel,
+  mealEntriesByEnergy,
+  mealEntriesEnergyAmount,
+} from "@/lib/meal-labels";
 import {
   MealEvents,
   MealLoaderEvents,
@@ -406,18 +409,7 @@ function MealHeader({
     onNone: () => false,
     onSome: (current) => current.value.query.trim() !== "",
   });
-  const entries = mealEntries.map((mealEntry) => {
-    const food =
-      mealEntry.kind === "catalog"
-        ? foods.find((candidate) => candidate.id === mealEntry.foodId)
-        : undefined;
-    const energy = Reporting.resolveMealEntryNutrients({
-      food,
-      mealEntry,
-    }).energyKcal;
-
-    return { energy, food, mealEntry };
-  });
+  const entries = mealEntriesByEnergy({ foods, mealEntries });
   const totalEnergy = Array.isReadonlyArrayNonEmpty(mealEntries)
     ? mealEntriesEnergyAmount({ foods, mealEntries })
     : null;
@@ -460,7 +452,7 @@ function MealHeader({
             <TextAction
               accessibilityHint="Opens every nutrient, weight, cost and the comparison with past meals"
               accessibilityLabel={`${mealLabel} details`}
-              label="Meal details"
+              label="More"
               onPress={() => {
                 router.push({
                   pathname: "/days/[dateKey]/meals/[meal]/details",
@@ -487,13 +479,16 @@ function MealHeader({
               <View style={styles.strips}>
                 <PortionStrip segments={macroSegments} />
                 <PortionStrip
-                  segments={entries.map(({ energy, mealEntry }, index) => ({
-                    colorValue:
-                      portionColors[index % portionColors.length] ??
-                      color.accent,
-                    key: mealEntry.id,
-                    weight: energy._tag === "Unknown" ? 0 : energy.value,
-                  }))}
+                  segments={entries.map(
+                    ({ energyValue, mealEntry }, index) => ({
+                      colorValue:
+                        portionColors[index % portionColors.length] ??
+                        color.accent,
+                      key: mealEntry.id,
+                      weight: energyValue,
+                    })
+                  )}
+                  size="thin"
                 />
               </View>
             </>
@@ -600,8 +595,6 @@ function MealHeader({
           </Button>
         </View>
       </View>
-
-      <SectionHeader title={searching ? "Results" : "Foods"} />
     </View>
   );
 }

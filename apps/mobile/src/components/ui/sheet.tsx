@@ -34,7 +34,6 @@ export function Sheet({
   onDismiss,
   subtitle,
   title,
-  trailing,
   visible = true,
 }: {
   readonly actions?: ReactNode;
@@ -43,7 +42,6 @@ export function Sheet({
   readonly onDismiss: (() => void) | null;
   readonly subtitle?: string;
   readonly title: string;
-  readonly trailing?: ReactNode;
   readonly visible?: boolean;
 }) {
   const insets = useSafeAreaInsets();
@@ -130,7 +128,6 @@ export function Sheet({
                     <Text style={styles.subtitle}>{subtitle}</Text>
                   )}
                 </View>
-                {trailing}
               </View>
               <ScrollView
                 alwaysBounceVertical={false}
