@@ -1,5 +1,5 @@
 import { Group } from "@/components/ui/group";
-import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
+import { IconTile } from "@/components/ui/icon-tile";
 import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
@@ -169,16 +169,16 @@ function ActivityRow({
 }) {
   const actor = actorLabel({ actor: entry.actor, identity });
   const headline = activityHeadline(entry.summary);
-  const source: { readonly icon: LucideIcon; readonly tone: IconTileTone } =
+  const source: { readonly icon: LucideIcon; readonly color: string } =
     Match.valueTags(entry.actor, {
-      Session: () => ({ icon: Smartphone, tone: "cool" as const }),
+      Session: () => ({ icon: Smartphone, color: color.cool }),
       Token: (token) =>
         identity.connectionIds.includes(token.credentialId)
-          ? { icon: Sparkles, tone: "violet" as const }
+          ? { icon: Sparkles, color: color.notRecordedText }
           : identity.tokenIds.includes(token.credentialId)
-            ? { icon: KeyRound, tone: "warm" as const }
-            : { icon: KeyRound, tone: "neutral" as const },
-      ReminderAction: () => ({ icon: BellRing, tone: "neutral" as const }),
+            ? { icon: KeyRound, color: color.warm }
+            : { icon: KeyRound, color: color.textMuted },
+      ReminderAction: () => ({ icon: BellRing, color: color.textMuted }),
     });
   const state = undoStateLabel(entry.undo);
   const who = [actor.name, actor.kind, timeOfDay(entry.at)]
@@ -196,8 +196,9 @@ function ActivityRow({
       detail={headline.detail}
       dimmed={entry.undo._tag === "Undone"}
       divider={divider}
-      leading={<IconTile icon={source.icon} tone={source.tone} />}
       meta={who}
+      metaIcon={source.icon}
+      metaIconColor={source.color}
       title={headline.title}
       topAligned
       trailing={

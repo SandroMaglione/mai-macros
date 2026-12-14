@@ -182,9 +182,7 @@ export function DayDetailsRoute({
               ? "Water not recorded"
               : `Water ${formatNumber({ maximumFractionDigits: 2, value: waterServings / 4 })} litres, ${waterServings} glasses of 250 ml`
           }
-          detail={
-            waterServings === null ? null : `${waterServings} × 250 ml`
-          }
+          detail={waterServings === null ? null : `${waterServings} × 250 ml`}
           divider={false}
           title="Water"
           trailing={

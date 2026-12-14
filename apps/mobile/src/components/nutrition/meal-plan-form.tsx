@@ -23,6 +23,7 @@ import {
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Option } from "effect";
 import { Plus, Save, Trash2 } from "lucide-react-native";
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 type PlanTargetField = {
@@ -126,13 +127,6 @@ export function MealPlanForm({
     onNone: () => [],
     onSome: ({ value }) => value.meals,
   });
-  const [moreTargetsSnapshot, sendMoreTargets] = useMachine(() =>
-    AtomMachine.make(DisclosureCardMachine)
-  );
-  const moreTargetsExpanded = DisclosureCardStates.matches(
-    moreTargetsSnapshot,
-    "Expanded"
-  );
   const isCreating = action === "create";
   const title = isCreating
     ? "New plan"
@@ -250,18 +244,7 @@ export function MealPlanForm({
             />
           ))}
         </View>
-        <Row
-          accessibilityLabel={`${moreTargetsExpanded ? "Hide" : "Show"} more targets`}
-          chevron={moreTargetsExpanded ? "up" : "down"}
-          divider={false}
-          expanded={moreTargetsExpanded}
-          onPress={() => {
-            sendMoreTargets(DisclosureCardEvents.Toggle());
-          }}
-          title="More targets"
-          titleColor={color.textMuted}
-        />
-        {moreTargetsExpanded ? (
+        <MoreTargets>
           <View style={styles.targetList}>
             {nutrientTargetFields.map((field) => (
               <PlanTargetInput
@@ -289,7 +272,7 @@ export function MealPlanForm({
               />
             ))}
           </View>
-        ) : null}
+        </MoreTargets>
       </Group>
 
       <Group
@@ -342,6 +325,30 @@ export function MealPlanForm({
         </View>
       </Group>
     </Page>
+  );
+}
+
+function MoreTargets({ children }: { readonly children: ReactNode }) {
+  const [snapshot, send] = useMachine(() =>
+    AtomMachine.make(DisclosureCardMachine)
+  );
+  const expanded = DisclosureCardStates.matches(snapshot, "Expanded");
+
+  return (
+    <>
+      <Row
+        accessibilityLabel={`${expanded ? "Hide" : "Show"} more targets`}
+        chevron={expanded ? "up" : "down"}
+        divider={false}
+        expanded={expanded}
+        onPress={() => {
+          send(DisclosureCardEvents.Toggle());
+        }}
+        title="More targets"
+        titleColor={color.textMuted}
+      />
+      {expanded ? children : null}
+    </>
   );
 }
 

@@ -436,7 +436,11 @@ function MealHeader({
       key: "carbs",
       weight: mealTotals.carbsGrams * 4,
     },
-    { colorValue: macroColors.fat, key: "fat", weight: mealTotals.fatGrams * 9 },
+    {
+      colorValue: macroColors.fat,
+      key: "fat",
+      weight: mealTotals.fatGrams * 9,
+    },
   ];
 
   return (

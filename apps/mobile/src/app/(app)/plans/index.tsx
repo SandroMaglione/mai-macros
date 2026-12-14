@@ -319,7 +319,10 @@ function ReadyPlansScreen({
                     />
                     <View style={styles.legend}>
                       {macros.map((macro) => (
-                        <Text key={macro.nutrientName} style={styles.legendItem}>
+                        <Text
+                          key={macro.nutrientName}
+                          style={styles.legendItem}
+                        >
                           <Text style={{ color: macro.colorValue }}>
                             {macro.label}
                           </Text>

@@ -1,4 +1,3 @@
-import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
 import { useMachine } from "@/hooks/use-machine";
 import {
   DisclosureCardEvents,
@@ -7,7 +6,6 @@ import {
 } from "@/machines/disclosure-card-machine";
 import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
-import type { LucideIcon } from "lucide-react-native";
 import { ChevronDown, ChevronUp } from "lucide-react-native";
 import type { ReactNode } from "react";
 import {
@@ -22,17 +20,13 @@ import {
 export function DisclosureCard({
   children,
   detail,
-  icon,
   style,
   title,
-  tone = "neutral",
 }: {
   readonly children: ReactNode;
   readonly detail?: string;
-  readonly icon?: LucideIcon;
   readonly style?: StyleProp<ViewStyle>;
   readonly title: string;
-  readonly tone?: IconTileTone;
 }) {
   const [snapshot, send] = useMachine(() =>
     AtomMachine.make(DisclosureCardMachine)
@@ -54,7 +48,6 @@ export function DisclosureCard({
           pressed ? styles.headerPressed : null,
         ]}
       >
-        {icon === undefined ? null : <IconTile icon={icon} tone={tone} />}
         <View style={styles.copy}>
           <Text style={styles.title}>{title}</Text>
           {detail === undefined ? null : (
