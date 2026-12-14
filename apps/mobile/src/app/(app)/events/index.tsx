@@ -1292,7 +1292,7 @@ const styles = StyleSheet.create({
   timelineDay: {
     minHeight: layout.rowHeight,
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: spacing.lg,
     paddingVertical: spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth * 2,
@@ -1300,6 +1300,8 @@ const styles = StyleSheet.create({
   },
   timelineDate: {
     width: spacing.huge * 1.6,
+    minHeight: layout.minTapTarget,
+    justifyContent: "center",
     gap: spacing.xxs,
   },
   timelineWeekday: {
@@ -1314,9 +1316,11 @@ const styles = StyleSheet.create({
   },
   timelineEvents: {
     minWidth: 0,
+    minHeight: layout.minTapTarget,
     flex: 1,
     flexDirection: "row",
     flexWrap: "wrap",
+    alignContent: "flex-start",
     alignItems: "center",
     gap: spacing.sm,
   },

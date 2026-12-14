@@ -5,9 +5,8 @@ import { Button } from "@/components/ui/button";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
 import { Row } from "@/components/ui/row";
-import { SectionHeader } from "@/components/ui/section-header";
 import { Sheet } from "@/components/ui/sheet";
-import { Stepper } from "@/components/ui/stepper";
+import { IconButton } from "@/components/ui/icon-button";
 import { Surface } from "@/components/ui/surface";
 import { useMachine, useMachineValue } from "@/hooks/use-machine";
 import {
@@ -33,7 +32,7 @@ import * as Reporting from "@mai/nutrition/reporting";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Option, Schema } from "effect";
 import { router } from "expo-router";
-import { Check, RotateCcw } from "lucide-react-native";
+import { Check, Minus, Plus, RotateCcw } from "lucide-react-native";
 import { Alert, StyleSheet, Text, View } from "react-native";
 
 const canDeleteDayProjection = AtomMachine.can(DailyLogRouteEvents.DeleteDay());
@@ -176,47 +175,64 @@ export function DayDetailsRoute({
         <Notice message={message} style={styles.notice} tone="danger" />
       )}
 
-      <SectionHeader
-        actionAccessibilityLabel="Clear the water reading"
-        actionLabel={waterServings === null ? undefined : "Clear"}
-        onAction={() => {
-          send(DailyLogRouteEvents.SetWaterServings({ waterServings: null }));
-        }}
-        title="Water"
-      />
-      <Stepper
-        decrement={{
-          accessibilityLabel: "Remove 250 ml of water",
-          disabled: disabled || waterServings === null || waterServings === 0,
-          onPress: () => {
-            _waterServingsEvent({ next: (waterServings ?? 0) - 1 }).pipe(
-              Option.map(send)
-            );
-          },
-        }}
-        detail={
-          waterServings === null
-            ? "Not recorded · 250 ml a tap"
-            : `${waterServings} × 250 ml`
-        }
-        increment={{
-          accessibilityLabel: "Add 250 ml of water",
-          disabled,
-          onPress: () => {
-            _waterServingsEvent({ next: (waterServings ?? 0) + 1 }).pipe(
-              Option.map(send)
-            );
-          },
-        }}
-        value={
-          waterServings === null
-            ? "—"
-            : `${formatNumber({ maximumFractionDigits: 2, value: waterServings / 4 })} L`
-        }
-        valueColor={color.water}
-      />
-
       <Surface padded="rows" style={styles.group}>
+        <Row
+          accessibilityLabel={
+            waterServings === null
+              ? "Water not recorded"
+              : `Water ${formatNumber({ maximumFractionDigits: 2, value: waterServings / 4 })} litres, ${waterServings} glasses of 250 ml`
+          }
+          detail={
+            waterServings === null ? null : `${waterServings} × 250 ml`
+          }
+          divider={false}
+          title="Water"
+          trailing={
+            <View style={styles.waterActions}>
+              <IconButton
+                accessibilityLabel={
+                  waterServings === 0
+                    ? "Clear the water reading"
+                    : "Remove 250 ml of water"
+                }
+                disabled={disabled || waterServings === null}
+                icon={Minus}
+                onPress={() => {
+                  if (waterServings === 0) {
+                    send(
+                      DailyLogRouteEvents.SetWaterServings({
+                        waterServings: null,
+                      })
+                    );
+                    return;
+                  }
+                  _waterServingsEvent({ next: (waterServings ?? 0) - 1 }).pipe(
+                    Option.map(send)
+                  );
+                }}
+                variant="ghost"
+              />
+              <IconButton
+                accessibilityLabel="Add 250 ml of water"
+                disabled={disabled}
+                icon={Plus}
+                iconColor={color.water}
+                onPress={() => {
+                  _waterServingsEvent({ next: (waterServings ?? 0) + 1 }).pipe(
+                    Option.map(send)
+                  );
+                }}
+                variant="ghost"
+              />
+            </View>
+          }
+          value={
+            waterServings === null
+              ? "—"
+              : `${formatNumber({ maximumFractionDigits: 2, value: waterServings / 4 })} L`
+          }
+          valueColor={waterServings === null ? color.textSubtle : color.water}
+        />
         <DayModeRow
           disabled={disabled}
           mode={mode}
@@ -286,7 +302,7 @@ function DayModeRow({
       <Row
         accessibilityHint="Chooses whether this day counts in averages and trends"
         disabled={disabled}
-        divider={false}
+        divider
         onPress={() => {
           send(InputSelectDialogEvents.Open());
         }}
@@ -362,7 +378,12 @@ const styles = StyleSheet.create({
     marginBottom: spacing.lg,
   },
   group: {
-    marginTop: spacing.xxl,
+    marginTop: spacing.md,
+  },
+  waterActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginRight: -spacing.sm,
   },
   section: {
     marginTop: spacing.lg,
