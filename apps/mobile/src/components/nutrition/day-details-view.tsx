@@ -2,10 +2,10 @@ import { NutrientBreakdown } from "@/components/nutrition/macro-details-view";
 import { AppScreen } from "@/components/ui/app-screen";
 import { BackBar } from "@/components/ui/back-bar";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { ItemRow } from "@/components/ui/item-row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
-import { PillButton } from "@/components/ui/pill-button";
 import { SectionHeader } from "@/components/ui/section-header";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Surface } from "@/components/ui/surface";
@@ -169,18 +169,21 @@ export function DayDetailsRoute({
             </Text>
           </View>
           {waterServings === null ? null : (
-            <PillButton
+            <Button
               accessibilityLabel="Clear water recording"
               disabled={disabled}
-              label="Clear"
               onPress={() => {
                 send(
                   DailyLogRouteEvents.SetWaterServings({ waterServings: null })
                 );
               }}
-            />
+              size="compact"
+              variant="secondary"
+            >
+              Clear
+            </Button>
           )}
-          <PillButton
+          <IconButton
             accessibilityLabel="Remove 250 ml of water"
             disabled={disabled || waterServings === null || waterServings === 0}
             icon={Minus}
@@ -190,7 +193,7 @@ export function DayDetailsRoute({
               );
             }}
           />
-          <PillButton
+          <IconButton
             accessibilityLabel="Add 250 ml of water"
             disabled={disabled}
             icon={Plus}

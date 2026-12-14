@@ -1,11 +1,11 @@
 import { nutrientTargetLabels } from "@/lib/nutrient-target-label";
-import { NutrientProgressFill } from "@/components/nutrition/nutrient-progress-fill";
 import { AppScreen } from "@/components/ui/app-screen";
 import { Button } from "@/components/ui/button";
 import { LoadingView } from "@/components/ui/loading-view";
 import { BackBar } from "@/components/ui/back-bar";
 import { MealComparison } from "@/components/nutrition/meal-comparison";
 import { Notice } from "@/components/ui/notice";
+import { TargetMeter } from "@/components/ui/target-meter";
 import {
   formatCurrencyMinor,
   formatNumber,
@@ -665,21 +665,12 @@ function NutrientRow({
           {_formatNutrientValue({ unit: nutrient.unit, value: target.amount })}
         </Text>
       ) : null}
-      <View
-        style={[
-          styles.nutrientTrack,
-          {
-            backgroundColor: color.progressTrack,
-          },
-        ]}
-      >
-        <NutrientProgressFill
-          colorValue={nutrient.colorValue}
-          total={total}
-          estimated={estimatedAmount}
-          target={target?.amount}
-        />
-      </View>
+      <TargetMeter
+        colorValue={nutrient.colorValue}
+        estimated={estimatedAmount}
+        target={target?.amount}
+        total={total}
+      />
     </Pressable>
   );
 }
@@ -1169,13 +1160,12 @@ const styles = StyleSheet.create({
     lineHeight: tokens.type.lineHeight.md,
   },
   nutrientTrack: {
-    height: 6,
+    height: layout.meterHeight,
     overflow: "hidden",
-    borderRadius: radius.pill,
+    borderRadius: radius.xs / 2,
   },
   nutrientFill: {
     height: "100%",
-    borderRadius: radius.pill,
   },
   contributors: {
     borderTopWidth: 1,

@@ -1,5 +1,12 @@
 import { formatNumber } from "@/lib/format";
-import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
+import {
+  color,
+  control,
+  layout,
+  radius,
+  spacing,
+  textStyle,
+} from "@/theme/tokens";
 import { useChildMachine, useMachine } from "@/hooks/use-machine";
 import {
   FoodSearchOrderDialogEvents,
@@ -24,7 +31,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { FoodCurrentPriceIndicator } from "./food-current-price-indicator";
 
@@ -415,8 +422,12 @@ export function FoodSearchResults({
   getPrimaryLabel,
   getSecondaryLabel,
   header,
+  leadingFoodIds = [],
+  renderTrailing,
 }: {
   readonly header?: ReactElement;
+  readonly leadingFoodIds?: readonly Domain.FoodId[];
+  readonly renderTrailing?: (food: Domain.Food) => ReactNode;
   readonly foodSearch: FoodSearchAtom;
   readonly disabled: boolean;
   readonly emptyFoodsText: string;
@@ -435,10 +446,19 @@ export function FoodSearchResults({
     !Array.isReadonlyArrayNonEmpty(foods) || query.trim() === ""
       ? emptyFoodsText
       : emptySearchText;
+  const listedFoods =
+    query.trim() === "" && Array.isReadonlyArrayNonEmpty(leadingFoodIds)
+      ? [
+          ...leadingFoodIds.flatMap((foodId) =>
+            matchingFoods.filter((food) => food.id === foodId)
+          ),
+          ...matchingFoods.filter((food) => !leadingFoodIds.includes(food.id)),
+        ]
+      : matchingFoods;
 
   return (
     <FlatList
-      data={matchingFoods}
+      data={listedFoods}
       ItemSeparatorComponent={FoodSearchSeparator}
       keyboardShouldPersistTaps="handled"
       keyExtractor={(food) => food.id}
@@ -455,6 +475,7 @@ export function FoodSearchResults({
           primaryLabel={getPrimaryLabel?.(item)}
           secondaryLabel={getSecondaryLabel?.(item)}
           selected={selectedFoodId === item.id}
+          trailing={renderTrailing?.(item)}
           onPress={() => {
             send(
               FoodSearchMachine.FoodSearchEvents.SelectFood({ foodId: item.id })
@@ -480,9 +501,11 @@ function FoodSearchResult({
   primaryLabel,
   secondaryLabel,
   selected,
+  trailing,
 }: {
   readonly disabled: boolean;
   readonly food: Domain.Food;
+  readonly trailing?: ReactNode;
   readonly nameGroupLabel: FoodSearchMachine.FoodNameGroupLabel | null;
   readonly onPress: () => void;
   readonly primaryLabel?: string;
@@ -596,6 +619,7 @@ function FoodSearchResult({
           </Text>
         </View>
       )}
+      {trailing}
     </Pressable>
   );
 }
@@ -618,11 +642,13 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   searchShell: {
-    minHeight: layout.fieldHeight,
+    minHeight: layout.controlHeight,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    borderRadius: radius.field,
+    borderWidth: control.borderWidth,
+    borderColor: color.controlBorder,
+    borderRadius: control.radius,
     paddingHorizontal: spacing.lg,
     backgroundColor: color.surface,
   },
@@ -674,7 +700,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   orderDialogOption: {
-    minHeight: layout.chipHeight,
+    minHeight: layout.controlHeight,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,

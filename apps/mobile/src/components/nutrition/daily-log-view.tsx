@@ -5,7 +5,6 @@ import { DeviceDataOfferBanner } from "@/components/session/device-data-offer-ba
 import { Button } from "@/components/ui/button";
 import { CalorieArc } from "@/components/ui/calorie-arc";
 import { DateStepper } from "@/components/ui/date-stepper";
-import { ItemRow } from "@/components/ui/item-row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { MacroBar } from "@/components/ui/macro-bar";
 import { MealRow } from "@/components/ui/meal-row";
@@ -33,7 +32,13 @@ import * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
 import { Array, Option, Schema } from "effect";
 import { router } from "expo-router";
-import { ArrowDown, ArrowUp, Droplet, Plus } from "lucide-react-native";
+import {
+  ArrowDown,
+  ArrowUp,
+  Droplet,
+  ListChecks,
+  Plus,
+} from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 
 const macroNutrients = [
@@ -184,7 +189,9 @@ function DailyLogView({
         </View>
       )}
 
-      <EnergyArc dayMode={dayMode} nutrition={nutrition} plan={data.plan} />
+      <View style={styles.arc}>
+        <EnergyArc dayMode={dayMode} nutrition={nutrition} plan={data.plan} />
+      </View>
 
       <View style={styles.macros}>
         {macroNutrients.map(({ key, label, name }) => {
@@ -310,22 +317,20 @@ function DailyLogView({
         })}
       </View>
 
-      <View style={styles.details}>
-        <ItemRow
-          accessibilityHint="Opens water, day mode, plan and every nutrient"
-          accessibilityLabel={`Day details, plan ${data.plan.name}`}
-          detail={`${data.plan.name} · nutrients, water, day`}
-          divider
-          onPress={() => {
-            router.push({
-              pathname: "/days/[dateKey]/details",
-              params: { dateKey: data.dateKey },
-            });
-          }}
-          title="Day details"
-          value={null}
-        />
-      </View>
+      <Button
+        accessibilityHint="Opens water, day mode, plan and every nutrient"
+        icon={ListChecks}
+        onPress={() => {
+          router.push({
+            pathname: "/days/[dateKey]/details",
+            params: { dateKey: data.dateKey },
+          });
+        }}
+        style={styles.details}
+        variant="secondary"
+      >
+        Day details
+      </Button>
     </HomeScreen>
   );
 }
@@ -516,25 +521,28 @@ const styles = StyleSheet.create({
   modeHint: {
     color: color.textMuted,
   },
+  arc: {
+    marginTop: spacing.xl,
+  },
   macros: {
     flexDirection: "row",
-    gap: spacing.lg,
-    marginTop: spacing.sm,
-    marginBottom: spacing.xl,
+    gap: spacing.xl,
+    marginTop: spacing.xxl,
   },
   metrics: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: spacing.md,
+    marginTop: spacing.huge,
   },
   metric: {
     flexBasis: "40%",
     flexGrow: 1,
   },
   meals: {
-    marginTop: spacing.lg,
+    marginTop: spacing.xxxl,
   },
   details: {
-    marginTop: spacing.xs,
+    marginTop: spacing.xxxl,
   },
 });

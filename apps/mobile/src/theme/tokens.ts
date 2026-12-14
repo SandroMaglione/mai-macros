@@ -47,6 +47,8 @@ export const palette = {
   rose800: "#5a2f2c",
   pink300: "#ff9fbf",
   stone300: "#c9c7d1",
+  lime300: "#c8e08a",
+  brick400: "#c27a68",
 } as const;
 
 export const color = {
@@ -109,6 +111,8 @@ export const color = {
   segmentTrack: palette.ink800,
   progressTrack: palette.ink650,
   progressFill: palette.coral500,
+  controlBorder: palette.ink600,
+  meterTarget: palette.fog100,
   successBg: palette.mint900,
   successBorder: palette.mint800,
   successText: palette.mint300,
@@ -216,12 +220,22 @@ export const type = {
 
 export const layout = {
   minTapTarget: 44,
+  controlHeight: 52,
+  compactControlHeight: 44,
   rowHeight: 58,
   itemRowHeight: 68,
-  chipHeight: 48,
-  fieldHeight: 50,
   tabBarHeight: 56,
   maxContentWidth: 560,
+  meterHeight: 8,
+  meterTargetTick: 16,
+  portionStripHeight: 12,
+  portionMarker: 12,
+} as const;
+
+export const control = {
+  borderWidth: 1,
+  iconSize: { compact: 18, regular: 20 },
+  radius: radius.field,
 } as const;
 
 export const textStyle = {
@@ -354,12 +368,12 @@ export const macroColors = {
 } as const;
 
 export const portionColors = [
-  "#efaa94",
-  "#f6c09b",
-  "#ffdabf",
-  "#b8897b",
-  "#e08f7a",
-  "#d9b39a",
+  palette.coral500,
+  palette.mint300,
+  palette.pink300,
+  palette.lime300,
+  palette.stone300,
+  palette.brick400,
 ] as const;
 
 export const weightCalendarColors = [

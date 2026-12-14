@@ -1,6 +1,12 @@
-import { color, radius } from "@/theme/tokens";
+import {
+  buttonForeground,
+  variantStyles,
+  type ControlSize,
+} from "@/components/ui/button";
+import { control, layout, radius } from "@/theme/tokens";
 import type { LucideIcon } from "lucide-react-native";
 import {
+  ActivityIndicator,
   Pressable,
   StyleSheet,
   type PressableProps,
@@ -14,7 +20,8 @@ export function IconButton({
   disabled,
   icon: Icon,
   iconColor,
-  iconSize = 22,
+  loading = false,
+  size = "compact",
   style,
   strokeWidth = 2,
   variant = "secondary",
@@ -23,67 +30,71 @@ export function IconButton({
   readonly accessibilityLabel: string;
   readonly icon: LucideIcon;
   readonly iconColor?: string;
-  readonly iconSize?: number;
+  readonly loading?: boolean;
+  readonly size?: ControlSize;
   readonly style?: StyleProp<ViewStyle>;
   readonly strokeWidth?: number;
   readonly variant?: IconButtonVariant;
 }) {
+  const isDisabled = disabled === true || loading;
+  const foreground = iconColor ?? iconForeground[variant];
+
   return (
     <Pressable
       accessibilityRole="button"
-      disabled={disabled}
+      accessibilityState={{ busy: loading, disabled: isDisabled }}
+      disabled={isDisabled}
       {...pressableProps}
       style={({ pressed }) => [
         styles.root,
+        sizeStyles[size],
         variantStyles[variant],
-        pressed && disabled !== true ? styles.pressed : null,
+        pressed && !isDisabled ? styles.pressed : null,
         disabled === true ? styles.disabled : null,
         style,
       ]}
     >
-      <Icon
-        color={iconColor ?? textColor[variant]}
-        size={iconSize}
-        strokeWidth={strokeWidth}
-      />
+      {loading ? (
+        <ActivityIndicator color={foreground} size="small" />
+      ) : (
+        <Icon
+          color={foreground}
+          size={control.iconSize[size] + (size === "regular" ? 2 : 0)}
+          strokeWidth={strokeWidth}
+        />
+      )}
     </Pressable>
   );
 }
 
-const textColor: Record<IconButtonVariant, string> = {
-  ghost: color.text,
-  primary: color.primaryForeground,
-  secondary: color.text,
+const iconForeground: Record<IconButtonVariant, string> = {
+  ghost: buttonForeground.secondary,
+  primary: buttonForeground.primary,
+  secondary: buttonForeground.secondary,
 };
 
 const styles = StyleSheet.create({
   root: {
-    width: 44,
-    height: 44,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radius.pill,
-    borderWidth: 1,
+    borderWidth: control.borderWidth,
   },
   pressed: {
-    opacity: 0.86,
+    opacity: 0.82,
   },
   disabled: {
     opacity: 0.5,
   },
 });
 
-const variantStyles = StyleSheet.create({
-  primary: {
-    borderColor: color.primary,
-    backgroundColor: color.primary,
+const sizeStyles = StyleSheet.create({
+  regular: {
+    width: layout.controlHeight,
+    height: layout.controlHeight,
   },
-  secondary: {
-    borderColor: color.divider,
-    backgroundColor: color.surfaceRaised,
-  },
-  ghost: {
-    borderColor: "transparent",
-    backgroundColor: "transparent",
+  compact: {
+    width: layout.compactControlHeight,
+    height: layout.compactControlHeight,
   },
 });

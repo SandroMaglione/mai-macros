@@ -1,4 +1,4 @@
-import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
+import { color, control, layout, spacing, textStyle } from "@/theme/tokens";
 import type { LucideIcon } from "lucide-react-native";
 import type { ReactNode } from "react";
 import {
@@ -12,13 +12,21 @@ import {
   type ViewStyle,
 } from "react-native";
 
-type ButtonVariant = "primary" | "secondary" | "danger" | "ghost" | "safe";
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "danger"
+  | "ghost"
+  | "safe";
+
+export type ControlSize = "regular" | "compact";
 
 export function Button({
   children,
   disabled,
   icon: Icon,
   loading = false,
+  size = "regular",
   style,
   variant = "primary",
   ...pressableProps
@@ -26,6 +34,7 @@ export function Button({
   readonly children: ReactNode;
   readonly icon?: LucideIcon;
   readonly loading?: boolean;
+  readonly size?: ControlSize;
   readonly style?: StyleProp<ViewStyle>;
   readonly variant?: ButtonVariant;
 }) {
@@ -34,10 +43,12 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ busy: loading, disabled: isDisabled }}
       disabled={isDisabled}
       {...pressableProps}
       style={({ pressed }) => [
         styles.root,
+        sizeStyles[size],
         variantStyles[variant],
         pressed && !isDisabled ? styles.pressed : null,
         isDisabled ? styles.disabled : null,
@@ -46,15 +57,24 @@ export function Button({
     >
       <View style={styles.content}>
         {loading ? (
-          <ActivityIndicator color={textColor[variant]} size="small" />
+          <ActivityIndicator color={buttonForeground[variant]} size="small" />
         ) : null}
         {Icon === undefined || loading ? null : (
-          <Icon color={textColor[variant]} size={17} strokeWidth={2} />
+          <Icon
+            color={buttonForeground[variant]}
+            size={control.iconSize[size]}
+            strokeWidth={2}
+          />
         )}
         <Text
           numberOfLines={1}
           adjustsFontSizeToFit
-          style={[styles.label, { color: textColor[variant] }]}
+          minimumFontScale={0.8}
+          style={[
+            styles.label,
+            size === "compact" ? styles.labelCompact : null,
+            { color: buttonForeground[variant] },
+          ]}
         >
           {children}
         </Text>
@@ -63,7 +83,7 @@ export function Button({
   );
 }
 
-const textColor: Record<ButtonVariant, string> = {
+export const buttonForeground: Record<ButtonVariant, string> = {
   danger: color.dangerText,
   ghost: color.textMuted,
   primary: color.primaryForeground,
@@ -73,12 +93,11 @@ const textColor: Record<ButtonVariant, string> = {
 
 const styles = StyleSheet.create({
   root: {
-    minHeight: layout.fieldHeight,
     minWidth: layout.minTapTarget,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radius.field,
-    paddingHorizontal: spacing.lg,
+    borderWidth: control.borderWidth,
+    borderRadius: control.radius,
   },
   content: {
     minWidth: 0,
@@ -91,6 +110,10 @@ const styles = StyleSheet.create({
     ...textStyle.bodyStrong,
     flexShrink: 1,
   },
+  labelCompact: {
+    fontSize: textStyle.small.fontSize,
+    lineHeight: textStyle.small.lineHeight,
+  },
   pressed: {
     opacity: 0.82,
   },
@@ -99,20 +122,36 @@ const styles = StyleSheet.create({
   },
 });
 
-const variantStyles = StyleSheet.create({
+const sizeStyles = StyleSheet.create({
+  regular: {
+    minHeight: layout.controlHeight,
+    paddingHorizontal: spacing.lg,
+  },
+  compact: {
+    minHeight: layout.compactControlHeight,
+    paddingHorizontal: spacing.md,
+  },
+});
+
+export const variantStyles = StyleSheet.create({
   primary: {
+    borderColor: color.accent,
     backgroundColor: color.accent,
   },
   safe: {
+    borderColor: color.safeBorder,
     backgroundColor: color.safeBg,
   },
   secondary: {
+    borderColor: color.controlBorder,
     backgroundColor: color.surface,
   },
   danger: {
+    borderColor: color.dangerBorder,
     backgroundColor: color.dangerBg,
   },
   ghost: {
+    borderColor: color.transparent,
     backgroundColor: color.transparent,
   },
 });

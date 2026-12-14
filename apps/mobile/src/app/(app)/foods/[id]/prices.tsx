@@ -106,17 +106,48 @@ function FoodPricesScreen({ data }: { readonly data: FoodPricesData }) {
           },
         }}
         footer={
-          <Button
-            disabled={!formIsValid}
-            icon={Save}
-            loading={saving}
-            onPress={() => {
-              send(FoodPricesEvents.Submit());
-            }}
-            style={styles.action}
-          >
-            {editing ? "Save price" : "Add price"}
-          </Button>
+          <>
+            <Button
+              disabled={!formIsValid}
+              icon={Save}
+              loading={saving}
+              onPress={() => {
+                send(FoodPricesEvents.Submit());
+              }}
+            >
+              {editing ? "Save price" : "Add price"}
+            </Button>
+            {Option.match(editedPrice, {
+              onNone: () => null,
+              onSome: (price) => (
+                <Button
+                  disabled={saving}
+                  icon={Trash2}
+                  onPress={() => {
+                    Alert.alert(
+                      `Delete ${_priceLabel(price)}?`,
+                      "Spending already worked out from it is recalculated.",
+                      [
+                        { style: "cancel", text: "Keep" },
+                        {
+                          onPress: () => {
+                            send(
+                              FoodPricesEvents.Remove({ priceId: price.id })
+                            );
+                          },
+                          style: "destructive",
+                          text: "Delete",
+                        },
+                      ]
+                    );
+                  }}
+                  variant="danger"
+                >
+                  Delete price
+                </Button>
+              ),
+            })}
+          </>
         }
         subtitle={_foodLabel(food)}
         title={editing ? "Edit price" : "New price"}
@@ -146,35 +177,6 @@ function FoodPricesScreen({ data }: { readonly data: FoodPricesData }) {
           />
         ) : null}
         {message === null ? null : <Notice message={message} tone="danger" />}
-        {Option.match(editedPrice, {
-          onNone: () => null,
-          onSome: (price) => (
-            <View style={styles.start}>
-              <TextAction
-                disabled={saving}
-                icon={Trash2}
-                label="Delete price"
-                onPress={() => {
-                  Alert.alert(
-                    `Delete ${_priceLabel(price)}?`,
-                    "Spending already worked out from it is recalculated.",
-                    [
-                      { style: "cancel", text: "Keep" },
-                      {
-                        onPress: () => {
-                          send(FoodPricesEvents.Remove({ priceId: price.id }));
-                        },
-                        style: "destructive",
-                        text: "Delete",
-                      },
-                    ]
-                  );
-                }}
-                tone="danger"
-              />
-            </View>
-          ),
-        })}
       </Page>
     );
   }
@@ -289,7 +291,6 @@ function _addedAt(price: Domain.FoodPrice) {
 }
 
 const styles = StyleSheet.create({
-  action: { flex: 1 },
   help: {
     ...textStyle.small,
   },
@@ -298,6 +299,5 @@ const styles = StyleSheet.create({
     color: color.warm,
   },
   lead: { gap: spacing.sm },
-  start: { alignItems: "flex-start" },
   trailing: { minWidth: layout.minTapTarget * 1.5, alignItems: "flex-end" },
 });

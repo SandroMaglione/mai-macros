@@ -6,7 +6,6 @@ import { ListRow } from "@/components/ui/list-row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
-import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { describeFoodChanges } from "@/lib/food-change-summary";
@@ -344,30 +343,29 @@ function FoodEditorScreen({
         </View>
         {message === null ? null : <Notice message={message} tone="danger" />}
         {usage.mealEntryCount === 0 ? (
-          <View style={styles.deleteRow}>
-            <TextAction
-              accessibilityLabel={`Delete ${food.name}`}
-              icon={Trash2}
-              label="Delete food"
-              onPress={() => {
-                Alert.alert(
-                  `Delete ${food.name}?`,
-                  "It is not used in any entry. This removes it from your foods.",
-                  [
-                    { style: "cancel", text: "Keep" },
-                    {
-                      onPress: () => {
-                        send(FoodEditorEvents.DeleteFood());
-                      },
-                      style: "destructive",
-                      text: "Delete",
+          <Button
+            accessibilityLabel={`Delete ${food.name}`}
+            icon={Trash2}
+            onPress={() => {
+              Alert.alert(
+                `Delete ${food.name}?`,
+                "It is not used in any entry. This removes it from your foods.",
+                [
+                  { style: "cancel", text: "Keep" },
+                  {
+                    onPress: () => {
+                      send(FoodEditorEvents.DeleteFood());
                     },
-                  ]
-                );
-              }}
-              tone="danger"
-            />
-          </View>
+                    style: "destructive",
+                    text: "Delete",
+                  },
+                ]
+              );
+            }}
+            variant="danger"
+          >
+            Delete food
+          </Button>
         ) : null}
       </WorkflowPage>
     );
@@ -648,9 +646,6 @@ const styles = StyleSheet.create({
   },
   usage: {
     ...textStyle.small,
-  },
-  deleteRow: {
-    alignItems: "flex-start",
   },
   inlineActions: {
     flexDirection: "row",

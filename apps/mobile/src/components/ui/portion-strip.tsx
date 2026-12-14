@@ -1,4 +1,4 @@
-import { radius, spacing } from "@/theme/tokens";
+import { layout, radius, spacing } from "@/theme/tokens";
 import { Array } from "effect";
 import { StyleSheet, View } from "react-native";
 
@@ -38,13 +38,11 @@ export function PortionStrip({
 
 const styles = StyleSheet.create({
   root: {
-    height: 10,
+    height: layout.portionStripHeight,
     flexDirection: "row",
     gap: spacing.xs,
-    overflow: "hidden",
-    borderRadius: radius.md,
   },
   segment: {
-    borderRadius: radius.xs / 2,
+    borderRadius: radius.xs,
   },
 });
