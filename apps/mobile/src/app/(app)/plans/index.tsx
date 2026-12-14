@@ -1,5 +1,5 @@
 import { MealPlanForm } from "@/components/nutrition/meal-plan-form";
-import { Row } from "@/components/ui/row";
+import { IconButton } from "@/components/ui/icon-button";
 import { LoadingOverlay, LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
 import { PortionStrip } from "@/components/ui/portion-strip";
@@ -19,11 +19,11 @@ import {
   type PlansRouteData,
   type PlansTabIndex,
 } from "@/machines/plans-machine";
-import { color, spacing, textStyle } from "@/theme/tokens";
+import { color, radius, spacing, textStyle } from "@/theme/tokens";
 import { Domain, Reporting, type MealPlans } from "@mai/nutrition";
 import { Array, Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import { Plus } from "lucide-react-native";
+import { PenLine, Plus } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 const PlansSearchParams = Schema.Struct({
@@ -223,8 +223,11 @@ function ReadyPlansScreen({
             tone={notice.startsWith("Plan ") ? "success" : "danger"}
           />
         )}
-        <View>
-          {data.day.plans.map((plan, index) => {
+        <View style={styles.plans}>
+          {[
+            ...data.day.plans.filter((plan) => plan.id === selectedPlan.id),
+            ...data.day.plans.filter((plan) => plan.id !== selectedPlan.id),
+          ].map((plan) => {
             const isSelected = plan.id === selectedPlan.id;
             const energy = Reporting.getPlanNutrientTargetAmount({
               nutrientName: "energyKcal",
@@ -246,14 +249,9 @@ function ReadyPlansScreen({
                     },
                   ];
             });
-            const select = isSelected
-              ? undefined
-              : () => {
-                  onChangePlan(plan);
-                };
 
             return (
-              <Row
+              <Pressable
                 accessibilityHint={
                   isSelected ? undefined : "Uses this plan for the day"
                 }
@@ -266,68 +264,74 @@ function ReadyPlansScreen({
                     (macro) =>
                       `${macro.label} ${macro.symbol} ${formatNumber({ maximumFractionDigits: 0, value: macro.amount })} grams`
                   ),
-                  isSelected ? "in use" : null,
                 ]
                   .filter((part): part is string => part !== null)
                   .join(", ")}
-                below={
-                  Array.isReadonlyArrayNonEmpty(macros) ? (
-                    <Pressable
-                      accessible={false}
-                      disabled={disabled || isSelected}
-                      onPress={select}
-                      style={styles.macros}
-                    >
-                      <PortionStrip
-                        segments={macros.map((macro) => ({
-                          colorValue: macro.colorValue,
-                          key: macro.nutrientName,
-                          weight: macro.amount * macro.kcalPerGram,
-                        }))}
-                      />
-                      <View style={styles.legend}>
-                        {macros.map((macro) => (
-                          <Text
-                            key={macro.nutrientName}
-                            style={styles.legendItem}
-                          >
-                            <Text style={{ color: macro.colorValue }}>
-                              {macro.label}
-                            </Text>
-                            <Text style={styles.legendValue}>
-                              {` ${formatNumber({ maximumFractionDigits: 0, value: macro.amount })} g`}
-                            </Text>
-                          </Text>
-                        ))}
-                      </View>
-                    </Pressable>
-                  ) : null
-                }
-                detail={isSelected ? "In use" : null}
+                accessibilityRole="button"
+                accessibilityState={{
+                  disabled: disabled || isSelected,
+                  selected: isSelected,
+                }}
                 disabled={disabled || isSelected}
-                divider={index > 0}
                 key={plan.id}
-                onPress={select}
-                title={plan.name}
-                trailing={
-                  <TextAction
+                onPress={() => {
+                  onChangePlan(plan);
+                }}
+                style={({ pressed }) => [
+                  styles.plan,
+                  isSelected ? styles.planInUse : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <View style={styles.planHeader}>
+                  <View style={styles.planCopy}>
+                    <Text style={styles.planName}>{plan.name}</Text>
+                    {energy === undefined ? null : (
+                      <Text style={styles.planEnergy}>
+                        {formatNumber({
+                          maximumFractionDigits: 0,
+                          value: energy,
+                        })}
+                        <Text style={styles.planEnergyUnit}> kcal</Text>
+                      </Text>
+                    )}
+                  </View>
+                  <IconButton
                     accessibilityLabel={`Edit ${plan.name}`}
                     disabled={disabled}
-                    label="Edit"
+                    icon={PenLine}
                     onPress={() => {
                       onSelectEditPlan(plan);
                       onSelectTab(2);
                     }}
-                    tone="accent"
+                    style={styles.edit}
+                    variant="ghost"
                   />
-                }
-                unit={energy === undefined ? undefined : "kcal"}
-                value={
-                  energy === undefined
-                    ? null
-                    : formatNumber({ maximumFractionDigits: 0, value: energy })
-                }
-              />
+                </View>
+                {Array.isReadonlyArrayNonEmpty(macros) ? (
+                  <View style={styles.macros}>
+                    <PortionStrip
+                      segments={macros.map((macro) => ({
+                        colorValue: macro.colorValue,
+                        key: macro.nutrientName,
+                        weight: macro.amount * macro.kcalPerGram,
+                      }))}
+                    />
+                    <View style={styles.legend}>
+                      {macros.map((macro) => (
+                        <Text key={macro.nutrientName} style={styles.legendItem}>
+                          <Text style={{ color: macro.colorValue }}>
+                            {macro.label}
+                          </Text>
+                          <Text style={styles.legendValue}>
+                            {` ${formatNumber({ maximumFractionDigits: 0, value: macro.amount })} g`}
+                          </Text>
+                        </Text>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+              </Pressable>
             );
           })}
         </View>
@@ -369,8 +373,51 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: color.bg,
   },
+  plans: {
+    gap: spacing.md,
+  },
+  plan: {
+    gap: spacing.lg,
+    borderWidth: 1.5,
+    borderColor: color.transparent,
+    borderRadius: radius.card,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg + spacing.xs,
+    backgroundColor: color.surface,
+  },
+  planInUse: {
+    borderColor: color.accent,
+  },
+  pressed: {
+    opacity: 0.72,
+  },
+  planHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.md,
+  },
+  planCopy: {
+    minWidth: 0,
+    flex: 1,
+    gap: spacing.xxs,
+    paddingTop: spacing.xs,
+  },
+  planName: {
+    ...textStyle.bodyStrong,
+  },
+  planEnergy: {
+    ...textStyle.title2,
+    fontVariant: ["tabular-nums"],
+  },
+  planEnergyUnit: {
+    ...textStyle.small,
+  },
+  edit: {
+    marginRight: -spacing.sm,
+  },
   macros: {
-    gap: spacing.sm,
+    gap: spacing.md,
   },
   legend: {
     flexDirection: "row",
