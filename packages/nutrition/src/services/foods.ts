@@ -16,7 +16,6 @@ import {
   DateKey,
   Food,
   FoodId,
-  FoodNutritionCorrections,
   FoodPortion,
   FoodPortionId,
   FoodPrice,
@@ -310,18 +309,6 @@ export class UsedFoodPortionMutationNotAllowed extends Data.TaggedError(
   readonly portionId: FoodPortionId;
 }> {}
 
-export class AppDefaultFoodEditNotAllowed extends Data.TaggedError(
-  "AppDefaultFoodEditNotAllowed"
-)<{
-  readonly foodId: FoodId;
-}> {}
-
-export class CatalogNutritionCorrectionNotAllowed extends Data.TaggedError(
-  "CatalogNutritionCorrectionNotAllowed"
-)<{
-  readonly foodId: FoodId;
-}> {}
-
 export class Foods extends Context.Service<Foods>()("Foods", {
   make: Effect.gen(function* () {
     const store = yield* NutritionStore;
@@ -336,14 +323,6 @@ export class Foods extends Context.Service<Foods>()("Foods", {
           onSome: Effect.succeed,
         })
       );
-    });
-
-    const ensureUserFood = Effect.fn("Foods.ensureUserFood")(function* (
-      food: Food
-    ) {
-      if (food.origin === "app-default") {
-        return yield* new AppDefaultFoodEditNotAllowed({ foodId: food.id });
-      }
     });
 
     const mealEntriesForFood = Effect.fn("Foods.mealEntriesForFood")(function* (
@@ -393,8 +372,6 @@ export class Foods extends Context.Service<Foods>()("Foods", {
         readonly decodedInput: typeof _EditFoodDetailsInput.Type;
         readonly previousFood: Food;
       }) {
-        yield* ensureUserFood(previousFood);
-
         const previousMealEntries = yield* mealEntriesForFood(previousFood.id);
         const now = DateTime.toEpochMillis(yield* DateTime.now);
         const encodedPreviousFood =
@@ -405,7 +382,6 @@ export class Foods extends Context.Service<Foods>()("Foods", {
           id: previousFood.id,
           input: decodedInput,
           now,
-          origin: "user",
           portions: previousFood.portions,
           prices: previousFood.prices,
         });
@@ -486,7 +462,6 @@ export class Foods extends Context.Service<Foods>()("Foods", {
         readonly decodedInput: typeof _EditFoodPortionInput.Type;
         readonly previousFood: Food;
       }) {
-        yield* ensureUserFood(previousFood);
         yield* ensureUniquePortionName({
           exceptPortionId: decodedInput.portionId,
           food: previousFood,
@@ -586,45 +561,11 @@ export class Foods extends Context.Service<Foods>()("Foods", {
       }) {
         const { foodId } = yield* Schema.decodeEffect(_GetFoodInput)(input);
         const food = yield* findFood(foodId);
-        if (
-          food.origin !== "user" ||
-          !(yield* store.deleteUnusedUserFood(foodId))
-        ) {
+        if (!(yield* store.deleteUnusedFood(foodId))) {
           return yield* new FoodDeletionNotAllowed({ foodId });
         }
         return { food };
       }),
-      setNutritionCorrections: Effect.fn("Foods.setNutritionCorrections")(
-        function* ({
-          input,
-        }: {
-          readonly input: {
-            readonly foodId: typeof FoodId.Encoded;
-            readonly corrections: typeof FoodNutritionCorrections.Encoded;
-          };
-        }) {
-          const decoded = yield* Schema.decodeEffect(
-            Schema.Struct({
-              foodId: FoodId,
-              corrections: FoodNutritionCorrections,
-            })
-          )(input);
-          const previousFood = yield* findFood(decoded.foodId);
-          if (previousFood.origin !== "app-default") {
-            return yield* new CatalogNutritionCorrectionNotAllowed({
-              foodId: previousFood.id,
-            });
-          }
-          const encoded = yield* Schema.encodeEffect(Food)(previousFood);
-          const food = yield* Schema.decodeEffect(Food)({
-            ...encoded,
-            nutritionCorrections: decoded.corrections,
-            updatedAt: DateTime.toEpochMillis(yield* DateTime.now),
-          });
-          yield* store.applyFoodEdit({ food, mealEntries: [] });
-          return food;
-        }
-      ),
       list: Effect.fn("Foods.list")(function* () {
         return yield* store.listFoods;
       }),
@@ -711,7 +652,6 @@ export class Foods extends Context.Service<Foods>()("Foods", {
           id: yield* crypto.uuidV4(),
           input: decodedInput,
           now,
-          origin: "user",
           portions,
           prices,
         });
@@ -745,7 +685,6 @@ export class Foods extends Context.Service<Foods>()("Foods", {
           id: yield* crypto.uuidV4(),
           input: decodedInput,
           now,
-          origin: "user",
           portions,
           prices: [],
         });
@@ -810,7 +749,6 @@ export class Foods extends Context.Service<Foods>()("Foods", {
         const decodedInput =
           yield* Schema.decodeEffect(_AddFoodPortionInput)(input);
         const previousFood = yield* findFood(decodedInput.foodId);
-        yield* ensureUserFood(previousFood);
         yield* ensureUniquePortionName({
           food: previousFood,
           name: decodedInput.name,
@@ -894,7 +832,6 @@ export class Foods extends Context.Service<Foods>()("Foods", {
             _RemoveFoodPortionInput
           )(input);
           const previousFood = yield* findFood(decodedInput.foodId);
-          yield* ensureUserFood(previousFood);
           const portion = yield* _findPortion({
             food: previousFood,
             portionId: decodedInput.portionId,
@@ -1072,7 +1009,6 @@ const _foodFromDetailsInput = Effect.fn("Foods.foodFromDetailsInput")(
     id,
     input,
     now,
-    origin,
     portions,
     prices,
   }: {
@@ -1084,7 +1020,6 @@ const _foodFromDetailsInput = Effect.fn("Foods.foodFromDetailsInput")(
       "initialPrice" | "portions"
     >;
     readonly now: number;
-    readonly origin: Food["origin"];
     readonly portions: readonly FoodPortion[];
     readonly prices: readonly FoodPrice[];
   }) {
@@ -1096,7 +1031,6 @@ const _foodFromDetailsInput = Effect.fn("Foods.foodFromDetailsInput")(
       name: input.name,
       brand: input.brand,
       ...(category === undefined ? {} : { category }),
-      origin,
       nutritionReference: input.nutritionReference,
       energyKcal: input.energyKcal,
       proteinGrams: input.proteinGrams,

@@ -34,7 +34,7 @@ export function makeInMemoryNutritionStore({
             mealIds.includes(mealEntry.mealId)
           ).length
       ),
-    deleteUnusedUserFood: () => Effect.succeed(false),
+    deleteUnusedFood: () => Effect.succeed(false),
     deleteMealEntry: (mealEntryId) =>
       Effect.sync(() => {
         currentStores = {

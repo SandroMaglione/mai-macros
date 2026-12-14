@@ -33,7 +33,6 @@ const _food = (prices: readonly ReturnType<typeof _encodedPrice>[]) =>
   Schema.decodeUnknownEffect(Domain.Food)({
     id: foodId,
     name: "Rice",
-    origin: "user",
     energyKcal: 360,
     proteinGrams: 7,
     carbsGrams: 79,

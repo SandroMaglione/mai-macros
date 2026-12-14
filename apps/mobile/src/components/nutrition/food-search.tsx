@@ -167,8 +167,8 @@ const foodSearchMacroOrderOptions = [
 export function FoodSearch({
   foodSearch,
   disabled = false,
-  emptyFoodsText = "No foods available.",
-  emptySearchText = "No foods found.",
+  emptyFoodsText = "No foods yet. Add one with New food, or ask your agent.",
+  emptySearchText = "No match. Add it with New food, or ask your agent.",
   getPrimaryLabel,
   getSecondaryLabel,
   placeholder = "Search food or brand",
@@ -508,12 +508,8 @@ function FoodSearchResult({
     : dominantMacronutrientMetas
         .map((meta) => meta.accessibilityLabel)
         .join(", ");
-  const isDefaultFood = food.origin === "app-default";
-  const defaultFoodAccessibilityLabel = isDefaultFood
-    ? ", pre-installed food"
-    : "";
   const accessibilityLabel = [
-    `${food.name}${defaultFoodAccessibilityLabel}`,
+    food.name,
     brandLabel,
     nameGroupLabel,
     dominantMacronutrientLabel,

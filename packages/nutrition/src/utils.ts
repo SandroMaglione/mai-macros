@@ -46,34 +46,32 @@ export const calculatePlanEnergyKcal = ({
   });
 
 export const foodNutrition = (food: Food) => ({
-  energyKcal: food.nutritionCorrections.energyKcal ?? food.energyKcal,
-  proteinGrams: food.nutritionCorrections.proteinGrams ?? food.proteinGrams,
-  carbsGrams: food.nutritionCorrections.carbsGrams ?? food.carbsGrams,
-  fatGrams: food.nutritionCorrections.fatGrams ?? food.fatGrams,
-  fiberGrams: food.nutritionCorrections.fiberGrams ?? food.fiberGrams,
-  sugarGrams: food.nutritionCorrections.sugarGrams ?? food.sugarGrams,
-  saturatedFatGrams:
-    food.nutritionCorrections.saturatedFatGrams ?? food.saturatedFatGrams,
-  saltGrams: food.nutritionCorrections.saltGrams ?? food.saltGrams,
+  energyKcal: food.energyKcal,
+  proteinGrams: food.proteinGrams,
+  carbsGrams: food.carbsGrams,
+  fatGrams: food.fatGrams,
+  fiberGrams: food.fiberGrams,
+  sugarGrams: food.sugarGrams,
+  saturatedFatGrams: food.saturatedFatGrams,
+  saltGrams: food.saltGrams,
 });
 
 export const findDominantMacronutrients = ({
   food,
 }: {
-  readonly food: Pick<Food, "carbsGrams" | "fatGrams" | "proteinGrams"> &
-    Partial<Pick<Food, "nutritionCorrections">>;
+  readonly food: Pick<Food, "carbsGrams" | "fatGrams" | "proteinGrams">;
 }): readonly DominantMacronutrient[] => {
   const macronutrientGrams = [
     {
-      grams: food.nutritionCorrections?.proteinGrams ?? food.proteinGrams,
+      grams: food.proteinGrams,
       macronutrient: "protein",
     },
     {
-      grams: food.nutritionCorrections?.carbsGrams ?? food.carbsGrams,
+      grams: food.carbsGrams,
       macronutrient: "carbs",
     },
     {
-      grams: food.nutritionCorrections?.fatGrams ?? food.fatGrams,
+      grams: food.fatGrams,
       macronutrient: "fat",
     },
   ] satisfies readonly {

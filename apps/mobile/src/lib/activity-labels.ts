@@ -61,7 +61,6 @@ const _dayOf = (dateKey: string) => {
 const FoodChangeLabel: Record<FoodChange, string> = {
   details: "details changed",
   conversion: "conversion changed",
-  corrections: "corrections changed",
   "portion-added": "portion added",
   "portion-changed-everywhere": "portion changed everywhere",
   "portion-removed": "portion removed",
@@ -133,8 +132,6 @@ const _plainLine = (
     FoodChanged: (food) =>
       `${_foodName(food)}: ${FoodChangeLabel[food.change]}`,
     FoodDeleted: (food) => `Food removed: ${_foodName(food)}`,
-    FoodsImported: (imported) =>
-      `${_plural({ count: imported.count, one: "food", many: "foods" })} imported`,
     PlanChanged: (plan) => `Plan ${plan.name} ${plan.change}`,
     DataImported: () => "Backup imported: all data replaced",
     Changed: (changed) => changed.operation,

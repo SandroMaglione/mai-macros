@@ -285,7 +285,7 @@ function BodyWeightReportsTestLayer({
           ),
         deleteBodyWeightEntry: () => Effect.void,
         deleteDailyLog: () => Effect.void,
-        deleteUnusedUserFood: () => Effect.succeed(false),
+        deleteUnusedFood: () => Effect.succeed(false),
         deleteMealEntry: () => Effect.void,
         findActiveMealPlanSelectionById: (activeMealPlanSelectionId) =>
           Effect.succeed(

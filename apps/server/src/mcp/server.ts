@@ -19,7 +19,7 @@ import { OwnerDay } from "./owner-day.ts";
 export const McpInstructions = `Mai is the owner's personal food diary. Use it to log what they eat and to answer questions about their intake, targets and weight.
 
 - Dates: "today" is the owner's day in their own time zone, which the server knows. Every result names the date it resolved; repeat it when you confirm.
-- Before logging a food, search the catalog with search_foods and prefer a catalog food over a one-off entry. Create a food with create_food only from a real nutrition label, and only after searching; if a similar food exists, use it.
+- The catalog holds only foods the owner or an agent added; it starts empty. Before logging a food, search it with search_foods and prefer a match over a one-off entry; if a similar food exists, use it. When nothing matches, create the food with create_food from its nutrition label, or from reliable nutrition data for a food without one, then log it. Use a one-off entry for something eaten once, such as a restaurant dish.
 - Amounts: never invent them. If the owner did not say how much and a photo does not show it clearly, ask. Mark each amount honestly: amountAccuracy measured only when the owner stated, weighed or read it, estimated when you judged it. One-off nutrient values are recorded when they come from a label or the owner, estimated when you approximated them.
 - After a write, tell the owner what was recorded, whether it was measured or estimated, and what remains against today's targets, and offer to undo it (each write returns an activityId).
 - Give every write a fresh idempotencyKey. Reuse a key only to retry the same call after an error or a lost response.

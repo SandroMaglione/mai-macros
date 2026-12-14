@@ -169,10 +169,6 @@ export const FoodMatch = Schema.Struct({
       size: Schema.String,
     })
   ),
-  createdByOwner: Schema.Boolean.annotate({
-    description:
-      "True for foods the owner or an agent added, false for the built-in catalog.",
-  }),
   lastLogged: Schema.NullOr(Schema.String),
 });
 export type FoodMatch = typeof FoodMatch.Type;
@@ -435,7 +431,7 @@ const ChangingAnnotations = _writeAnnotations(true);
 
 export const SearchFoods = Tool.make("search_foods", {
   description:
-    "Search the owner's food catalog by name or brand, before logging a catalog food or creating one. Returns the best matches with nutrients per 100 g (or 100 ml) and the named portions each food has. Prefer a match here to a one-off entry.",
+    "Search the owner's food catalog by name or brand, before logging a catalog food or creating one. The catalog holds only foods the owner or an agent added, so no match is normal: then create the food with create_food, or log a one-off. Returns the best matches with nutrients per 100 g (or 100 ml) and the named portions each food has. Prefer a match here to a one-off entry.",
   parameters: Schema.Struct({
     query: InputText.annotate({
       description: "Words of the name or brand, such as greek yogurt.",
@@ -607,7 +603,7 @@ export const RecordEventTool = Tool.make("record_event", {
 
 export const CreateFood = Tool.make("create_food", {
   description:
-    "Add a food to the catalog from a nutrition label: values per 100 g (or per 100 ml), the brand, and optionally the serving size as a named portion. Search the catalog first. When a food with the same name and brand exists, this refuses and names it; set confirmedDistinct only when the owner confirms it is a different product.",
+    "Add a food to the owner's catalog: values per 100 g (or per 100 ml) from its nutrition label, or from reliable nutrition data for a food without one, such as fruit; the brand when it has one; and optionally the serving size as a named portion. Search the catalog first. When a food with the same name and brand exists, this refuses and names it; set confirmedDistinct only when the owner confirms it is a different product.",
   parameters: Schema.Struct({
     name: InputText,
     brand: Schema.optional(InputText),

@@ -70,9 +70,6 @@ function _mutationErrorMessage(error: unknown) {
   if (Predicate.isTagged(error, "IncompatibleFoodMeasurement")) {
     return "This unit cannot be applied to the food’s current measurement settings.";
   }
-  if (Predicate.isTagged(error, "AppDefaultFoodEditNotAllowed")) {
-    return "Pre-installed foods cannot be changed. Create a food copy first.";
-  }
   return remoteFailureMessage({
     error,
     fallback: "Could not save this portion. Review the values and try again.",

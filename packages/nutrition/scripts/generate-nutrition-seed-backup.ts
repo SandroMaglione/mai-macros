@@ -4,13 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { Effect, Schema } from "effect";
 
-import {
-  Backup,
-  DefaultFoods,
-  Metadata,
-  Migrations,
-  Domain,
-} from "../src/index.ts";
+import { Backup, Metadata, Migrations, Domain } from "../src/index.ts";
 
 const CustomPlanMealsMigration = Migrations.Version004CustomPlanMeals;
 
@@ -19,7 +13,7 @@ type SeedFoodDefinition = readonly [
   foodKey: FoodKey,
   food: Omit<
     Backup.MaiBackupEncoded["stores"]["foods"][number],
-    "createdAt" | "id" | "origin" | "updatedAt"
+    "createdAt" | "id" | "updatedAt"
   >,
 ];
 type MealSeedEntry = {
@@ -649,6 +643,102 @@ const foodDefinitions = [
       saltGrams: 0.7,
     },
   ],
+  [
+    "apple",
+    {
+      name: "Apple",
+      brand: "Seed Market",
+      category: "fruit",
+      energyKcal: 52,
+      proteinGrams: 0.3,
+      carbsGrams: 13.8,
+      fatGrams: 0.2,
+      fiberGrams: 2.4,
+      sugarGrams: 10.4,
+      saturatedFatGrams: 0,
+      saltGrams: 0,
+    },
+  ],
+  [
+    "ripeBanana",
+    {
+      name: "Ripe banana",
+      brand: "Seed Market",
+      category: "fruit",
+      energyKcal: 89,
+      proteinGrams: 1.1,
+      carbsGrams: 22.8,
+      fatGrams: 0.3,
+      fiberGrams: 2.6,
+      sugarGrams: 12.2,
+      saturatedFatGrams: 0.1,
+      saltGrams: 0,
+    },
+  ],
+  [
+    "carrot",
+    {
+      name: "Carrot",
+      brand: "Seed Market",
+      category: "vegetable",
+      energyKcal: 41,
+      proteinGrams: 0.9,
+      carbsGrams: 9.6,
+      fatGrams: 0.2,
+      fiberGrams: 2.8,
+      sugarGrams: 4.5,
+      saturatedFatGrams: 0,
+      saltGrams: 0.2,
+    },
+  ],
+  [
+    "kiwi",
+    {
+      name: "Kiwi",
+      brand: "Seed Market",
+      category: "fruit",
+      energyKcal: 61,
+      proteinGrams: 1.1,
+      carbsGrams: 14.7,
+      fatGrams: 0.5,
+      fiberGrams: 3,
+      sugarGrams: 9,
+      saturatedFatGrams: 0,
+      saltGrams: 0,
+    },
+  ],
+  [
+    "strawberry",
+    {
+      name: "Strawberries",
+      brand: "Seed Market",
+      category: "fruit",
+      energyKcal: 32,
+      proteinGrams: 0.7,
+      carbsGrams: 7.7,
+      fatGrams: 0.3,
+      fiberGrams: 2,
+      sugarGrams: 4.7,
+      saturatedFatGrams: 0,
+      saltGrams: 0,
+    },
+  ],
+  [
+    "tomato",
+    {
+      name: "Tomato",
+      brand: "Seed Market",
+      category: "vegetable",
+      energyKcal: 18,
+      proteinGrams: 0.9,
+      carbsGrams: 3.9,
+      fatGrams: 0.2,
+      fiberGrams: 1.2,
+      sugarGrams: 2.6,
+      saturatedFatGrams: 0.1,
+      saltGrams: 0,
+    },
+  ],
 ] satisfies readonly SeedFoodDefinition[];
 
 const foods: Backup.MaiBackupEncoded["stores"]["foods"][number][] =
@@ -656,7 +746,6 @@ const foods: Backup.MaiBackupEncoded["stores"]["foods"][number][] =
     ([, food], index): Backup.MaiBackupEncoded["stores"]["foods"][number] => ({
       id: foodId(index + 1),
       ...food,
-      origin: "user",
       createdAt: seedCreatedAt,
       updatedAt: seedCreatedAt,
     })
@@ -688,29 +777,6 @@ const lowSugarYogurt: Backup.MaiBackupEncoded["stores"]["foods"][number] = {
 
 foods.push(lowSugarYogurt);
 foodIdsByKey.set("lowSugarYogurt", lowSugarYogurt.id);
-
-const appDefaultFoodNamesByKey = {
-  appApple: "apple",
-  appBanana: "banana",
-  appCarrot: "carrot",
-  appKiwi: "kiwi",
-  appStrawberry: "strawberry",
-  appTomato: "tomato",
-} satisfies Record<
-  FoodKey,
-  Backup.MaiBackupEncoded["stores"]["foods"][number]["name"]
->;
-const appDefaultFoods = Object.entries(appDefaultFoodNamesByKey).map(
-  ([foodKey, foodName]) => {
-    const food = defaultFoodByName({ foodName });
-
-    foodIdsByKey.set(foodKey, food.id);
-
-    return food;
-  }
-);
-
-foods.push(...appDefaultFoods);
 
 const plans: Backup.MaiBackupEncoded["stores"]["plans"][number][] = [
   {
@@ -787,7 +853,7 @@ const templates = {
       breakfast: [
         meal({ foodKey: "oats", quantityGrams: 70 }),
         meal({ foodKey: "greekYogurt", quantityGrams: 220 }),
-        meal({ foodKey: "appApple", quantityGrams: 160 }),
+        meal({ foodKey: "apple", quantityGrams: 160 }),
         meal({ foodKey: "peanutButter", quantityGrams: 15 }),
       ],
       lunch: [
@@ -813,7 +879,7 @@ const templates = {
         meal({ foodKey: "eggs", quantityGrams: 160 }),
         meal({ foodKey: "avocado", quantityGrams: 80 }),
         meal({ foodKey: "lowSugarYogurt", quantityGrams: 150 }),
-        meal({ foodKey: "appKiwi", quantityGrams: 90 }),
+        meal({ foodKey: "kiwi", quantityGrams: 90 }),
       ],
       lunch: [
         meal({ foodKey: "tuna", quantityGrams: 140 }),
@@ -847,7 +913,7 @@ const templates = {
       dinner: [
         meal({ foodKey: "chickpeas", quantityGrams: 230 }),
         meal({ foodKey: "quinoa", quantityGrams: 180 }),
-        meal({ foodKey: "appTomato", quantityGrams: 160 }),
+        meal({ foodKey: "tomato", quantityGrams: 160 }),
         meal({ foodKey: "oliveOil", quantityGrams: 8 }),
       ],
     },
@@ -924,7 +990,7 @@ const templates = {
     meals: {
       breakfast: [
         meal({ foodKey: "greekYogurt", quantityGrams: 150 }),
-        meal({ foodKey: "appStrawberry", quantityGrams: 120 }),
+        meal({ foodKey: "strawberry", quantityGrams: 120 }),
         meal({ foodKey: "electrolyteDrink", quantityGrams: 500 }),
       ],
       lunch: [
@@ -974,7 +1040,7 @@ const templates = {
     meals: {
       breakfast: [
         meal({ foodKey: "oats", quantityGrams: 60 }),
-        meal({ foodKey: "appBanana", quantityGrams: 180 }),
+        meal({ foodKey: "ripeBanana", quantityGrams: 180 }),
         meal({ foodKey: "honey", quantityGrams: 35 }),
         meal({ foodKey: "granola", quantityGrams: 60 }),
       ],
@@ -1002,7 +1068,7 @@ const templates = {
         meal({ foodKey: "blackBeans", quantityGrams: 300 }),
         meal({ foodKey: "broccoli", quantityGrams: 250 }),
         meal({ foodKey: "quinoa", quantityGrams: 150 }),
-        meal({ foodKey: "appCarrot", quantityGrams: 160 }),
+        meal({ foodKey: "carrot", quantityGrams: 160 }),
       ],
       dinner: [
         meal({ foodKey: "chickpeas", quantityGrams: 280 }),
@@ -1346,22 +1412,6 @@ function foodByIdFor({
 
   if (food === undefined) {
     throw new Error(`Missing food for ${foodId}`);
-  }
-
-  return food;
-}
-
-function defaultFoodByName({
-  foodName,
-}: {
-  readonly foodName: Backup.MaiBackupEncoded["stores"]["foods"][number]["name"];
-}): Backup.MaiBackupEncoded["stores"]["foods"][number] {
-  const food = DefaultFoods.DefaultFoods.find(
-    (candidate) => candidate.name === foodName
-  );
-
-  if (food === undefined) {
-    throw new Error(`Missing app-default food ${foodName}`);
   }
 
   return food;

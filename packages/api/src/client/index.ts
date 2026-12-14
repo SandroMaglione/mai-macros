@@ -4,7 +4,6 @@ import { RemoteBackupsLayer } from "./backups.ts";
 import { RemoteBodyWeightReportsLayer } from "./body-weight-reports.ts";
 import { RemoteBodyWeightsLayer } from "./body-weights.ts";
 import { RemoteDailyLogsLayer } from "./daily-logs.ts";
-import { RemoteFoodCatalogTransfersLayer } from "./food-catalog-transfers.ts";
 import { RemoteFoodsLayer } from "./foods.ts";
 import { RemoteMealEntriesLayer } from "./meal-entries.ts";
 import { RemoteMealPlansLayer } from "./meal-plans.ts";
@@ -31,7 +30,6 @@ export const RemoteServicesLayer = Layer.mergeAll(
   RemoteNutritionReportsLayer,
   RemoteNutritionViewsLayer,
   RemoteBackupsLayer,
-  RemoteFoodCatalogTransfersLayer,
   RemoteRecordableEventsLayer,
   RemoteRecordedEventsLayer
 ).pipe(Layer.provide(MaiRpcClient.layer));

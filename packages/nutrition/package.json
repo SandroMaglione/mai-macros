@@ -6,7 +6,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./date-key-arithmetic": "./src/date-key-arithmetic.ts",
-    "./default-foods": "./src/default-foods.ts",
     "./domain": "./src/domain.ts",
     "./food-quick-input": "./src/food-quick-input.ts",
     "./meal-repeats": "./src/meal-repeats.ts",
@@ -21,7 +20,6 @@
     "./utils": "./src/utils.ts"
   },
   "scripts": {
-    "catalog:open-food-facts": "NODE_OPTIONS='--experimental-strip-types' node scripts/import-open-food-facts-catalogs.ts",
     "seed": "NODE_OPTIONS='--experimental-strip-types' node scripts/generate-nutrition-seed-backup.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

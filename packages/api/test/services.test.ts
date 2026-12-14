@@ -5,7 +5,6 @@ import { Backups } from "@mai/nutrition/services/backup";
 import { BodyWeightReports } from "@mai/nutrition/services/body-weight-reports";
 import { BodyWeights } from "@mai/nutrition/services/body-weights";
 import { DailyLogs } from "@mai/nutrition/services/daily-logs";
-import { FoodCatalogTransfers } from "@mai/nutrition/services/food-catalog-transfer";
 import { Foods } from "@mai/nutrition/services/foods";
 import { MealEntries } from "@mai/nutrition/services/meal-entries";
 import { MealPlans } from "@mai/nutrition/services/meal-plans";
@@ -257,11 +256,10 @@ describe("remote services", () => {
     }).pipe(Effect.provide(InProcessRemoteLayer))
   );
 
-  it.effect("round trips backups and food catalogs", () =>
+  it.effect("round trips backups", () =>
     Effect.gen(function* () {
       yield* createPlanAndFood;
       const backups = yield* Backups;
-      const transfers = yield* FoodCatalogTransfers;
       const exported = yield* backups.exportToJson();
       const foodNames = exported.backup.stores.foods.map((food) => food.name);
       expect(foodNames).toContain("Oats");
@@ -269,13 +267,6 @@ describe("remote services", () => {
         input: { json: exported.json },
       });
       expect(imported.backup.stores.foods).toHaveLength(foodNames.length);
-      const catalog = yield* transfers.exportToJson();
-      const preview = yield* transfers.previewImportFromJson({
-        input: { json: catalog.json },
-      });
-      expect(preview.candidates).toHaveLength(
-        catalog.catalog.stores.foods.length
-      );
       const invalid = yield* backups
         .importFromJson({ input: { json: "{}" } })
         .pipe(Effect.flip);

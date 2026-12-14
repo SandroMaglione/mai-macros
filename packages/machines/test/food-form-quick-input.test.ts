@@ -17,19 +17,14 @@ const _yogurt = Schema.decodeEffect(Domain.Food)({
   id: "11111111-1111-4111-8111-111111111111",
   name: "Yogurt",
   brand: "Brand",
-  origin: "user",
   nutritionReference: { amount: 200, unit: "ml" },
-  energyKcal: 100,
-  proteinGrams: 2,
+  energyKcal: 120,
+  proteinGrams: 20,
   carbsGrams: 10,
   fatGrams: 1,
+  fiberGrams: 0,
   createdAt: 0,
   updatedAt: 0,
-  nutritionCorrections: {
-    energyKcal: 120,
-    proteinGrams: 20,
-    fiberGrams: 0,
-  },
   massVolumeConversion: {
     mass: { amount: 103, unit: "g" },
     volume: { amount: 100, unit: "ml" },
@@ -80,7 +75,7 @@ const FoodFormOwnerMachine = Machine.make({
 
 describe("FoodFormMachine quick input", () => {
   it.effect(
-    "loads corrected food text and keeps text, fields and the update payload synchronized",
+    "loads food text and keeps text, fields and the update payload synchronized",
     () =>
       Effect.gen(function* () {
         const food = yield* _yogurt;

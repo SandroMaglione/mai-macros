@@ -18,10 +18,9 @@ import { DataChanges } from "@/machines/services/data-changes";
 import { makeFood } from "./meal-entry-machine-fixtures.ts";
 import { Navigation } from "@/machines/services/navigation";
 
-const _food = Schema.decodeUnknownEffect(Domain.Food)({
+const _food = Schema.decodeEffect(Domain.Food)({
   id: "11111111-1111-4111-8111-111111111111",
   name: "Eggs",
-  origin: "user",
   energyKcal: 140,
   proteinGrams: 12,
   carbsGrams: 1,

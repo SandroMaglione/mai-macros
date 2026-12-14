@@ -26,10 +26,9 @@ const _draft = {
   portions: [],
 } satisfies FoodFormMachine.FoodFormSubmitInput;
 
-const _food = Schema.decodeUnknownEffect(Domain.Food)({
+const _food = Schema.decodeEffect(Domain.Food)({
   id: "11111111-1111-4111-8111-111111111111",
   name: "Milk",
-  origin: "user",
   energyKcal: 60,
   proteinGrams: 3,
   carbsGrams: 5,

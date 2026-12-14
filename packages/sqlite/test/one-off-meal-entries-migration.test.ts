@@ -31,6 +31,7 @@ const _seed = Effect.gen(function* () {
     migration008,
     migration009,
   ]);
+  yield* sql`DELETE FROM foods WHERE origin = 'app-default'`;
   yield* sql`INSERT INTO plans (id, name, protein_target_grams, carbs_target_grams, fat_target_grams, created_at) VALUES ('plan', 'Travel', 150, 220, 70, 101)`;
   yield* sql`INSERT INTO plan_meals (id, plan_id, name, position, created_at) VALUES ('meal', 'plan', 'Dinner', 0, 102)`;
   yield* sql`INSERT INTO foods (id, name, origin, energy_kcal_per_100g, protein_grams_per_100g, carbs_grams_per_100g, fat_grams_per_100g, created_at, updated_at) VALUES ('food', 'Existing food', 'user', 100, 10, 20, 1, 103, 104)`;
@@ -49,7 +50,7 @@ const _read = Effect.gen(function* () {
     entries:
       yield* sql`SELECT rowid, id, date_key, meal_id, food_id, quantity_kind, quantity_amount, quantity_unit, portion_id, portion_name, portion_size_amount, portion_size_unit, nutrition_multiplier, created_at, updated_at FROM meal_entries ORDER BY rowid`,
     related: yield* Effect.all([
-      sql`SELECT id, name, brand, category, origin, energy_kcal_per_100g, protein_grams_per_100g, carbs_grams_per_100g, fat_grams_per_100g, fiber_grams_per_100g, sugar_grams_per_100g, saturated_fat_grams_per_100g, salt_grams_per_100g, nutrition_reference_amount, nutrition_reference_unit, conversion_mass_amount, conversion_mass_unit, conversion_volume_amount, conversion_volume_unit, created_at, updated_at FROM foods ORDER BY id`,
+      sql`SELECT id, name, brand, category, energy_kcal_per_100g, protein_grams_per_100g, carbs_grams_per_100g, fat_grams_per_100g, fiber_grams_per_100g, sugar_grams_per_100g, saturated_fat_grams_per_100g, salt_grams_per_100g, nutrition_reference_amount, nutrition_reference_unit, conversion_mass_amount, conversion_mass_unit, conversion_volume_amount, conversion_volume_unit, created_at, updated_at FROM foods ORDER BY id`,
       sql`SELECT id, name, protein_target_grams, carbs_target_grams, fat_target_grams, fiber_target_grams, sugar_target_grams, salt_target_grams, saturated_fat_target_grams, created_at FROM plans`,
       sql`SELECT * FROM plan_meals`,
       sql`SELECT * FROM daily_logs`,
@@ -128,7 +129,7 @@ describe("one-off entry migration", () => {
     ]);
     assert.deepEqual(result.after.foreignKeys, []);
     assert.deepEqual(result.after.integrity, [{ quick_check: "ok" }]);
-    assert.equal(result.after.migrations.length, 11);
+    assert.equal(result.after.migrations.length, 12);
     assert.equal(result.after.schema.length, 7);
   });
 
@@ -149,7 +150,7 @@ describe("one-off entry migration", () => {
     assert.isTrue(Exit.isFailure(result.failed));
     assert.deepEqual(result.before, result.after);
     assert.deepEqual(result.before.entries, result.retry.entries);
-    assert.equal(result.retry.migrations.length, 11);
+    assert.equal(result.retry.migrations.length, 12);
   });
 
   it("retains the migrated data after closing and reopening the physical database", async () => {
