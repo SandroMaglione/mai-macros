@@ -36,7 +36,13 @@ import {
   findMealFoodUsage,
   type MealData,
 } from "@/machines/meal-machine";
-import { color, portionColors, spacing, textStyle } from "@/theme/tokens";
+import {
+  color,
+  macroColors,
+  portionColors,
+  spacing,
+  textStyle,
+} from "@/theme/tokens";
 import { Domain, Reporting } from "@mai/nutrition";
 import { FoodSearchMachine } from "@mai/machines";
 import { Array, Option, Schema } from "effect";
@@ -415,6 +421,27 @@ function MealHeader({
   const totalEnergy = Array.isReadonlyArrayNonEmpty(mealEntries)
     ? mealEntriesEnergyAmount({ foods, mealEntries })
     : null;
+  const mealTotals = Reporting.calculateMealEntriesNutrientTotals({
+    foods,
+    mealEntries,
+  }).totals;
+  const macroSegments = [
+    {
+      colorValue: macroColors.protein,
+      key: "protein",
+      weight: mealTotals.proteinGrams * 4,
+    },
+    {
+      colorValue: macroColors.carbs,
+      key: "carbs",
+      weight: mealTotals.carbsGrams * 4,
+    },
+    {
+      colorValue: macroColors.fat,
+      key: "fat",
+      weight: mealTotals.fatGrams * 9,
+    },
+  ];
 
   return (
     <View style={styles.header}>
@@ -457,14 +484,18 @@ function MealHeader({
                 {totalEnergy}
                 <Text style={styles.heroUnit}> kcal</Text>
               </Text>
-              <PortionStrip
-                segments={entries.map(({ energy, mealEntry }, index) => ({
-                  colorValue:
-                    portionColors[index % portionColors.length] ?? color.accent,
-                  key: mealEntry.id,
-                  weight: energy._tag === "Unknown" ? 0 : energy.value,
-                }))}
-              />
+              <View style={styles.strips}>
+                <PortionStrip segments={macroSegments} />
+                <PortionStrip
+                  segments={entries.map(({ energy, mealEntry }, index) => ({
+                    colorValue:
+                      portionColors[index % portionColors.length] ??
+                      color.accent,
+                    key: mealEntry.id,
+                    weight: energy._tag === "Unknown" ? 0 : energy.value,
+                  }))}
+                />
+              </View>
             </>
           )}
         </View>
@@ -642,6 +673,9 @@ const styles = StyleSheet.create({
   heroUnit: {
     ...textStyle.heading,
     color: color.textMuted,
+  },
+  strips: {
+    gap: spacing.sm,
   },
   emptyHint: {
     ...textStyle.small,

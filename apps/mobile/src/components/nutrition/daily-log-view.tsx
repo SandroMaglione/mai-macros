@@ -8,13 +8,13 @@ import { Button } from "@/components/ui/button";
 import { LoadingView } from "@/components/ui/loading-view";
 import { MetricChip, MetricChipAction } from "@/components/ui/metric-chip";
 import { Notice } from "@/components/ui/notice";
-import { Row, RowAdd } from "@/components/ui/row";
+import { RowAdd } from "@/components/ui/row";
 import { useMachine } from "@/hooks/use-machine";
 import { shiftDateKey, todayDateKey } from "@/lib/date-keys";
 import { dayTitleLabel } from "@/lib/date-labels";
 import { formatNumber } from "@/lib/format";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
-import { mealEntriesEnergyAmount, mealFoodNamesLabel } from "@/lib/meal-labels";
+import { mealEntriesEnergyAmount, mealEntryLines } from "@/lib/meal-labels";
 import { TodayMachine } from "@/machines/today-machine";
 import {
   DailyLogRouteEvents,
@@ -22,13 +22,13 @@ import {
   DailyLogRouteStates,
   type DailyLogViewData,
 } from "@/machines/daily-log-machine";
-import { color, spacing } from "@/theme/tokens";
+import { color, layout, spacing, textStyle } from "@/theme/tokens";
 import * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
 import { Array, Option, Schema } from "effect";
 import { router } from "expo-router";
 import { ChevronRight, Droplet, Plus, RotateCcw } from "lucide-react-native";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 export function DailyLogRoute({
   dateKey,
@@ -210,13 +210,13 @@ function DailyLogView({
           const energy = Array.isReadonlyArrayNonEmpty(mealEntries)
             ? mealEntriesEnergyAmount({ foods: data.foods, mealEntries })
             : null;
-          const foodNames = mealFoodNamesLabel({
+          const lines = mealEntryLines({
             foods: data.foods,
             mealEntries,
           });
 
           return (
-            <Row
+            <Pressable
               accessibilityHint={
                 energy === null
                   ? "Opens the meal to add food"
@@ -225,11 +225,9 @@ function DailyLogView({
               accessibilityLabel={
                 energy === null
                   ? `${meal.name}, nothing logged`
-                  : `${meal.name}, ${energy} kilocalories, ${foodNames ?? ""}`
+                  : `${meal.name}, ${energy} kilocalories, ${lines.map((line) => line.name).join(", ")}`
               }
-              detail={foodNames}
-              detailLines={2}
-              divider={index > 0}
+              accessibilityRole="button"
               key={meal.id}
               onPress={() => {
                 router.push({
@@ -237,12 +235,45 @@ function DailyLogView({
                   params: { dateKey: data.dateKey, meal: meal.id },
                 });
               }}
-              title={meal.name}
-              trailing={energy === null ? <RowAdd /> : undefined}
-              chevron={energy === null ? "none" : "right"}
-              unit="kcal"
-              value={energy}
-            />
+              style={({ pressed }) => [
+                styles.meal,
+                index > 0 ? styles.mealDivider : null,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <View style={styles.mealHeader}>
+                <Text numberOfLines={1} style={styles.mealName}>
+                  {meal.name}
+                </Text>
+                {energy === null ? (
+                  <RowAdd />
+                ) : (
+                  <>
+                    <Text style={styles.mealEnergy}>
+                      {energy}
+                      <Text style={styles.mealUnit}> kcal</Text>
+                    </Text>
+                    <ChevronRight
+                      color={color.textSubtle}
+                      size={16}
+                      strokeWidth={2}
+                    />
+                  </>
+                )}
+              </View>
+              {Array.isReadonlyArrayNonEmpty(lines) ? (
+                <View style={styles.mealLines}>
+                  {lines.map((line) => (
+                    <View key={line.id} style={styles.mealLine}>
+                      <Text numberOfLines={1} style={styles.mealLineName}>
+                        {line.name}
+                      </Text>
+                      <Text style={styles.mealLineEnergy}>{line.energy}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </Pressable>
           );
         })}
       </View>
@@ -310,16 +341,66 @@ const styles = StyleSheet.create({
   metrics: {
     flexDirection: "row",
     gap: spacing.md,
-    marginTop: spacing.lg,
+    marginTop: spacing.section,
   },
   metric: {
     minWidth: 0,
     flex: 1,
   },
   meals: {
-    marginTop: spacing.xxl,
+    marginTop: spacing.xxxl,
+  },
+  meal: {
+    minHeight: layout.rowHeight,
+    justifyContent: "center",
+    gap: spacing.sm,
+    paddingVertical: spacing.md,
+  },
+  mealDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth * 2,
+    borderTopColor: color.rule,
+  },
+  pressed: {
+    opacity: 0.72,
+  },
+  mealHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  mealName: {
+    ...textStyle.bodyStrong,
+    minWidth: 0,
+    flex: 1,
+  },
+  mealEnergy: {
+    ...textStyle.number,
+    flexShrink: 0,
+  },
+  mealUnit: {
+    ...textStyle.caption,
+    fontWeight: textStyle.small.fontWeight,
+  },
+  mealLines: {
+    gap: spacing.xs,
+    paddingRight: spacing.lg + spacing.md,
+  },
+  mealLine: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: spacing.md,
+  },
+  mealLineName: {
+    ...textStyle.small,
+    minWidth: 0,
+    flex: 1,
+  },
+  mealLineEnergy: {
+    ...textStyle.small,
+    color: color.textSubtle,
+    fontVariant: ["tabular-nums"],
   },
   details: {
-    marginTop: spacing.xl,
+    marginTop: spacing.section,
   },
 });

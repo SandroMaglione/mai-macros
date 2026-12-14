@@ -18,15 +18,7 @@ import type { Foods } from "@mai/nutrition";
 import type { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Array, Option } from "effect";
 import type { ReactNode } from "react";
-import {
-  BadgeEuro,
-  ListPlus,
-  Plus,
-  RotateCcw,
-  Save,
-  Scale,
-  Trash2,
-} from "lucide-react-native";
+import { Plus, RotateCcw, Save, Trash2 } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
@@ -381,15 +373,7 @@ function FoodFormFields({
               ))}
           </View>
         </View>
-        <DisclosureCard
-          detail={nutritionFields
-            .filter((field) => !field.required)
-            .map((field) => field.label)
-            .join(", ")}
-          icon={ListPlus}
-          title="More nutrients"
-          tone="accent"
-        >
+        <DisclosureCard title="More nutrients">
           <View style={styles.nutrientGrid}>
             {nutritionFields
               .filter((field) => !field.required)
@@ -520,12 +504,7 @@ function FoodFormFields({
       ) : null}
 
       {showInitialPrice ? (
-        <DisclosureCard
-          detail="Optional"
-          icon={BadgeEuro}
-          title="Price"
-          tone="warm"
-        >
+        <DisclosureCard title="Price">
           <FoodPriceInputFields
             disabled={disabled}
             onPriceChange={(value) => {
@@ -565,12 +544,7 @@ function FoodFormFields({
       ) : null}
 
       {showMassVolumeConversion ? (
-        <DisclosureCard
-          detail="Optional, for example 1 kg = 1 L"
-          icon={Scale}
-          title="Weight and volume"
-          tone="ok"
-        >
+        <DisclosureCard title="Weight and volume">
           <View style={styles.disclosureContent}>
             <Text style={styles.helperText}>
               How weight and volume compare for this food. Prices by volume then

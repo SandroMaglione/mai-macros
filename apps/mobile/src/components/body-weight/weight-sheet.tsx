@@ -3,7 +3,6 @@ import { Field } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
 import { Notice } from "@/components/ui/notice";
 import { Sheet } from "@/components/ui/sheet";
-import { TextAction } from "@/components/ui/text-action";
 import { fullDateLabel } from "@/lib/date-labels";
 import { textStyle } from "@/theme/tokens";
 import { Ellipsis } from "lucide-react-native";
@@ -54,10 +53,8 @@ export function WeightSheet({
   return (
     <Sheet
       dismissLabel="Cancel"
-      leading={<TextAction disabled={busy} label="Cancel" onPress={onCancel} />}
       onDismiss={busy ? null : onCancel}
-      subtitle={dateLabel}
-      title={hasEntry ? "Edit weight" : "Add weight"}
+      title={dateLabel}
       trailing={
         hasEntry ? (
           <IconButton
@@ -96,11 +93,9 @@ export function WeightSheet({
         inputMode="decimal"
         inputStyle={styles.input}
         keyboardType="decimal-pad"
-        label="Body weight"
         onChangeText={onChange}
         onSubmitEditing={onSave}
         placeholder={placeholder ?? "0,0"}
-        returnKeyType="done"
         rightElement={<Text style={styles.unit}>kg</Text>}
         selectTextOnFocus
         value={value}
@@ -111,7 +106,7 @@ export function WeightSheet({
         loading={saving}
         onPress={onSave}
       >
-        {hasEntry ? "Save changes" : "Save weight"}
+        Save
       </Button>
     </Sheet>
   );

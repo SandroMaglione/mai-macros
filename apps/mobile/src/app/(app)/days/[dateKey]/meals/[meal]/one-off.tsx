@@ -29,7 +29,7 @@ import { nutrientFieldColors } from "@/theme/nutrient-field-colors";
 import { Domain, Reporting } from "@mai/nutrition";
 import { Array, Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import { ListPlus, NotebookPen, Trash2 } from "lucide-react-native";
+import { Trash2 } from "lucide-react-native";
 import { Alert, StyleSheet, Text, View } from "react-native";
 
 const RouteParams = Schema.Struct({
@@ -264,14 +264,7 @@ function OneOffForm({ route }: { readonly route: OneOffRoute }) {
                 />
               ))}
             </View>
-            <DisclosureCard
-              detail={Reporting.NutrientNames.slice(4)
-                .map((field) => nutrientLabels[field])
-                .join(", ")}
-              icon={ListPlus}
-              title="More nutrients"
-              tone="accent"
-            >
+            <DisclosureCard title="More nutrients">
               <View style={styles.nutrientGrid}>
                 {Reporting.NutrientNames.slice(4).map((field) => (
                   <OneOffNutrientInput
@@ -292,10 +285,8 @@ function OneOffForm({ route }: { readonly route: OneOffRoute }) {
             </DisclosureCard>
           </Group>
           <DisclosureCard
-            detail={values.note.trim() === "" ? "Optional" : values.note.trim()}
-            icon={NotebookPen}
+            detail={values.note.trim() === "" ? undefined : values.note.trim()}
             title="Note"
-            tone="warm"
           >
             <TextArea
               accessibilityLabel="One-off note"

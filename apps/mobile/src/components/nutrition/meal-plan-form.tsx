@@ -8,16 +8,22 @@ import {
 import { formatNumber } from "@/lib/format";
 import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import { Button } from "@/components/ui/button";
-import { DisclosureCard } from "@/components/ui/disclosure-card";
+import { Row } from "@/components/ui/row";
 import { Field, NumberField } from "@/components/ui/field";
 import { Group } from "@/components/ui/group";
 import { Notice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
 import { TextAction } from "@/components/ui/text-action";
 import { useChildMachine, useMachine } from "@/hooks/use-machine";
+import {
+  DisclosureCardEvents,
+  DisclosureCardMachine,
+  DisclosureCardStates,
+} from "@/machines/disclosure-card-machine";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Option } from "effect";
-import { ListPlus, Plus, Save, Trash2 } from "lucide-react-native";
+import { Plus, Save, Trash2 } from "lucide-react-native";
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 type PlanTargetField = {
@@ -211,7 +217,7 @@ export function MealPlanForm({
       />
 
       <Group title="Macros">
-        <View style={styles.targetGrid}>
+        <View style={styles.targetList}>
           {macroTargetFields.map((field) => (
             <PlanTargetInput
               field={field}
@@ -238,13 +244,8 @@ export function MealPlanForm({
             />
           ))}
         </View>
-        <DisclosureCard
-          detail={nutrientTargetFields.map((field) => field.label).join(", ")}
-          icon={ListPlus}
-          title="More targets"
-          tone="accent"
-        >
-          <View style={styles.targetGrid}>
+        <MoreTargets>
+          <View style={styles.targetList}>
             {nutrientTargetFields.map((field) => (
               <PlanTargetInput
                 field={field}
@@ -271,7 +272,7 @@ export function MealPlanForm({
               />
             ))}
           </View>
-        </DisclosureCard>
+        </MoreTargets>
       </Group>
 
       <Group
@@ -327,6 +328,30 @@ export function MealPlanForm({
   );
 }
 
+function MoreTargets({ children }: { readonly children: ReactNode }) {
+  const [snapshot, send] = useMachine(() =>
+    AtomMachine.make(DisclosureCardMachine)
+  );
+  const expanded = DisclosureCardStates.matches(snapshot, "Expanded");
+
+  return (
+    <>
+      <Row
+        accessibilityLabel={`${expanded ? "Hide" : "Show"} more targets`}
+        chevron={expanded ? "up" : "down"}
+        divider={false}
+        expanded={expanded}
+        onPress={() => {
+          send(DisclosureCardEvents.Toggle());
+        }}
+        title="More targets"
+        titleColor={color.textMuted}
+      />
+      {expanded ? children : null}
+    </>
+  );
+}
+
 function PlanTargetInput({
   field,
   rule,
@@ -343,22 +368,32 @@ function PlanTargetInput({
   readonly value: string;
 }) {
   return (
-    <View style={styles.targetField}>
-      <Text style={[styles.targetLabel, { color: field.accentColor }]}>
+    <View style={styles.targetRow}>
+      <Text
+        numberOfLines={1}
+        style={[styles.targetLabel, { color: field.accentColor }]}
+      >
         {field.label}
       </Text>
       <NumberField
+        accessibilityLabel={`${field.label} target in grams`}
         editable={!isSubmitting}
         onChangeText={onChangeText}
         placeholder={field.placeholder}
-        rightElement={<Text style={styles.unit}>g</Text>}
+        rightElement={
+          <View style={styles.targetTrailing}>
+            <Text style={styles.unit}>g</Text>
+            <View style={styles.targetDivider} />
+            <TargetRuleSelect
+              label={field.label}
+              rule={rule}
+              disabled={isSubmitting}
+              onSelect={onChangeRule}
+            />
+          </View>
+        }
+        style={styles.targetControl}
         value={value}
-      />
-      <TargetRuleSelect
-        label={field.label}
-        rule={rule}
-        disabled={isSubmitting}
-        onSelect={onChangeRule}
       />
     </View>
   );
@@ -414,11 +449,8 @@ function MealRemoveButton({
 }
 
 const styles = StyleSheet.create({
-  targetGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    columnGap: spacing.md,
-    rowGap: spacing.lg,
+  targetList: {
+    gap: spacing.md,
   },
   mealSection: {
     gap: spacing.md,
@@ -447,15 +479,29 @@ const styles = StyleSheet.create({
   mealRemoveButtonDisabled: {
     opacity: 0.48,
   },
-  targetField: {
-    minWidth: spacing.huge * 2.5,
-    flexBasis: 0,
-    flexGrow: 1,
-    gap: spacing.xs,
+  targetRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
   },
   targetLabel: {
-    ...textStyle.small,
-    fontWeight: textStyle.bodyStrong.fontWeight,
+    ...textStyle.bodyStrong,
+    minWidth: 0,
+    flex: 1,
+  },
+  targetControl: {
+    width: 216,
+    flexShrink: 0,
+  },
+  targetTrailing: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  targetDivider: {
+    width: StyleSheet.hairlineWidth * 2,
+    height: spacing.xl,
+    backgroundColor: color.controlBorder,
   },
   unit: {
     ...textStyle.caption,

@@ -243,7 +243,7 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   energy: {
-    marginTop: spacing.xl,
+    marginTop: spacing.xxxl,
   },
   unitRow: {
     flexDirection: "row",
@@ -277,6 +277,6 @@ const styles = StyleSheet.create({
     ...textStyle.small,
   },
   macros: {
-    marginTop: spacing.lg,
+    marginTop: spacing.section,
   },
 });

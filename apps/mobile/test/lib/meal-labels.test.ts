@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import { mealFoodNamesLabel } from "@/lib/meal-labels";
+import { mealEntryLines } from "@/lib/meal-labels";
 
 import {
   breakfastMealId,
@@ -11,8 +11,8 @@ import {
   pastDateKey,
 } from "../machines/meal-entry-machine-fixtures.ts";
 
-describe("mealFoodNamesLabel", () => {
-  it.effect("lists each eaten food once and counts the rest", () =>
+describe("mealEntryLines", () => {
+  it.effect("lists every eaten food in logging order with its calories", () =>
     Effect.gen(function* () {
       const foods = yield* Effect.all([
         makeFood({ id: "11111111-1111-4111-8111-111111111111", name: "Oats" }),
@@ -38,18 +38,20 @@ describe("mealFoodNamesLabel", () => {
       });
 
       expect(
-        mealFoodNamesLabel({ foods, mealEntries: catalogEntries.slice(0, 2) })
-      ).toBe("Oats, Milk");
+        mealEntryLines({ foods, mealEntries: [oneOff, ...catalogEntries] })
+      ).toEqual([
+        { energy: "120", id: catalogEntries[0]?.id, name: "Oats" },
+        { energy: "120", id: catalogEntries[1]?.id, name: "Milk" },
+        { energy: "120", id: catalogEntries[2]?.id, name: "Oats" },
+        { energy: "120", id: catalogEntries[3]?.id, name: "Honey" },
+        { energy: "650", id: oneOff.id, name: "Cake" },
+      ]);
       expect(
-        mealFoodNamesLabel({ foods, mealEntries: [...catalogEntries, oneOff] })
-      ).toBe("Oats, Milk, Honey +1");
-      expect(
-        mealFoodNamesLabel({
-          foods: [],
-          mealEntries: catalogEntries.slice(0, 1),
-        })
-      ).toBe("Unknown food");
-      expect(mealFoodNamesLabel({ foods, mealEntries: [] })).toBeNull();
+        mealEntryLines({ foods: [], mealEntries: catalogEntries.slice(0, 1) })
+      ).toEqual([
+        { energy: "—", id: catalogEntries[0]?.id, name: "Unknown food" },
+      ]);
+      expect(mealEntryLines({ foods, mealEntries: [] })).toEqual([]);
     })
   );
 });

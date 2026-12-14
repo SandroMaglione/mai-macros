@@ -37,6 +37,7 @@ export function Field({
   onFocus,
   onBlur,
   onChangeText,
+  returnKeyType,
   style,
   ...inputProps
 }: FieldProps) {
@@ -78,6 +79,13 @@ export function Field({
             onChangeText?.(value);
           }}
           placeholderTextColor={placeholderTextColor}
+          returnKeyType={
+            inputProps.keyboardType === "decimal-pad" ||
+            inputProps.keyboardType === "number-pad" ||
+            inputProps.keyboardType === "numeric"
+              ? undefined
+              : returnKeyType
+          }
           selectionColor={color.primary}
           style={[
             styles.input,

@@ -2,7 +2,6 @@ import { DateGrid } from "@/components/ui/date-grid";
 import { PeriodHeader, type PeriodStep } from "@/components/ui/period-header";
 import { Row } from "@/components/ui/row";
 import { Sheet } from "@/components/ui/sheet";
-import { TextAction } from "@/components/ui/text-action";
 import { useMachine } from "@/hooks/use-machine";
 import { shiftMonthStart, todayDateKey } from "@/lib/date-keys";
 import { type HomePeriod, openHomePeriod } from "@/lib/home-navigation";
@@ -54,14 +53,6 @@ export function PeriodNavigator({
     Option.map(({ monthOffset }) => monthOffset),
     Option.getOrNull
   );
-  const close = (
-    <TextAction
-      label="Close"
-      onPress={() => {
-        send(PeriodMenuEvents.Close());
-      }}
-    />
-  );
 
   return (
     <>
@@ -81,7 +72,6 @@ export function PeriodNavigator({
           send(PeriodMenuEvents.Close());
         }}
         title={monthOffset === null ? "View" : "Choose a date"}
-        trailing={close}
         visible={!PeriodMenuStates.matches(snapshot, "Closed")}
       >
         {monthOffset === null ? (

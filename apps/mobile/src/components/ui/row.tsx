@@ -5,6 +5,7 @@ import {
   ChevronRight,
   ChevronUp,
   Plus,
+  type LucideIcon,
 } from "lucide-react-native";
 import type { ReactNode } from "react";
 import {
@@ -33,6 +34,8 @@ export function Row({
   leading,
   marker,
   meta,
+  metaIcon: MetaIcon,
+  metaIconColor = color.textMuted,
   onPress,
   title,
   titleColor,
@@ -57,6 +60,8 @@ export function Row({
   readonly leading?: ReactNode;
   readonly marker?: string;
   readonly meta?: string | null;
+  readonly metaIcon?: LucideIcon;
+  readonly metaIconColor?: string;
   readonly onPress?: () => void;
   readonly title: string;
   readonly titleColor?: string;
@@ -100,8 +105,13 @@ export function Row({
             )}
           </Text>
         ) : null}
-        {meta === undefined || meta === null ? null : (
+        {meta === undefined || meta === null ? null : MetaIcon === undefined ? (
           <Text style={styles.meta}>{meta}</Text>
+        ) : (
+          <View style={styles.metaLine}>
+            <MetaIcon color={metaIconColor} size={14} strokeWidth={2} />
+            <Text style={[styles.meta, styles.metaText]}>{meta}</Text>
+          </View>
         )}
       </View>
       {value === undefined || value === null ? null : (
@@ -224,6 +234,15 @@ const styles = StyleSheet.create({
   meta: {
     ...textStyle.small,
     color: color.text,
+  },
+  metaLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs + 2,
+  },
+  metaText: {
+    minWidth: 0,
+    flexShrink: 1,
   },
   value: {
     ...textStyle.number,

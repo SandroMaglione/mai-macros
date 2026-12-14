@@ -545,15 +545,6 @@ function BodyWeightImportDialog({
       }
       subtitle="One reading per line: the date as YY-MM-DD, then the weight in kg."
       title="Import weights"
-      trailing={
-        <TextAction
-          disabled={importing}
-          label="Close"
-          onPress={() => {
-            send(BodyWeightImporterEvents.Close());
-          }}
-        />
-      }
       visible
     >
       <TextArea

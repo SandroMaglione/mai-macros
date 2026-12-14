@@ -270,7 +270,6 @@ export function FoodSearchField({
                   ...foodSearchMacroOrderOptions.map((option) => option.label),
                   "Cancel",
                 ],
-                title: "Order foods",
                 userInterfaceStyle: "dark",
               },
               (buttonIndex) => {
@@ -365,7 +364,6 @@ function FoodSearchMacroOrderDialog({
         style={styles.orderDialogBackdrop}
       >
         <View style={styles.orderDialog} onStartShouldSetResponder={() => true}>
-          <Text style={styles.orderDialogTitle}>Order foods</Text>
           <ScrollView
             contentContainerStyle={styles.orderDialogOptions}
             keyboardShouldPersistTaps="handled"
@@ -687,11 +685,6 @@ const styles = StyleSheet.create({
   },
   orderDialogOptions: {
     gap: spacing.sm,
-  },
-  orderDialogTitle: {
-    ...textStyle.title2,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
   },
   orderDialogOption: {
     minHeight: layout.controlHeight,
