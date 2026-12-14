@@ -44,8 +44,14 @@ export const palette = {
   rose800: "#5a2f2c",
   pink300: "#ff9fbf",
   stone300: "#c9c7d1",
-  lime300: "#c8e08a",
-  brick400: "#c27a68",
+  portionAmber: "#ffb347",
+  portionBlue: "#3d8bfd",
+  portionRose: "#ff6f91",
+  portionGreen: "#8be38f",
+  portionViolet: "#a06cff",
+  portionSky: "#5fd4f4",
+  portionButter: "#f7e07a",
+  portionBrick: "#d9534f",
 } as const;
 
 export const color = {
@@ -357,12 +363,14 @@ export const macroColors = {
 } as const;
 
 export const portionColors = [
-  palette.coral500,
-  palette.mint300,
-  palette.pink300,
-  palette.lime300,
-  palette.stone300,
-  palette.brick400,
+  palette.portionAmber,
+  palette.portionBlue,
+  palette.portionRose,
+  palette.portionGreen,
+  palette.portionViolet,
+  palette.portionSky,
+  palette.portionButter,
+  palette.portionBrick,
 ] as const;
 
 export const weightCalendarColors = [
