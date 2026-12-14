@@ -364,8 +364,8 @@ function MonthPeriodContent({
 const styles = StyleSheet.create({
   weight: {
     gap: spacing.xs,
-    marginTop: spacing.xl,
-    marginBottom: spacing.xxl,
+    marginTop: spacing.xxxl,
+    marginBottom: spacing.xxxl,
   },
   noData: {
     minHeight: layout.minTapTarget,
@@ -376,7 +376,7 @@ const styles = StyleSheet.create({
   },
   intake: {
     gap: spacing.sm,
-    marginBottom: spacing.xxl,
+    marginBottom: spacing.xxxl,
   },
   intakeRow: {
     flexDirection: "row",

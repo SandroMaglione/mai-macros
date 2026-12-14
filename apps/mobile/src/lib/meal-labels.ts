@@ -1,6 +1,5 @@
 import { Reporting, type Domain } from "@mai/nutrition";
-import { Array } from "effect";
-
+import { formatNumber } from "./format";
 import { nutrientTotalDisplay } from "./nutrient-total-display";
 
 export function mealEntriesEnergyAmount({
@@ -23,35 +22,38 @@ export function itemCountLabel({ count }: { readonly count: number }) {
   return `${count} ${count === 1 ? "item" : "items"}`;
 }
 
-const mealFoodNameLimit = 3;
-
-export function mealFoodNamesLabel({
+export function mealEntryLines({
   foods,
   mealEntries,
 }: {
   readonly foods: readonly Domain.Food[];
   readonly mealEntries: readonly Domain.MealEntry[];
 }) {
-  const names = [...mealEntries]
+  return [...mealEntries]
     .sort(
       (left, right) =>
         left.createdAt.epochMilliseconds - right.createdAt.epochMilliseconds
     )
-    .map((mealEntry) =>
-      mealEntry.kind === "one-off"
-        ? mealEntry.name
-        : (foods.find((food) => food.id === mealEntry.foodId)?.name ??
-          "Unknown food")
-    )
-    .filter((name, index, all) => all.indexOf(name) === index);
+    .map((mealEntry) => {
+      const food =
+        mealEntry.kind === "catalog"
+          ? foods.find((candidate) => candidate.id === mealEntry.foodId)
+          : undefined;
+      const energy = Reporting.resolveMealEntryNutrients({
+        food,
+        mealEntry,
+      }).energyKcal;
 
-  if (!Array.isReadonlyArrayNonEmpty(names)) {
-    return null;
-  }
-
-  const shown = names.slice(0, mealFoodNameLimit).join(", ");
-
-  return names.length > mealFoodNameLimit
-    ? `${shown} +${names.length - mealFoodNameLimit}`
-    : shown;
+      return {
+        energy:
+          energy._tag === "Unknown"
+            ? "—"
+            : `${energy._tag === "Estimated" ? "≈ " : ""}${formatNumber({ maximumFractionDigits: 0, value: energy.value })}`,
+        id: mealEntry.id,
+        name:
+          mealEntry.kind === "one-off"
+            ? mealEntry.name
+            : (food?.name ?? "Unknown food"),
+      };
+    });
 }

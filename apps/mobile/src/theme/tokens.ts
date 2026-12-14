@@ -44,14 +44,14 @@ export const palette = {
   rose800: "#5a2f2c",
   pink300: "#ff9fbf",
   stone300: "#c9c7d1",
-  portionAmber: "#ffb347",
-  portionBlue: "#3d8bfd",
-  portionRose: "#ff6f91",
-  portionGreen: "#8be38f",
-  portionViolet: "#a06cff",
-  portionSky: "#5fd4f4",
-  portionButter: "#f7e07a",
-  portionBrick: "#d9534f",
+  portionAmber: "#c8a778",
+  portionBlue: "#7192c4",
+  portionRose: "#ce8697",
+  portionGreen: "#94c096",
+  portionViolet: "#9f86ce",
+  portionSky: "#86b9c7",
+  portionButter: "#cabe8a",
+  portionBrick: "#af7674",
 } as const;
 
 export const color = {

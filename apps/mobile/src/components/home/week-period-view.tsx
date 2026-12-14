@@ -478,8 +478,8 @@ const styles = StyleSheet.create({
   lead: {
     alignItems: "center",
     gap: spacing.xxs,
-    paddingTop: spacing.xxl,
-    paddingBottom: spacing.xxl,
+    paddingTop: spacing.xxxl,
+    paddingBottom: spacing.section,
   },
   leadValue: {
     ...textStyle.display,
@@ -513,13 +513,13 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   summary: {
-    marginTop: spacing.section,
-    marginBottom: spacing.section,
+    marginTop: spacing.xxxl,
+    marginBottom: spacing.xxxl,
   },
   attention: {
     gap: spacing.md,
   },
   more: {
-    marginTop: spacing.lg,
+    marginTop: spacing.section,
   },
 });
