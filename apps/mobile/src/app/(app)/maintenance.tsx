@@ -12,7 +12,6 @@ import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-para
 import { todayDateKey } from "@/lib/date-keys";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
 import {
-  dayCountLabel,
   formatDateRange,
   formatKcal,
   formatPercent,
@@ -126,11 +125,11 @@ function MaintenanceContent({
         ]
       : []),
     {
-      label: "Weight trend",
+      label: "Weight change",
       value:
         weight.changeKilograms === null
           ? "–"
-          : `${formatSignedKilograms({ value: weight.changeKilograms })} kg in ${dayCountLabel({ count: weight.spanDays })}`,
+          : `${formatSignedKilograms({ value: weight.changeKilograms })} kg`,
     },
     {
       label: "Fully logged days",

@@ -330,7 +330,7 @@ export function NutrientBreakdown({
       )}
 
       <View style={styles.section}>
-        <SectionHeader title="Secondary metrics" />
+        <SectionHeader title="Weight and cost" />
       </View>
       <Surface padded="rows">
         <Row
@@ -340,12 +340,12 @@ export function NutrientBreakdown({
               : `Weight per calorie ${ratio} grams per kilocalorie`
           }
           divider={false}
-          title="Weight / calorie"
+          title="Weight per kcal"
           unit={ratioUnresolved ? undefined : "g/kcal"}
           value={ratio}
         />
         <Row
-          accessibilityLabel={`${weightComplete ? "Food" : "Resolved food"} weight details`}
+          accessibilityLabel="Food weight details"
           below={
             selectedMetricName === FoodWeightMetricName ? (
               <WeightContributors
@@ -364,11 +364,11 @@ export function NutrientBreakdown({
               })
             );
           }}
-          title={weightComplete ? "Food weight" : "Resolved weight"}
+          title="Food weight"
           value={`${_formatWeightValue({ value: weightTotals.quantityGrams })}${weightComplete ? "" : "+"}`}
         />
         <Row
-          accessibilityLabel={`${costComplete ? "Food" : "Resolved food"} cost details`}
+          accessibilityLabel="Food cost details"
           below={
             selectedMetricName === FoodCostMetricName ? (
               <CostContributors
@@ -387,7 +387,7 @@ export function NutrientBreakdown({
               })
             );
           }}
-          title={costComplete ? "Food cost" : "Resolved cost"}
+          title="Food cost"
           value={`${formatCurrencyMinor({ currency: "EUR", minorValue: costTotals.costMinorByCurrency.EUR })}${costComplete ? "" : "+"}`}
         />
       </Surface>
