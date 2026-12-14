@@ -31,7 +31,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 
 import { FoodCurrentPriceIndicator } from "./food-current-price-indicator";
 
@@ -423,11 +423,9 @@ export function FoodSearchResults({
   getSecondaryLabel,
   header,
   leadingFoodIds = [],
-  renderTrailing,
 }: {
   readonly header?: ReactElement;
   readonly leadingFoodIds?: readonly Domain.FoodId[];
-  readonly renderTrailing?: (food: Domain.Food) => ReactNode;
   readonly foodSearch: FoodSearchAtom;
   readonly disabled: boolean;
   readonly emptyFoodsText: string;
@@ -475,7 +473,6 @@ export function FoodSearchResults({
           primaryLabel={getPrimaryLabel?.(item)}
           secondaryLabel={getSecondaryLabel?.(item)}
           selected={selectedFoodId === item.id}
-          trailing={renderTrailing?.(item)}
           onPress={() => {
             send(
               FoodSearchMachine.FoodSearchEvents.SelectFood({ foodId: item.id })
@@ -501,11 +498,9 @@ function FoodSearchResult({
   primaryLabel,
   secondaryLabel,
   selected,
-  trailing,
 }: {
   readonly disabled: boolean;
   readonly food: Domain.Food;
-  readonly trailing?: ReactNode;
   readonly nameGroupLabel: FoodSearchMachine.FoodNameGroupLabel | null;
   readonly onPress: () => void;
   readonly primaryLabel?: string;
@@ -619,7 +614,6 @@ function FoodSearchResult({
           </Text>
         </View>
       )}
-      {trailing}
     </Pressable>
   );
 }
