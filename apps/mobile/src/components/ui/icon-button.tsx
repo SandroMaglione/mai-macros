@@ -3,7 +3,7 @@ import {
   variantStyles,
   type ControlSize,
 } from "@/components/ui/button";
-import { control, layout, radius } from "@/theme/tokens";
+import { control, layout } from "@/theme/tokens";
 import type { LucideIcon } from "lucide-react-native";
 import {
   ActivityIndicator,
@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
   root: {
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radius.pill,
+    borderRadius: control.radius,
     borderWidth: control.borderWidth,
   },
   pressed: {

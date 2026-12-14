@@ -338,7 +338,7 @@ describe("MacroDetailsRouteMachine", () => {
 });
 
 describe("MacroDetailsSelectionMachine", () => {
-  it.effect("toggles the selected metric and estimates", () =>
+  it.effect("toggles the selected metric, estimates and more nutrients", () =>
     Effect.gen(function* () {
       const trace = yield* MachineTest.run(MacroDetailsSelectionMachine, {
         events: [
@@ -354,12 +354,16 @@ describe("MacroDetailsSelectionMachine", () => {
             metricName: "foodWeightGrams",
           }),
           MacroDetailsSelectionEvents.ClearSelection(),
+          MacroDetailsSelectionEvents.ToggleMoreNutrients(),
+          MacroDetailsSelectionEvents.SelectMetric({ metricName: "saltGrams" }),
+          MacroDetailsSelectionEvents.ToggleMoreNutrients(),
         ],
       });
 
       yield* MachineTest.verify(MacroDetailsSelectionMachine, trace);
       expect(trace.initial.startingState.value).toMatchObject({
         includeEstimates: true,
+        moreNutrients: false,
         selectedMetricName: null,
       });
       expect(trace.steps.map(({ after }) => after.value)).toMatchObject([
@@ -369,6 +373,9 @@ describe("MacroDetailsSelectionMachine", () => {
         { includeEstimates: false, selectedMetricName: null },
         { includeEstimates: false, selectedMetricName: "foodWeightGrams" },
         { includeEstimates: false, selectedMetricName: null },
+        { moreNutrients: true, selectedMetricName: null },
+        { moreNutrients: true, selectedMetricName: "saltGrams" },
+        { moreNutrients: false, selectedMetricName: "saltGrams" },
       ]);
 
       const coverage = MachineTest.coverage(

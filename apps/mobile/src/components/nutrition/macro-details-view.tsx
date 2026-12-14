@@ -5,7 +5,9 @@ import { LoadingView } from "@/components/ui/loading-view";
 import { BackBar } from "@/components/ui/back-bar";
 import { MealComparison } from "@/components/nutrition/meal-comparison";
 import { Notice } from "@/components/ui/notice";
-import { TargetMeter } from "@/components/ui/target-meter";
+import { Row } from "@/components/ui/row";
+import { SectionHeader } from "@/components/ui/section-header";
+import { Surface } from "@/components/ui/surface";
 import {
   formatCurrencyMinor,
   formatNumber,
@@ -20,22 +22,16 @@ import {
   MacroDetailsSelectionMachine,
 } from "@/machines/macro-details-machine";
 import { shortDateLabel } from "@/lib/date-labels";
-import {
-  color,
-  layout,
-  radius,
-  spacing,
-  textStyle,
-  tokens,
-} from "@/theme/tokens";
+import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
 import * as Utils from "@mai/nutrition/utils";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Array, Order } from "effect";
 import { router } from "expo-router";
-import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react-native";
-import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { RotateCcw } from "lucide-react-native";
+import type { ReactNode } from "react";
+import { StyleSheet, Switch, Text, View } from "react-native";
 
 const FoodWeightMetricName = "foodWeightGrams";
 const FoodCostMetricName = "foodCostEur";
@@ -46,7 +42,6 @@ type NutrientDetail = {
   readonly colorValue: string;
   readonly label: string;
   readonly nutrientName: Reporting.NutrientName;
-  readonly trackColor: string;
   readonly unit: NutrientUnit;
 };
 
@@ -64,61 +59,56 @@ type FoodNutrientContribution = {
   readonly totals: Reporting.NutrientTotals;
 };
 
-const nutrientDetails = [
+const macroDetails = [
   {
     colorValue: color.nutritionEnergy,
     label: "Calories",
     nutrientName: "energyKcal",
-    trackColor: color.progressTrack,
     unit: "kcal",
   },
   {
-    colorValue: color.nutritionFat,
-    label: "Fat",
-    nutrientName: "fatGrams",
-    trackColor: color.progressTrack,
-    unit: "g",
-  },
-  {
-    colorValue: color.nutritionFat,
-    label: "Sat fat",
-    nutrientName: "saturatedFatGrams",
-    trackColor: color.progressTrack,
+    colorValue: color.nutritionProtein,
+    label: "Protein",
+    nutrientName: "proteinGrams",
     unit: "g",
   },
   {
     colorValue: color.nutritionCarbs,
     label: "Carbs",
     nutrientName: "carbsGrams",
-    trackColor: color.progressTrack,
+    unit: "g",
+  },
+  {
+    colorValue: color.nutritionFat,
+    label: "Fat",
+    nutrientName: "fatGrams",
+    unit: "g",
+  },
+] as const satisfies readonly NutrientDetail[];
+
+const secondaryNutrientDetails = [
+  {
+    colorValue: color.nutritionFiber,
+    label: "Fiber",
+    nutrientName: "fiberGrams",
     unit: "g",
   },
   {
     colorValue: color.nutritionSugar,
     label: "Sugar",
     nutrientName: "sugarGrams",
-    trackColor: color.progressTrack,
     unit: "g",
   },
   {
-    colorValue: color.nutritionFiber,
-    label: "Fiber",
-    nutrientName: "fiberGrams",
-    trackColor: color.okSoft,
-    unit: "g",
-  },
-  {
-    colorValue: color.nutritionProtein,
-    label: "Protein",
-    nutrientName: "proteinGrams",
-    trackColor: color.progressTrack,
+    colorValue: color.nutritionSalt,
+    label: "Saturated fat",
+    nutrientName: "saturatedFatGrams",
     unit: "g",
   },
   {
     colorValue: color.nutritionSalt,
     label: "Salt",
     nutrientName: "saltGrams",
-    trackColor: color.progressTrack,
     unit: "g",
   },
 ] as const satisfies readonly NutrientDetail[];
@@ -180,7 +170,7 @@ export function MacroDetailsRoute({
         }}
       />
       <Text accessibilityRole="header" style={styles.title}>
-        Nutrients and details
+        Meal details
       </Text>
       <NutrientBreakdown
         foods={data.foods}
@@ -220,7 +210,8 @@ export function NutrientBreakdown({
     foods,
     mealEntries,
   });
-  const includeEstimates = snapshot.value.includeEstimates;
+  const { includeEstimates, moreNutrients, selectedMetricName } =
+    snapshot.value;
   const totals = includeEstimates ? nutrition.totals : nutrition.recorded;
   const entries = mealEntries
     .filter(Domain.isCatalogMealEntry)
@@ -256,99 +247,122 @@ export function NutrientBreakdown({
     energyKcal: nutrition.totals.energyKcal,
     quantityGrams: weightTotals.quantityGrams,
   });
-  const ratio =
+  const ratioUnresolved =
     weightTotals.resolvedEntriesCount !== weightTotals.entriesCount ||
     nutrition.coverage.energyKcal < nutrition.entriesCount ||
-    gramsPerCalorie === null
-      ? "—"
-      : `${nutrition.estimatedCoverage.energyKcal > 0 ? "≈ " : ""}${formatNumber({ maximumFractionDigits: gramsPerCalorie < 1 ? 2 : 1, value: gramsPerCalorie })}`;
+    gramsPerCalorie === null;
+  const ratio = ratioUnresolved
+    ? "—"
+    : `${nutrition.estimatedCoverage.energyKcal > 0 ? "≈ " : ""}${formatNumber({ maximumFractionDigits: gramsPerCalorie < 1 ? 2 : 1, value: gramsPerCalorie })}`;
+  const weightComplete =
+    weightTotals.resolvedEntriesCount === weightTotals.entriesCount;
+  const costComplete =
+    costTotals.resolvedEntriesCount === costTotals.entriesCount;
+  const groupProps = {
+    entries,
+    includeEstimates,
+    nutrition,
+    onSelect: (metricName: Reporting.NutrientName) => {
+      send(MacroDetailsSelectionEvents.SelectMetric({ metricName }));
+    },
+    plan,
+    selectedMetricName,
+    totals,
+    withTarget,
+  };
 
   return (
-    <View style={styles.nutrientList}>
-      <View style={styles.estimateControl}>
-        <View style={styles.nutrientCopy}>
-          <Text style={styles.controlTitle}>Include estimates</Text>
-        </View>
-        <Switch
-          accessibilityLabel="Include estimates"
-          value={includeEstimates}
-          onValueChange={() => {
-            send(MacroDetailsSelectionEvents.ToggleEstimates());
-          }}
-          trackColor={{ true: color.accent }}
-        />
-      </View>
-      {nutrientDetails.map((nutrient) => {
-        const selected =
-          snapshot.value.selectedMetricName === nutrient.nutrientName;
-        const total = Reporting.getNutrientTotal({
-          nutrientName: nutrient.nutrientName,
-          totals,
-        });
+    <View>
+      {withTarget ? <SectionHeader title="Nutrients" /> : null}
+      <Row
+        divider={false}
+        title="Include estimates"
+        trailing={
+          <Switch
+            accessibilityLabel="Include estimates"
+            onValueChange={() => {
+              send(MacroDetailsSelectionEvents.ToggleEstimates());
+            }}
+            trackColor={{ true: color.accent }}
+            value={includeEstimates}
+          />
+        }
+      />
 
-        return (
-          <View key={nutrient.nutrientName} style={styles.nutrientGroup}>
-            <NutrientRow
-              estimatedAmount={
-                includeEstimates
-                  ? nutrition.estimated[nutrient.nutrientName]
-                  : 0
-              }
-              estimated={
-                nutrition.missing[nutrient.nutrientName] > 0 ||
-                (includeEstimates &&
-                  nutrition.estimatedCoverage[nutrient.nutrientName] > 0)
-              }
-              unknown={
-                nutrition.coverage[nutrient.nutrientName] === 0 &&
-                nutrition.entriesCount > 0
-              }
-              nutrient={nutrient}
-              onPress={() => {
-                send(
-                  MacroDetailsSelectionEvents.SelectMetric({
-                    metricName: nutrient.nutrientName,
-                  })
-                );
-              }}
-              selected={selected}
-              target={Reporting.getPlanNutrientTarget({
-                nutrientName: nutrient.nutrientName,
-                plan,
-              })}
-              total={total}
-              withTarget={withTarget}
-            />
-            {selected ? (
-              <NutrientContributors
-                entries={entries.filter(
-                  ({ food, mealEntry }) =>
-                    includeEstimates ||
-                    Reporting.resolveMealEntryNutrients({ food, mealEntry })[
-                      nutrient.nutrientName
-                    ]._tag === "Recorded"
-                )}
-                nutrient={nutrient}
-                total={total}
-              />
-            ) : null}
+      {withTarget ? (
+        <>
+          <Surface padded="rows" style={styles.group}>
+            <NutrientRows {...groupProps} details={secondaryNutrientDetails} />
+          </Surface>
+          <View style={styles.section}>
+            <SectionHeader title="Calories and macros" />
           </View>
-        );
-      })}
+          <Surface padded="rows">
+            <NutrientRows {...groupProps} details={macroDetails} />
+          </Surface>
+        </>
+      ) : (
+        <>
+          <Surface padded="rows" style={styles.group}>
+            <NutrientRows {...groupProps} details={macroDetails} />
+          </Surface>
+          <Surface padded="rows" style={styles.group}>
+            <Row
+              accessibilityLabel="More nutrients: fiber, sugar, saturated fat and salt"
+              chevron={moreNutrients ? "up" : "down"}
+              detail="Fiber, sugar, saturated fat and salt"
+              divider={false}
+              expanded={moreNutrients}
+              onPress={() => {
+                send(MacroDetailsSelectionEvents.ToggleMoreNutrients());
+              }}
+              title="More nutrients"
+            />
+            {moreNutrients ? (
+              <View style={styles.divided}>
+                <NutrientRows
+                  {...groupProps}
+                  details={secondaryNutrientDetails}
+                />
+              </View>
+            ) : null}
+          </Surface>
+        </>
+      )}
 
-      <View style={styles.secondaryMetricDivider}>
-        <View style={styles.secondaryMetricDividerLine} />
-        <Text style={styles.secondaryMetricDividerLabel}>
-          Secondary metrics
-        </Text>
-        <View style={styles.secondaryMetricDividerLine} />
+      <View style={styles.section}>
+        <SectionHeader title="Secondary metrics" />
       </View>
-
-      <View style={styles.nutrientGroup}>
-        <WeightRow
-          isComplete={
-            weightTotals.resolvedEntriesCount === weightTotals.entriesCount
+      <Surface padded="rows">
+        <Row
+          accessibilityLabel={
+            ratioUnresolved
+              ? "Weight per calorie unavailable"
+              : `Weight per calorie ${ratio} grams per kilocalorie`
           }
+          detail={
+            ratioUnresolved && nutrition.entriesCount > 0
+              ? "Needs the weight and calories of every food"
+              : null
+          }
+          divider={false}
+          title="Weight / calorie"
+          unit="g/kcal"
+          value={ratio}
+        />
+        <Row
+          accessibilityLabel={`${weightComplete ? "Food" : "Resolved food"} weight details`}
+          below={
+            selectedMetricName === FoodWeightMetricName ? (
+              <WeightContributors
+                entries={entries}
+                total={weightTotals.quantityGrams}
+              />
+            ) : null
+          }
+          chevron={selectedMetricName === FoodWeightMetricName ? "up" : "down"}
+          divider
+          expanded={selectedMetricName === FoodWeightMetricName}
           onPress={() => {
             send(
               MacroDetailsSelectionEvents.SelectMetric({
@@ -356,29 +370,22 @@ export function NutrientBreakdown({
               })
             );
           }}
-          selected={snapshot.value.selectedMetricName === FoodWeightMetricName}
-          total={weightTotals.quantityGrams}
+          title={weightComplete ? "Food weight" : "Resolved weight"}
+          value={`${_formatWeightValue({ value: weightTotals.quantityGrams })}${weightComplete ? "" : "+"}`}
         />
-        {snapshot.value.selectedMetricName === FoodWeightMetricName ? (
-          <WeightContributors
-            entries={entries}
-            total={weightTotals.quantityGrams}
-          />
-        ) : null}
-      </View>
-      <View
-        accessible
-        accessibilityLabel={`Weight per calorie ${ratio} grams per kilocalorie`}
-        style={[styles.nutrientGroup, styles.ratioRow]}
-      >
-        <Text style={styles.nutrientLabel}>Weight / calorie</Text>
-        <Text style={styles.ratioValue}>{ratio} g/kcal</Text>
-      </View>
-      <View style={styles.nutrientGroup}>
-        <CostRow
-          isComplete={
-            costTotals.resolvedEntriesCount === costTotals.entriesCount
+        <Row
+          accessibilityLabel={`${costComplete ? "Food" : "Resolved food"} cost details`}
+          below={
+            selectedMetricName === FoodCostMetricName ? (
+              <CostContributors
+                entries={entries}
+                totalMinor={costTotals.costMinorByCurrency.EUR}
+              />
+            ) : null
           }
+          chevron={selectedMetricName === FoodCostMetricName ? "up" : "down"}
+          divider
+          expanded={selectedMetricName === FoodCostMetricName}
           onPress={() => {
             send(
               MacroDetailsSelectionEvents.SelectMetric({
@@ -386,77 +393,142 @@ export function NutrientBreakdown({
               })
             );
           }}
-          selected={snapshot.value.selectedMetricName === FoodCostMetricName}
-          totalMinor={costTotals.costMinorByCurrency.EUR}
+          title={costComplete ? "Food cost" : "Resolved cost"}
+          value={`${formatCurrencyMinor({ currency: "EUR", minorValue: costTotals.costMinorByCurrency.EUR })}${costComplete ? "" : "+"}`}
         />
-        {snapshot.value.selectedMetricName === FoodCostMetricName ? (
-          <CostContributors
-            entries={entries}
-            totalMinor={costTotals.costMinorByCurrency.EUR}
-          />
-        ) : null}
-      </View>
+      </Surface>
     </View>
   );
 }
 
-function CostRow({
-  isComplete,
+function NutrientRows({
+  details,
+  entries,
+  includeEstimates,
+  nutrition,
+  onSelect,
+  plan,
+  selectedMetricName,
+  totals,
+  withTarget,
+}: {
+  readonly details: readonly NutrientDetail[];
+  readonly entries: readonly FoodMealEntry[];
+  readonly includeEstimates: boolean;
+  readonly nutrition: Reporting.MealEntriesNutrientTotals;
+  readonly onSelect: (metricName: Reporting.NutrientName) => void;
+  readonly plan: Domain.Plan;
+  readonly selectedMetricName: string | null;
+  readonly totals: Reporting.NutrientTotals;
+  readonly withTarget: boolean;
+}) {
+  return details.map((nutrient, index) => {
+    const selected = selectedMetricName === nutrient.nutrientName;
+    const total = Reporting.getNutrientTotal({
+      nutrientName: nutrient.nutrientName,
+      totals,
+    });
+
+    return (
+      <NutrientRow
+        below={
+          selected ? (
+            <NutrientContributors
+              entries={entries.filter(
+                ({ food, mealEntry }) =>
+                  includeEstimates ||
+                  Reporting.resolveMealEntryNutrients({ food, mealEntry })[
+                    nutrient.nutrientName
+                  ]._tag === "Recorded"
+              )}
+              nutrient={nutrient}
+              total={total}
+            />
+          ) : null
+        }
+        divider={index > 0}
+        estimated={
+          nutrition.missing[nutrient.nutrientName] > 0 ||
+          (includeEstimates &&
+            nutrition.estimatedCoverage[nutrient.nutrientName] > 0)
+        }
+        key={nutrient.nutrientName}
+        nutrient={nutrient}
+        onPress={() => {
+          onSelect(nutrient.nutrientName);
+        }}
+        selected={selected}
+        target={
+          withTarget
+            ? Reporting.getPlanNutrientTarget({
+                nutrientName: nutrient.nutrientName,
+                plan,
+              })
+            : undefined
+        }
+        total={total}
+        unknown={
+          nutrition.coverage[nutrient.nutrientName] === 0 &&
+          nutrition.entriesCount > 0
+        }
+      />
+    );
+  });
+}
+
+function NutrientRow({
+  below,
+  divider,
+  estimated,
+  nutrient,
   onPress,
   selected,
-  totalMinor,
+  target,
+  total,
+  unknown,
 }: {
-  readonly isComplete: boolean;
+  readonly below: ReactNode;
+  readonly divider: boolean;
+  readonly estimated: boolean;
+  readonly nutrient: NutrientDetail;
   readonly onPress: () => void;
   readonly selected: boolean;
-  readonly totalMinor: number;
+  readonly target: Reporting.NutrientTarget | undefined;
+  readonly total: number;
+  readonly unknown: boolean;
 }) {
+  const evaluation =
+    target === undefined || unknown
+      ? undefined
+      : Reporting.evaluateNutrientTarget({ target, value: total });
+  const difference =
+    evaluation === undefined || evaluation.status === "inside"
+      ? null
+      : `${evaluation.deltaFromTarget > 0 ? "+" : "−"}${_formatNutrientValue({ unit: nutrient.unit, value: Math.abs(evaluation.deltaFromTarget) })}`;
+  const rule =
+    target === undefined
+      ? null
+      : `${nutrientTargetLabels[target.semantics].label} ${_formatNutrientValue({ unit: nutrient.unit, value: target.amount })}`;
+  const value = unknown
+    ? "—"
+    : `${estimated ? "≈ " : ""}${_formatNutrientValue({ unit: nutrient.unit, value: total })}`;
+
   return (
-    <Pressable
-      accessibilityLabel={`${isComplete ? "Food" : "Resolved food"} cost details`}
-      accessibilityRole="button"
-      accessibilityState={{ expanded: selected }}
+    <Row
+      accessibilityLabel={[nutrient.label, value, rule, difference]
+        .filter((part): part is string => part !== null)
+        .join(", ")}
+      alert={difference}
+      below={below}
+      chevron={selected ? "up" : "down"}
+      detail={rule}
+      divider={divider}
+      expanded={selected}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.nutrientRow,
-        selected ? styles.nutrientRowSelected : null,
-        pressed ? styles.pressed : null,
-      ]}
-    >
-      <View style={styles.nutrientTopRow}>
-        {selected ? (
-          <ChevronDown color={color.textMuted} size={18} strokeWidth={2.8} />
-        ) : (
-          <ChevronRight color={color.textMuted} size={18} strokeWidth={2.8} />
-        )}
-        <View style={styles.nutrientCopy}>
-          <Text
-            numberOfLines={1}
-            style={[styles.nutrientLabel, { color: color.safeText }]}
-          >
-            {isComplete ? "Food cost" : "Resolved cost"}
-          </Text>
-        </View>
-        <Text
-          numberOfLines={1}
-          style={[styles.nutrientValue, { color: color.safeText }]}
-        >
-          {formatCurrencyMinor({ currency: "EUR", minorValue: totalMinor })}
-          {isComplete ? "" : "+"}
-        </Text>
-      </View>
-      <View style={styles.nutrientTrack}>
-        <View
-          style={[
-            styles.nutrientFill,
-            {
-              backgroundColor: color.safeText,
-              width: totalMinor <= 0 ? "0%" : "100%",
-            },
-          ]}
-        />
-      </View>
-    </Pressable>
+      title={nutrient.label}
+      titleColor={nutrient.colorValue}
+      value={value}
+    />
   );
 }
 
@@ -578,10 +650,10 @@ function CostContributionRow({
       </View>
       <View style={styles.contributionImpact}>
         <View style={styles.contributionValueRow}>
-          <Text style={[styles.contributionPercent, { color: color.safeText }]}>
+          <Text style={[styles.contributionPercent, { color: color.cool }]}>
             ({percentLabel}%)
           </Text>
-          <Text style={[styles.contributionValue, { color: color.safeText }]}>
+          <Text style={[styles.contributionValue, { color: color.cool }]}>
             {value}
           </Text>
         </View>
@@ -590,7 +662,7 @@ function CostContributionRow({
             style={[
               styles.contributionFill,
               {
-                backgroundColor: color.safeText,
+                backgroundColor: color.cool,
                 width: `${progress * 100}%`,
               },
             ]}
@@ -598,148 +670,6 @@ function CostContributionRow({
         </View>
       </View>
     </View>
-  );
-}
-
-function NutrientRow({
-  estimatedAmount,
-  unknown,
-  estimated,
-  nutrient,
-  onPress,
-  selected,
-  target,
-  total,
-  withTarget,
-}: {
-  readonly estimatedAmount: number;
-  readonly unknown: boolean;
-  readonly estimated: boolean;
-  readonly nutrient: NutrientDetail;
-  readonly onPress: () => void;
-  readonly selected: boolean;
-  readonly target: Reporting.NutrientTarget | undefined;
-  readonly total: number;
-  readonly withTarget: boolean;
-}) {
-  const hasTarget = withTarget && target !== undefined;
-  const valueLabel = _formatNutrientValue({
-    unit: nutrient.unit,
-    value: total,
-  });
-
-  return (
-    <Pressable
-      accessibilityLabel={`${nutrient.label} details`}
-      accessibilityRole="button"
-      accessibilityState={{ expanded: selected }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.nutrientRow,
-        selected ? styles.nutrientRowSelected : null,
-        pressed ? styles.pressed : null,
-      ]}
-    >
-      <View style={styles.nutrientTopRow}>
-        {selected ? (
-          <ChevronDown color={color.textMuted} size={18} strokeWidth={2.8} />
-        ) : (
-          <ChevronRight color={color.textMuted} size={18} strokeWidth={2.8} />
-        )}
-        <View style={styles.nutrientCopy}>
-          <Text numberOfLines={1} style={styles.nutrientLabel}>
-            {nutrient.label}
-          </Text>
-        </View>
-        <Text
-          numberOfLines={1}
-          style={[styles.nutrientValue, { color: nutrient.colorValue }]}
-        >
-          {estimated ? "≈ " : ""}
-          {unknown ? "—" : valueLabel}
-        </Text>
-      </View>
-      {hasTarget ? (
-        <Text style={styles.caption}>
-          {nutrientTargetLabels[target.semantics].symbol}{" "}
-          {_formatNutrientValue({ unit: nutrient.unit, value: target.amount })}
-        </Text>
-      ) : null}
-      <TargetMeter
-        colorValue={nutrient.colorValue}
-        estimated={estimatedAmount}
-        target={target?.amount}
-        total={total}
-      />
-    </Pressable>
-  );
-}
-
-function WeightRow({
-  isComplete,
-  onPress,
-  selected,
-  total,
-}: {
-  readonly isComplete: boolean;
-  readonly onPress: () => void;
-  readonly selected: boolean;
-  readonly total: number;
-}) {
-  const clampedProgress = total <= 0 ? 0 : 1;
-
-  return (
-    <Pressable
-      accessibilityLabel={`${isComplete ? "Food" : "Resolved food"} weight details`}
-      accessibilityRole="button"
-      accessibilityState={{ expanded: selected }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.nutrientRow,
-        selected ? styles.nutrientRowSelected : null,
-        pressed ? styles.pressed : null,
-      ]}
-    >
-      <View style={styles.nutrientTopRow}>
-        {selected ? (
-          <ChevronDown color={color.textMuted} size={18} strokeWidth={2.8} />
-        ) : (
-          <ChevronRight color={color.textMuted} size={18} strokeWidth={2.8} />
-        )}
-        <View style={styles.nutrientCopy}>
-          <Text
-            numberOfLines={1}
-            style={[styles.nutrientLabel, { color: color.secondaryMetric }]}
-          >
-            {isComplete ? "Food weight" : "Resolved weight"}
-          </Text>
-        </View>
-        <Text
-          numberOfLines={1}
-          style={[styles.nutrientValue, { color: color.secondaryMetric }]}
-        >
-          {_formatWeightValue({ value: total })}
-        </Text>
-      </View>
-      <View
-        style={[
-          styles.nutrientTrack,
-          {
-            backgroundColor: color.progressTrack,
-          },
-        ]}
-      >
-        <View
-          style={[
-            styles.nutrientFill,
-            {
-              backgroundColor: color.secondaryMetric,
-              width: `${clampedProgress * 100}%`,
-            },
-          ]}
-        />
-      </View>
-    </Pressable>
   );
 }
 
@@ -976,7 +906,7 @@ function _formatWeightValue({ value }: { readonly value: number }) {
   return `${formatNumber({
     maximumFractionDigits: value > 0 && value < 10 ? 1 : 0,
     value,
-  })}g`;
+  })} g`;
 }
 
 function _calculateFoodNutrientContributions({
@@ -1042,167 +972,69 @@ function _calculateFoodNutrientContributions({
 }
 
 const styles = StyleSheet.create({
-  estimateControl: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    padding: spacing.lg,
-    borderBottomWidth: 1,
-    borderBottomColor: color.hairline,
-  },
-  controlTitle: {
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.medium,
-  },
-  caption: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    lineHeight: tokens.type.lineHeight.sm,
-    marginTop: spacing.xs,
-  },
   centered: {
     flex: 1,
     justifyContent: "center",
     gap: spacing.lg,
-    padding: spacing.lg,
+    padding: spacing.gutter,
     backgroundColor: color.bg,
   },
   content: {
     gap: 0,
     paddingHorizontal: spacing.gutter,
     paddingTop: spacing.xs,
-    paddingBottom: spacing.xxl,
+    paddingBottom: spacing.section,
     backgroundColor: color.bg,
   },
   title: {
-    ...textStyle.title2,
-    marginTop: spacing.sm,
-    marginBottom: spacing.xl,
+    ...textStyle.title,
+    marginTop: spacing.md,
+    marginBottom: spacing.md,
   },
   comparison: {
+    marginTop: spacing.lg,
+  },
+  group: {
+    marginTop: spacing.md,
+  },
+  section: {
     marginTop: spacing.xl,
   },
-  ratioRow: {
-    minHeight: layout.rowHeight,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    backgroundColor: color.surface,
-  },
-  ratioValue: {
-    ...textStyle.number,
-  },
-  nutrientList: {
-    overflow: "hidden",
-    borderRadius: radius.card,
-    backgroundColor: color.surface,
-  },
-  nutrientGroup: {
-    borderBottomWidth: 1,
-    borderBottomColor: color.sheetBorder,
-  },
-  secondaryMetricDivider: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    backgroundColor: color.bg,
-  },
-  secondaryMetricDividerLine: {
-    height: 1,
-    flex: 1,
-    backgroundColor: color.sheetBorder,
-  },
-  secondaryMetricDividerLabel: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.xs,
-    textTransform: "uppercase",
-  },
-  nutrientRow: {
-    minHeight: 76,
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
-    backgroundColor: color.surface,
-  },
-  nutrientRowSelected: {
-    backgroundColor: color.surfaceRaised,
-  },
-  pressed: {
-    opacity: 0.84,
-  },
-  nutrientTopRow: {
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  nutrientCopy: {
-    minWidth: 0,
-    flex: 1,
-  },
-  nutrientLabel: {
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
-  },
-  nutrientValue: {
-    maxWidth: 160,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
-  },
-  nutrientTrack: {
-    height: layout.meterHeight,
-    overflow: "hidden",
-    borderRadius: radius.xs / 2,
-  },
-  nutrientFill: {
-    height: "100%",
+  divided: {
+    borderTopWidth: StyleSheet.hairlineWidth * 2,
+    borderTopColor: color.rule,
   },
   contributors: {
-    borderTopWidth: 1,
-    borderTopColor: color.sheetBorder,
+    overflow: "hidden",
+    borderRadius: radius.chip,
     backgroundColor: color.field,
   },
   contributionRow: {
-    minHeight: 76,
+    minHeight: layout.rowHeight,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.sheetBorder,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth * 2,
+    borderBottomColor: color.rule,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
   },
   contributionCopy: {
     minWidth: 0,
     flex: 1,
-    gap: spacing.xs,
+    gap: spacing.xxs,
   },
   contributionName: {
-    color: color.text,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
+    ...textStyle.bodyStrong,
+    fontSize: textStyle.action.fontSize,
   },
   contributionDetail: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.sm,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.sm,
+    ...textStyle.caption,
   },
   contributionImpact: {
-    width: 136,
+    width: 120,
     alignItems: "flex-end",
-    gap: spacing.sm,
+    gap: spacing.xs + 2,
   },
   contributionValueRow: {
     flexDirection: "row",
@@ -1211,37 +1043,30 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   contributionValue: {
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
+    ...textStyle.number,
+    fontSize: textStyle.action.fontSize,
   },
   contributionTrack: {
     width: "100%",
     height: 5,
     overflow: "hidden",
-    borderRadius: radius.pill,
+    borderRadius: radius.xs / 2,
     backgroundColor: color.progressTrack,
   },
   contributionFill: {
     height: "100%",
-    borderRadius: radius.pill,
   },
   contributionPercent: {
-    fontSize: tokens.type.size.xs,
-    fontWeight: tokens.type.weight.regular,
-    lineHeight: tokens.type.lineHeight.xs,
+    ...textStyle.caption,
   },
   emptyContributors: {
-    minHeight: 96,
+    minHeight: layout.rowHeight,
     alignItems: "center",
     justifyContent: "center",
     padding: spacing.lg,
   },
   emptyContributorsText: {
-    color: color.textMuted,
+    ...textStyle.small,
     textAlign: "center",
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
   },
 });

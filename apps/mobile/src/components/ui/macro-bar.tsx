@@ -1,25 +1,26 @@
 import { TargetMeter } from "@/components/ui/target-meter";
-import { color, spacing, textStyle } from "@/theme/tokens";
+import { color, layout, spacing, textStyle } from "@/theme/tokens";
+import type { Reporting } from "@mai/nutrition";
 import { StyleSheet, Text, View } from "react-native";
 
 export function MacroBar({
   accessibilityLabel,
   amount,
+  amountColor,
   colorValue,
   estimated,
   label,
-  over,
   target,
   targetLabel,
   total,
 }: {
   readonly accessibilityLabel: string;
   readonly amount: string;
+  readonly amountColor?: string;
   readonly colorValue: string;
   readonly estimated: number;
   readonly label: string;
-  readonly over: boolean;
-  readonly target: number | undefined;
+  readonly target: Reporting.NutrientTarget | undefined;
   readonly targetLabel: string;
   readonly total: number;
 }) {
@@ -29,7 +30,7 @@ export function MacroBar({
       accessibilityLabel={accessibilityLabel}
       style={styles.root}
     >
-      <Text numberOfLines={1} style={styles.label}>
+      <Text numberOfLines={1} style={[styles.label, { color: colorValue }]}>
         {label}
       </Text>
       <View style={styles.bar}>
@@ -40,8 +41,18 @@ export function MacroBar({
           total={total}
         />
       </View>
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-        <Text style={[styles.amount, over ? styles.amountOver : null]}>
+      <Text
+        adjustsFontSizeToFit
+        minimumFontScale={0.75}
+        numberOfLines={1}
+        style={styles.value}
+      >
+        <Text
+          style={[
+            styles.amount,
+            amountColor === undefined ? null : { color: amountColor },
+          ]}
+        >
           {amount}
         </Text>
         <Text style={styles.target}>{targetLabel}</Text>
@@ -52,24 +63,30 @@ export function MacroBar({
 
 const styles = StyleSheet.create({
   root: {
-    minWidth: 0,
-    flex: 1,
+    minHeight: layout.minTapTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm + 2,
   },
   label: {
     ...textStyle.bodyStrong,
-    fontSize: textStyle.small.fontSize,
+    width: 62,
+    fontSize: 15,
   },
   bar: {
-    marginTop: spacing.sm,
-    marginBottom: spacing.xs,
+    minWidth: 0,
+    flex: 1,
+  },
+  value: {
+    width: 104,
+    textAlign: "right",
   },
   amount: {
     ...textStyle.number,
-  },
-  amountOver: {
-    color: color.targetExceeded,
+    fontSize: 15,
   },
   target: {
     ...textStyle.caption,
+    color: color.textMuted,
   },
 });

@@ -1,8 +1,8 @@
 import { FoodForm } from "@/components/nutrition/food-form";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
+import { Sheet } from "@/components/ui/sheet";
 import { IconTile } from "@/components/ui/icon-tile";
-import { ListRow } from "@/components/ui/list-row";
+import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
@@ -26,14 +26,12 @@ import { Domain, Utils, type Foods } from "@mai/nutrition";
 import { Array, Option, Schema } from "effect";
 import { Redirect, router, useFocusEffect } from "expo-router";
 import {
-  CircleCheck,
   Copy,
   Pencil,
   ReceiptEuro,
   Ruler,
   Save,
   Scale,
-  ShieldAlert,
   Trash2,
 } from "lucide-react-native";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -330,7 +328,7 @@ function FoodEditorScreen({
         </View>
         <View>
           {rows.map((row, index) => (
-            <ListRow
+            <Row
               accessibilityLabel={`${row.title}, ${row.detail}`}
               detail={row.detail}
               divider={index > 0}
@@ -478,10 +476,8 @@ function EditImpactDialog({
   readonly usage: Foods.FoodEditUsage;
   readonly visible: boolean;
 }) {
-  const changesHistory = usage.mealEntryCount > 0;
-
   return (
-    <Dialog
+    <Sheet
       actions={
         <>
           <Button onPress={onCancel} style={styles.action} variant="secondary">
@@ -491,11 +487,6 @@ function EditImpactDialog({
             Continue
           </Button>
         </>
-      }
-      icon={
-        changesHistory
-          ? { icon: ShieldAlert, tone: "warm" }
-          : { icon: CircleCheck, tone: "ok" }
       }
       onDismiss={onCancel}
       title={
@@ -512,7 +503,7 @@ function EditImpactDialog({
             : `It appears in ${usage.mealEntryCount} meal ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}. Saving recalculates those days. Portions are managed separately.`}
         </Text>
       </ScrollView>
-    </Dialog>
+    </Sheet>
   );
 }
 
@@ -534,7 +525,7 @@ function EditReviewDialog({
   const changesHistory = usage.mealEntryCount > 0;
 
   return (
-    <Dialog
+    <Sheet
       actions={
         <>
           <Button
@@ -555,11 +546,6 @@ function EditReviewDialog({
             Save changes
           </Button>
         </>
-      }
-      icon={
-        changesHistory
-          ? { icon: ShieldAlert, tone: "warm" }
-          : { icon: CircleCheck, tone: "ok" }
       }
       onDismiss={loading ? null : onCancel}
       subtitle={
@@ -584,7 +570,7 @@ function EditReviewDialog({
           <Text style={styles.dialogMessage}>No field values changed.</Text>
         )}
       </ScrollView>
-    </Dialog>
+    </Sheet>
   );
 }
 

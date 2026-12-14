@@ -1,5 +1,6 @@
 import { ConnectionHint } from "@/components/home/connection-hint";
 import { HomeScreen } from "@/components/home/home-screen";
+import { PeriodNavigator } from "@/components/home/period-navigator";
 import { WeekCaloriesChart } from "@/components/home/period-charts";
 import {
   AttentionCard,
@@ -11,20 +12,15 @@ import {
   SectionLink,
   Stat,
   StatPair,
-  TextAction,
   periodStyles,
 } from "@/components/home/period-ui";
 import { Button } from "@/components/ui/button";
-import { DateStepper } from "@/components/ui/date-stepper";
-import { ItemRow } from "@/components/ui/item-row";
+import { TextAction } from "@/components/ui/text-action";
+import { Row } from "@/components/ui/row";
 import { Notice } from "@/components/ui/notice";
 import { useMachine } from "@/hooks/use-machine";
 import { shiftDateKey } from "@/lib/date-keys";
-import {
-  openDay,
-  openHomePeriod,
-  openPeriodDetails,
-} from "@/lib/home-navigation";
+import { openDay, openPeriodDetails } from "@/lib/home-navigation";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
 import {
   dayCountLabel,
@@ -33,8 +29,6 @@ import {
   formatSignedKilograms,
   formatWeekday,
   formatWeekdayShort,
-  offTargetLabel,
-  periodNutrientLabels,
 } from "@/lib/period-labels";
 import { TodayMachine } from "@/machines/today-machine";
 import {
@@ -68,17 +62,14 @@ export function WeekPeriodRoute({
     <WeekPeriodScreen
       anchorDateKey={anchorDateKey}
       key={`${anchorDateKey}:${currentToday}`}
-      todayDateKey={currentToday}
     />
   );
 }
 
 function WeekPeriodScreen({
   anchorDateKey,
-  todayDateKey,
 }: {
   readonly anchorDateKey: Domain.DateKey;
-  readonly todayDateKey: Domain.DateKey;
 }) {
   const [snapshot, send] = useMachine(() =>
     InsightsMachineAtoms.make(WeekPeriodMachine, { anchorDateKey })
@@ -111,37 +102,44 @@ function WeekPeriodScreen({
     Option.map((state) => state.dateKey),
     Option.getOrNull
   );
-  const includesToday =
-    ready !== null &&
-    ready.summary.startDateKey <= todayDateKey &&
-    todayDateKey <= ready.summary.endDateKey;
 
   return (
-    <HomeScreen anchorDateKey={shownDateKey} period="week">
-      <DateStepper
-        accessibilityHint={includesToday ? undefined : "Goes to this week"}
-        label={
-          ready === null
-            ? "Week"
-            : formatDateRange({
-                endDateKey: ready.summary.endDateKey,
-                startDateKey: ready.summary.startDateKey,
+    <HomeScreen
+      anchorDateKey={shownDateKey}
+      header={
+        <PeriodNavigator
+          anchorDateKey={shownDateKey}
+          next={{
+            accessibilityLabel: "Next week",
+            onPress: () => {
+              send(WeekPeriodEvents.NextWeek());
+            },
+          }}
+          onShowDate={(dateKey) => {
+            Schema.decodeOption(Domain.DateKey)(dateKey).pipe(
+              Option.map((decoded) => {
+                send(WeekPeriodEvents.ShowDate({ dateKey: decoded }));
               })
-        }
-        nextLabel="Next week"
-        onNext={() => {
-          send(WeekPeriodEvents.NextWeek());
-        }}
-        onPressLabel={() => {
-          if (!includesToday) {
-            openHomePeriod({ anchorDateKey: todayDateKey, period: "week" });
+            );
+          }}
+          period="week"
+          previous={{
+            accessibilityLabel: "Previous week",
+            onPress: () => {
+              send(WeekPeriodEvents.PreviousWeek());
+            },
+          }}
+          title={
+            ready === null
+              ? "Week"
+              : formatDateRange({
+                  endDateKey: ready.summary.endDateKey,
+                  startDateKey: ready.summary.startDateKey,
+                })
           }
-        }}
-        onPrevious={() => {
-          send(WeekPeriodEvents.PreviousWeek());
-        }}
-        previousLabel="Previous week"
-      />
+        />
+      }
+    >
       {ready !== null ? (
         <>
           <ConnectionHint />
@@ -237,7 +235,6 @@ function WeekPeriodContent({
       ? "Faded part is estimated."
       : null,
   ].filter((note): note is string => note !== null);
-  const offTarget = summary.needsAttention.repeatedOffTarget;
 
   return (
     <>
@@ -317,20 +314,15 @@ function WeekPeriodContent({
       />
 
       <View style={styles.more}>
-        <ItemRow
+        <Row
           accessibilityHint="Opens averages, nutrients, top foods and spending for this week"
-          accessibilityLabel="Nutrients, foods and spending"
-          detail={
-            offTarget[0] === undefined
-              ? "Averages, top foods and cost"
-              : `${periodNutrientLabels[offTarget[0].nutrientName]}: ${offTargetLabel({ item: offTarget[0] }).toLowerCase()}${offTarget.length > 1 ? ` · ${offTarget.length - 1} more` : ""}`
-          }
+          accessibilityLabel="Intake details, nutrients, foods and spending"
+          detail="Nutrients, foods and spending"
           divider
           onPress={() => {
             openPeriodDetails({ ...range, from: "Week", tab: "nutrition" });
           }}
-          title="Nutrients, foods and spending"
-          value={null}
+          title="Intake details"
         />
       </View>
     </>
@@ -441,7 +433,9 @@ function UnrecordedDays({
               <TextAction
                 accessibilityLabel={`Mark ${weekday} as fasting`}
                 disabled={markingDateKey !== null}
-                label={markingDateKey === day.dateKey ? "Marking…" : "Fasting"}
+                label={
+                  markingDateKey === day.dateKey ? "Marking…" : "Mark fasting"
+                }
                 onPress={() => {
                   Alert.alert(
                     `Mark ${weekday} as fasting?`,
@@ -457,7 +451,6 @@ function UnrecordedDays({
                     ]
                   );
                 }}
-                tone="warm"
               />
             }
             detail={

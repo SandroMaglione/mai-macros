@@ -1,6 +1,6 @@
 import { MealPlanForm } from "@/components/nutrition/meal-plan-form";
 import { IconTile } from "@/components/ui/icon-tile";
-import { ListRow } from "@/components/ui/list-row";
+import { Row } from "@/components/ui/row";
 import { LoadingOverlay, LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
 import { Page } from "@/components/ui/page";
@@ -232,7 +232,7 @@ function ReadyPlansScreen({
             };
 
             return (
-              <ListRow
+              <Row
                 accessibilityHint={
                   isSelected ? undefined : "Uses this plan for the day"
                 }

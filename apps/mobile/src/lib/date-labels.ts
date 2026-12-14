@@ -46,7 +46,7 @@ export const dayTitleLabel = ({
     ? new Intl.DateTimeFormat("en-GB", {
         day: "numeric",
         month: "short",
-        weekday: "long",
+        weekday: "short",
       }).format(date)
     : `${relative}, ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(date)}`;
 };
@@ -62,3 +62,23 @@ export const dayBackLabel = ({
     month: "short",
     weekday: "short",
   }).format(_dateOf({ dateKey }));
+
+export const monthTitleLabel = ({
+  dateKey,
+}: {
+  readonly dateKey: Domain.DateKey | string;
+}) =>
+  new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" }).format(
+    new Date(`${dateKey}T00:00:00`)
+  );
+
+export const fullDateLabel = ({
+  dateKey,
+}: {
+  readonly dateKey: Domain.DateKey | string;
+}) =>
+  new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    weekday: "long",
+  }).format(new Date(`${dateKey}T00:00:00`));

@@ -115,7 +115,7 @@ const foodSearchMacroOrderOptions = [
   },
   {
     accessibilityLabel: "Order foods by most expensive current price",
-    color: color.safeText,
+    color: color.cool,
     key: "price-high",
     label: "Most expensive",
     macroOrder: "priceHigh",

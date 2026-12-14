@@ -184,10 +184,8 @@ export const trendChartStyles = StyleSheet.create({
     color: color.textSubtle,
   },
   controls: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: spacing.sm,
-    marginTop: spacing.xs,
+    alignSelf: "stretch",
+    gap: spacing.xs,
+    marginTop: spacing.sm,
   },
 });

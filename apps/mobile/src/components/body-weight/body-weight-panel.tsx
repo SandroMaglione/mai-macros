@@ -1,4 +1,7 @@
-import { BigValue, TextAction, WeightDelta } from "@/components/home/period-ui";
+import { WeightSheet } from "@/components/body-weight/weight-sheet";
+import { BigValue, WeightDelta } from "@/components/home/period-ui";
+import { Sheet } from "@/components/ui/sheet";
+import { TextAction } from "@/components/ui/text-action";
 import { ChartSelection } from "@/components/ui/chart-date-label";
 import {
   ChartAxis,
@@ -44,25 +47,9 @@ import {
 } from "@shopify/react-native-skia";
 import type { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Array, Option, Schema } from "effect";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Save,
-  Trash2,
-  Upload,
-  X,
-} from "lucide-react-native";
+import { ChevronLeft, ChevronRight, Upload } from "lucide-react-native";
 import type { ReactNode } from "react";
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   Area,
   Bar,
@@ -73,7 +60,7 @@ import {
 } from "victory-native";
 
 import { Button } from "@/components/ui/button";
-import { NumberField, TextArea } from "@/components/ui/field";
+import { TextArea } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
@@ -503,111 +490,29 @@ function BodyWeightEntryDialog({
   }
 
   const snapshot = editorSnapshot.value;
-  const dateKey = snapshot.value.dateKey;
-  const deleting = BodyWeightEditorStates.matches(snapshot, "Deleting");
-  const saving = BodyWeightEditorStates.matches(snapshot, "Saving");
-  const disabled = deleting || saving;
-  const hasEntry = snapshot.value.selectedEntry !== null;
-  const dateLabel = new Intl.DateTimeFormat("en-US", {
-    day: "numeric",
-    month: "long",
-    weekday: "long",
-  }).format(BodyWeightCalendarDates.dateFromDateKey({ dateKey }));
 
   return (
-    <Modal
-      animationType="fade"
-      onRequestClose={() => {
-        if (!disabled) {
-          send(BodyWeightEditorEvents.Close());
-        }
+    <WeightSheet
+      dateKey={snapshot.value.dateKey}
+      deleting={BodyWeightEditorStates.matches(snapshot, "Deleting")}
+      hasEntry={snapshot.value.selectedEntry !== null}
+      message={snapshot.value.message}
+      onCancel={() => {
+        send(BodyWeightEditorEvents.Close());
       }}
-      transparent
+      onChange={(value) => {
+        send(BodyWeightEditorEvents.ChangeWeight({ value }));
+      }}
+      onDelete={() => {
+        send(BodyWeightEditorEvents.DeleteWeight());
+      }}
+      onSave={() => {
+        send(BodyWeightEditorEvents.Save());
+      }}
+      saving={BodyWeightEditorStates.matches(snapshot, "Saving")}
+      value={snapshot.value.weightInput}
       visible
-    >
-      <Pressable
-        accessible={false}
-        accessibilityLabel="Close weight editor"
-        accessibilityRole="button"
-        disabled={disabled}
-        onPress={() => {
-          send(BodyWeightEditorEvents.Close());
-        }}
-        style={styles.editorBackdrop}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.editorKeyboardAvoiding}
-        >
-          <View
-            style={[styles.editorDialog, styles.editorDialogContent]}
-            onStartShouldSetResponder={() => true}
-          >
-            <View style={styles.editorHeader}>
-              <View style={styles.editorTitleCopy}>
-                <Text style={styles.editorTitle}>{dateLabel}</Text>
-              </View>
-              <Pressable
-                accessibilityLabel="Close weight editor"
-                accessibilityRole="button"
-                disabled={disabled}
-                onPress={() => {
-                  send(BodyWeightEditorEvents.Close());
-                }}
-                style={({ pressed }) => [
-                  styles.editorCloseButton,
-                  pressed && !disabled ? styles.editorCloseButtonPressed : null,
-                  disabled ? styles.editorCloseButtonDisabled : null,
-                ]}
-              >
-                <X color={color.textMuted} size={18} strokeWidth={3} />
-              </Pressable>
-            </View>
-            {snapshot.value.message === null ? null : (
-              <Notice message={snapshot.value.message} tone="neutral" />
-            )}
-            <NumberField
-              accessibilityLabel="Weight in kilograms"
-              autoFocus
-              editable={!disabled}
-              key={`${dateKey}-open`}
-              onChangeText={(value) => {
-                send(BodyWeightEditorEvents.ChangeWeight({ value }));
-              }}
-              placeholder="82.4"
-              rightElement={<Text style={styles.unitText}>kg</Text>}
-              selectTextOnFocus
-              value={snapshot.value.weightInput}
-            />
-            <View style={styles.editorActions}>
-              <Button
-                disabled={disabled || !hasEntry}
-                icon={Trash2}
-                loading={deleting}
-                onPress={() => {
-                  send(BodyWeightEditorEvents.DeleteWeight());
-                }}
-                style={styles.editorAction}
-                variant="danger"
-              >
-                Delete
-              </Button>
-              <Button
-                disabled={disabled}
-                icon={Save}
-                loading={saving}
-                onPress={() => {
-                  send(BodyWeightEditorEvents.Save());
-                }}
-                style={styles.editorAction}
-              >
-                {hasEntry ? "Update" : "Save"}
-              </Button>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Pressable>
-    </Modal>
+    />
   );
 }
 
@@ -626,103 +531,58 @@ function BodyWeightImportDialog({
 
   const snapshot = importerSnapshot.value;
   const importing = BodyWeightImporterStates.matches(snapshot, "Submitting");
-  const disabled = importing;
   const canImport = snapshot.value.input.trim().length > 0;
 
   return (
-    <Modal
-      animationType="fade"
-      onRequestClose={() => {
-        if (!disabled) {
-          send(BodyWeightImporterEvents.Close());
-        }
-      }}
-      transparent
+    <Sheet
+      dismissLabel="Close weight importer"
+      onDismiss={
+        importing
+          ? null
+          : () => {
+              send(BodyWeightImporterEvents.Close());
+            }
+      }
+      subtitle="One reading per line: the date as YY-MM-DD, then the weight in kg."
+      title="Import weights"
+      trailing={
+        <TextAction
+          disabled={importing}
+          label="Close"
+          onPress={() => {
+            send(BodyWeightImporterEvents.Close());
+          }}
+        />
+      }
       visible
     >
-      <Pressable
-        accessible={false}
-        accessibilityLabel="Close weight importer"
-        accessibilityRole="button"
-        disabled={disabled}
-        onPress={() => {
-          send(BodyWeightImporterEvents.Close());
+      <TextArea
+        accessibilityLabel="Weight import rows"
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoFocus
+        editable={!importing}
+        error={snapshot.value.message ?? undefined}
+        inputStyle={styles.importTextAreaInput}
+        key="weight-import-open"
+        onChangeText={(value) => {
+          send(BodyWeightImporterEvents.ChangeImportInput({ value }));
         }}
-        style={styles.editorBackdrop}
+        placeholder={"26-06-26 77.40\n26-06-23 77.40"}
+        scrollEnabled
+        value={snapshot.value.input}
+      />
+      <Button
+        disabled={importing || !canImport}
+        icon={Upload}
+        loading={importing}
+        onPress={() => {
+          send(BodyWeightImporterEvents.ImportWeights());
+        }}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.editorKeyboardAvoiding}
-        >
-          <View
-            style={[styles.editorDialog, styles.editorDialogScrollable]}
-            onStartShouldSetResponder={() => true}
-          >
-            <ScrollView
-              contentContainerStyle={styles.editorDialogContent}
-              keyboardShouldPersistTaps="handled"
-              nestedScrollEnabled
-              style={styles.editorDialogScroll}
-            >
-              <View style={styles.editorHeader}>
-                <View style={styles.editorTitleCopy}>
-                  <Text style={styles.editorTitle}>Import weights</Text>
-                </View>
-                <Pressable
-                  accessibilityLabel="Close weight importer"
-                  accessibilityRole="button"
-                  disabled={disabled}
-                  onPress={() => {
-                    send(BodyWeightImporterEvents.Close());
-                  }}
-                  style={({ pressed }) => [
-                    styles.editorCloseButton,
-                    pressed && !disabled
-                      ? styles.editorCloseButtonPressed
-                      : null,
-                    disabled ? styles.editorCloseButtonDisabled : null,
-                  ]}
-                >
-                  <X color={color.textMuted} size={18} strokeWidth={3} />
-                </Pressable>
-              </View>
-              {snapshot.value.message === null ? null : (
-                <Notice message={snapshot.value.message} tone="danger" />
-              )}
-              <TextArea
-                accessibilityLabel="Weight import rows"
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoFocus
-                editable={!disabled}
-                helperText="Use one date and weight per line."
-                inputStyle={styles.importTextAreaInput}
-                key="weight-import-open"
-                onChangeText={(value) => {
-                  send(BodyWeightImporterEvents.ChangeImportInput({ value }));
-                }}
-                placeholder={"26-06-26 77.40\n26-06-23 77.40"}
-                scrollEnabled
-                value={snapshot.value.input}
-              />
-              <View style={styles.editorActions}>
-                <Button
-                  disabled={disabled || !canImport}
-                  icon={Upload}
-                  loading={importing}
-                  onPress={() => {
-                    send(BodyWeightImporterEvents.ImportWeights());
-                  }}
-                  style={styles.editorAction}
-                >
-                  Import
-                </Button>
-              </View>
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Pressable>
-    </Modal>
+        Import
+      </Button>
+    </Sheet>
   );
 }
 
@@ -1463,79 +1323,7 @@ const styles = StyleSheet.create({
     height: spacing.md,
     borderRadius: radius.xs,
   },
-  editorBackdrop: {
-    flex: 1,
-    justifyContent: "center",
-    padding: spacing.xl,
-    backgroundColor: color.overlay,
-  },
-  editorKeyboardAvoiding: {
-    width: "100%",
-  },
-  editorDialog: {
-    width: "100%",
-    maxWidth: 440,
-    alignSelf: "center",
-    borderWidth: 1,
-    borderColor: color.sheetBorder,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    backgroundColor: color.sheet,
-  },
-  editorDialogContent: {
-    gap: spacing.md,
-  },
-  editorDialogScrollable: {
-    maxHeight: "88%",
-  },
-  editorDialogScroll: {
-    flexShrink: 1,
-  },
-  editorHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-  },
-  editorTitleCopy: {
-    minWidth: 0,
-    flex: 1,
-    gap: spacing.xs,
-  },
-  editorTitle: {
-    color: color.text,
-    fontSize: tokens.type.size.lg,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.lg,
-  },
-  editorCloseButton: {
-    width: 28,
-    height: 28,
-    flexShrink: 0,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.pill,
-  },
-  editorCloseButtonPressed: {
-    opacity: 0.86,
-  },
-  editorCloseButtonDisabled: {
-    opacity: 0.5,
-  },
-  editorActions: {
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  editorAction: {
-    minWidth: 0,
-    flex: 1,
-  },
   importTextAreaInput: {
     maxHeight: 180,
-  },
-  unitText: {
-    color: color.textMuted,
-    fontSize: tokens.type.size.md,
-    fontWeight: tokens.type.weight.semibold,
-    lineHeight: tokens.type.lineHeight.md,
   },
 });

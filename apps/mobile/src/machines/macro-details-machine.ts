@@ -178,6 +178,7 @@ export const MacroDetailMetricName = Schema.Literals([
 export const MacroDetailsSelectionStates = Machine.state({
   fields: {
     includeEstimates: Schema.Boolean,
+    moreNutrients: Schema.Boolean,
     selectedMetricName: Schema.NullOr(MacroDetailMetricName),
   },
 });
@@ -186,6 +187,7 @@ export const MacroDetailsSelectionEvents = Machine.events({
   ClearSelection: {},
   SelectMetric: { metricName: MacroDetailMetricName },
   ToggleEstimates: {},
+  ToggleMoreNutrients: {},
 });
 
 export const MacroDetailsSelectionMachine = Machine.make({
@@ -193,7 +195,11 @@ export const MacroDetailsSelectionMachine = Machine.make({
   root: MacroDetailsSelectionStates,
   events: MacroDetailsSelectionEvents,
 }).handle({
-  root: { includeEstimates: true, selectedMetricName: null },
+  root: {
+    includeEstimates: true,
+    moreNutrients: false,
+    selectedMetricName: null,
+  },
   on: {
     ClearSelection: {
       update: { root: ({ root }) => ({ ...root, selectedMetricName: null }) },
@@ -214,6 +220,14 @@ export const MacroDetailsSelectionMachine = Machine.make({
         root: ({ root }) => ({
           ...root,
           includeEstimates: !root.includeEstimates,
+        }),
+      },
+    },
+    ToggleMoreNutrients: {
+      update: {
+        root: ({ root }) => ({
+          ...root,
+          moreNutrients: !root.moreNutrients,
         }),
       },
     },

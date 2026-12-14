@@ -2,13 +2,14 @@ import { NutrientBreakdown } from "@/components/nutrition/macro-details-view";
 import { AppScreen } from "@/components/ui/app-screen";
 import { BackBar } from "@/components/ui/back-bar";
 import { Button } from "@/components/ui/button";
-import { IconButton } from "@/components/ui/icon-button";
-import { ItemRow } from "@/components/ui/item-row";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
+import { Row } from "@/components/ui/row";
 import { SectionHeader } from "@/components/ui/section-header";
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Sheet } from "@/components/ui/sheet";
+import { Stepper } from "@/components/ui/stepper";
 import { Surface } from "@/components/ui/surface";
+import { TextAction } from "@/components/ui/text-action";
 import { useMachine, useMachineValue } from "@/hooks/use-machine";
 import {
   dayBackLabel,
@@ -22,21 +23,36 @@ import {
   DailyLogRouteMachine,
   DailyLogRouteStates,
 } from "@/machines/daily-log-machine";
-import { color, layout, spacing, textStyle } from "@/theme/tokens";
+import {
+  InputSelectDialogEvents,
+  InputSelectDialogMachine,
+  InputSelectDialogStates,
+} from "@/machines/input-select-machine";
+import { color, spacing, textStyle } from "@/theme/tokens";
 import * as Domain from "@mai/nutrition/domain";
+import * as Reporting from "@mai/nutrition/reporting";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Option, Schema } from "effect";
 import { router } from "expo-router";
-import { Droplet, Minus, Plus, RotateCcw } from "lucide-react-native";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Check, RotateCcw } from "lucide-react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 
 const canDeleteDayProjection = AtomMachine.can(DailyLogRouteEvents.DeleteDay());
 
 const dayModeOptions = [
-  { label: "Eating", value: "eating" },
-  { label: "Fasting", value: "fasting" },
-  { label: "Not recorded", value: "not-recorded" },
+  { detail: "Count this day", label: "Eating", value: "eating" },
+  {
+    detail: "Leave this day out of trends",
+    label: "Fasting",
+    value: "fasting",
+  },
+  {
+    detail: "Treat this day as missing",
+    label: "Not recorded",
+    value: "not-recorded",
+  },
 ] as const satisfies readonly {
+  readonly detail: string;
   readonly label: string;
   readonly value: Domain.DailyLogMode;
 }[];
@@ -145,6 +161,10 @@ export function DayDetailsRoute({
   const disabled = !DailyLogRouteStates.matches(snapshot, "Ready.Idle");
   const mode = data.dailyLog?.mode ?? "eating";
   const waterServings = data.dailyLog?.waterServings ?? null;
+  const planEnergy = Reporting.getPlanNutrientTargetAmount({
+    nutrientName: "energyKcal",
+    plan: data.plan,
+  });
 
   return (
     <AppScreen contentStyle={styles.content} safeAreaEdges={["top"]} scroll>
@@ -157,96 +177,90 @@ export function DayDetailsRoute({
         <Notice message={message} style={styles.notice} tone="danger" />
       )}
 
-      <Surface padded={false}>
-        <View style={styles.waterRow}>
-          <Droplet color={color.cool} size={20} strokeWidth={1.9} />
-          <View style={styles.copy}>
-            <Text style={styles.rowTitle}>Water</Text>
-            <Text accessibilityLiveRegion="polite" style={styles.rowDetail}>
-              {waterServings === null
-                ? "Not recorded · 250 ml a tap"
-                : `${formatNumber({ maximumFractionDigits: 2, value: waterServings / 4 })} L · ${waterServings} × 250 ml`}
-            </Text>
-          </View>
-          {waterServings === null ? null : (
-            <Button
-              accessibilityLabel="Clear water recording"
-              disabled={disabled}
-              onPress={() => {
-                send(
-                  DailyLogRouteEvents.SetWaterServings({ waterServings: null })
-                );
-              }}
-              size="compact"
-              variant="secondary"
-            >
-              Clear
-            </Button>
-          )}
-          <IconButton
-            accessibilityLabel="Remove 250 ml of water"
-            disabled={disabled || waterServings === null || waterServings === 0}
-            icon={Minus}
-            onPress={() => {
-              _waterServingsEvent({ next: (waterServings ?? 0) - 1 }).pipe(
-                Option.map(send)
-              );
-            }}
-          />
-          <IconButton
-            accessibilityLabel="Add 250 ml of water"
-            disabled={disabled}
-            icon={Plus}
-            onPress={() => {
-              _waterServingsEvent({ next: (waterServings ?? 0) + 1 }).pipe(
-                Option.map(send)
-              );
-            }}
-          />
-        </View>
-        <View style={styles.modeRow}>
-          <Text style={styles.rowTitle}>Day</Text>
-          <SegmentedControl
-            accessibilityRole="radiogroup"
-            disabled={disabled}
-            onSelect={(next) => {
-              if (next === mode) return;
-
-              const confirmation = dayModeConfirmationCopy[next];
-              Alert.alert(confirmation.title, confirmation.message, [
-                { style: "cancel", text: "Cancel" },
-                {
-                  onPress: () => {
-                    send(DailyLogRouteEvents.SetDayMode({ mode: next }));
-                  },
-                  text: confirmation.action,
+      <SectionHeader
+        actionAccessibilityLabel="Manage water"
+        actionLabel={waterServings === null ? undefined : "Manage"}
+        onAction={() => {
+          Alert.alert(
+            "Clear water?",
+            "Remove the water reading for this day. No reading is different from zero.",
+            [
+              { style: "cancel", text: "Cancel" },
+              {
+                onPress: () => {
+                  send(
+                    DailyLogRouteEvents.SetWaterServings({
+                      waterServings: null,
+                    })
+                  );
                 },
-              ]);
-            }}
-            options={dayModeOptions}
-            selected={mode}
-            tone="neutral"
-          />
-        </View>
-        <View style={styles.planRow}>
-          <ItemRow
-            accessibilityLabel={`Plan, ${data.plan.name}`}
-            detail={null}
-            divider
-            onPress={() => {
-              router.push({
-                pathname: "/plans",
-                params: { dateKey: data.dateKey },
-              });
-            }}
-            title="Plan"
-            value={data.plan.name}
-          />
-        </View>
+                style: "destructive",
+                text: "Clear recording",
+              },
+            ]
+          );
+        }}
+        title="Water"
+      />
+      <Stepper
+        decrement={{
+          accessibilityLabel: "Remove 250 ml of water",
+          disabled: disabled || waterServings === null || waterServings === 0,
+          onPress: () => {
+            _waterServingsEvent({ next: (waterServings ?? 0) - 1 }).pipe(
+              Option.map(send)
+            );
+          },
+        }}
+        detail={
+          waterServings === null
+            ? "Not recorded · 250 ml a tap"
+            : `${waterServings} × 250 ml`
+        }
+        increment={{
+          accessibilityLabel: "Add 250 ml of water",
+          disabled,
+          onPress: () => {
+            _waterServingsEvent({ next: (waterServings ?? 0) + 1 }).pipe(
+              Option.map(send)
+            );
+          },
+        }}
+        value={
+          waterServings === null
+            ? "—"
+            : `${formatNumber({ maximumFractionDigits: 2, value: waterServings / 4 })} L`
+        }
+        valueColor={color.water}
+      />
+
+      <Surface padded="rows" style={styles.group}>
+        <DayModeRow
+          disabled={disabled}
+          mode={mode}
+          onSelect={(next) => {
+            send(DailyLogRouteEvents.SetDayMode({ mode: next }));
+          }}
+        />
+        <Row
+          accessibilityHint="Opens the meal plans for this day"
+          detail={
+            planEnergy === undefined
+              ? data.plan.name
+              : `${data.plan.name} · ${formatNumber({ maximumFractionDigits: 0, value: planEnergy })} kcal`
+          }
+          divider
+          onPress={() => {
+            router.push({
+              pathname: "/plans",
+              params: { dateKey: data.dateKey },
+            });
+          }}
+          title="Meal plan"
+        />
       </Surface>
 
       <View style={styles.section}>
-        <SectionHeader title="Nutrients" />
         <NutrientBreakdown
           foods={data.foods}
           mealEntries={data.mealEntries}
@@ -256,22 +270,95 @@ export function DayDetailsRoute({
       </View>
 
       {canDeleteDay ? (
-        <Pressable
-          accessibilityLabel="Delete empty day"
-          accessibilityRole="button"
+        <Button
           disabled={disabled}
           onPress={() => {
             send(DailyLogRouteEvents.DeleteDay());
           }}
-          style={({ pressed }) => [
-            styles.deleteDay,
-            pressed || disabled ? styles.pressed : null,
-          ]}
+          style={styles.deleteDay}
+          variant="danger"
         >
-          <Text style={styles.deleteDayText}>Delete empty day</Text>
-        </Pressable>
+          Delete empty day
+        </Button>
       ) : null}
     </AppScreen>
+  );
+}
+
+function DayModeRow({
+  disabled,
+  mode,
+  onSelect,
+}: {
+  readonly disabled: boolean;
+  readonly mode: Domain.DailyLogMode;
+  readonly onSelect: (mode: Domain.DailyLogMode) => void;
+}) {
+  const [snapshot, send] = useMachine(() =>
+    AtomMachine.make(InputSelectDialogMachine)
+  );
+  const current = dayModeOptions.find((option) => option.value === mode);
+
+  return (
+    <>
+      <Row
+        accessibilityHint="Chooses whether this day counts in averages and trends"
+        disabled={disabled}
+        divider={false}
+        onPress={() => {
+          send(InputSelectDialogEvents.Open());
+        }}
+        title="Day mode"
+        value={current?.label ?? "Eating"}
+      />
+      <Sheet
+        onDismiss={() => {
+          send(InputSelectDialogEvents.Close());
+        }}
+        title="Day mode"
+        trailing={
+          <TextAction
+            label="Cancel"
+            onPress={() => {
+              send(InputSelectDialogEvents.Close());
+            }}
+          />
+        }
+        visible={InputSelectDialogStates.matches(snapshot, "Open")}
+      >
+        <View>
+          {dayModeOptions.map((option, index) => (
+            <Row
+              chevron="none"
+              detail={option.detail}
+              divider={index > 0}
+              key={option.value}
+              onPress={() => {
+                send(InputSelectDialogEvents.Close());
+                if (option.value === mode) return;
+
+                const confirmation = dayModeConfirmationCopy[option.value];
+                Alert.alert(confirmation.title, confirmation.message, [
+                  { style: "cancel", text: "Cancel" },
+                  {
+                    onPress: () => {
+                      onSelect(option.value);
+                    },
+                    text: confirmation.action,
+                  },
+                ]);
+              }}
+              title={option.label}
+              trailing={
+                option.value === mode ? (
+                  <Check color={color.accent} size={20} strokeWidth={2.2} />
+                ) : undefined
+              }
+            />
+          ))}
+        </View>
+      </Sheet>
+    </>
   );
 }
 
@@ -289,61 +376,24 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: spacing.gutter,
     paddingTop: spacing.xs,
-    paddingBottom: spacing.xxl,
+    paddingBottom: spacing.section,
     backgroundColor: color.bg,
   },
   title: {
-    ...textStyle.title2,
-    marginTop: spacing.sm,
-    marginBottom: spacing.xl,
+    ...textStyle.title,
+    marginTop: spacing.md,
+    marginBottom: spacing.md,
   },
   notice: {
     marginBottom: spacing.lg,
   },
-  waterRow: {
-    minHeight: layout.rowHeight + spacing.md,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  copy: {
-    minWidth: 0,
-    flex: 1,
-    gap: spacing.xxs,
-  },
-  rowTitle: {
-    ...textStyle.bodyStrong,
-  },
-  rowDetail: {
-    ...textStyle.small,
-    fontVariant: ["tabular-nums"],
-  },
-  modeRow: {
-    gap: spacing.md,
-    borderTopWidth: StyleSheet.hairlineWidth * 2,
-    borderTopColor: color.rule,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
-  },
-  planRow: {
-    paddingHorizontal: spacing.lg,
+  group: {
+    marginTop: spacing.xxl,
   },
   section: {
-    marginTop: spacing.section,
+    marginTop: spacing.lg,
   },
   deleteDay: {
-    minHeight: layout.minTapTarget,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: spacing.xl,
-  },
-  deleteDayText: {
-    ...textStyle.bodyStrong,
-    color: color.dangerText,
-  },
-  pressed: {
-    opacity: 0.6,
+    marginTop: spacing.section,
   },
 });

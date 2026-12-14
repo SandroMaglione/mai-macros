@@ -84,20 +84,21 @@ const styles = StyleSheet.create({
   root: {
     minHeight: layout.controlHeight,
     flexDirection: "row",
-    borderRadius: radius.segment + spacing.xs,
+    gap: spacing.xs,
+    borderRadius: radius.field,
     backgroundColor: color.segmentTrack,
-    padding: 3,
+    padding: spacing.xs,
   },
   rootQuiet: {
     backgroundColor: color.transparent,
   },
   segment: {
-    minHeight: layout.minTapTarget - 2,
+    minHeight: layout.minTapTarget,
     minWidth: 0,
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radius.segment,
+    borderRadius: radius.field - spacing.xs + 1,
     paddingHorizontal: spacing.sm,
   },
   activeAccent: {

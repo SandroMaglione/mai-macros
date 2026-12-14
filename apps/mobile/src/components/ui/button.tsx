@@ -12,12 +12,7 @@ import {
   type ViewStyle,
 } from "react-native";
 
-export type ButtonVariant =
-  | "primary"
-  | "secondary"
-  | "danger"
-  | "ghost"
-  | "safe";
+export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 
 export type ControlSize = "regular" | "compact";
 
@@ -28,6 +23,7 @@ export function Button({
   loading = false,
   size = "regular",
   style,
+  trailingIcon: TrailingIcon,
   variant = "primary",
   ...pressableProps
 }: Omit<PressableProps, "children" | "style"> & {
@@ -36,6 +32,7 @@ export function Button({
   readonly loading?: boolean;
   readonly size?: ControlSize;
   readonly style?: StyleProp<ViewStyle>;
+  readonly trailingIcon?: LucideIcon;
   readonly variant?: ButtonVariant;
 }) {
   const isDisabled = disabled === true || loading;
@@ -78,6 +75,13 @@ export function Button({
         >
           {children}
         </Text>
+        {TrailingIcon === undefined || loading ? null : (
+          <TrailingIcon
+            color={buttonForeground[variant]}
+            size={16}
+            strokeWidth={2}
+          />
+        )}
       </View>
     </Pressable>
   );
@@ -87,7 +91,6 @@ export const buttonForeground: Record<ButtonVariant, string> = {
   danger: color.dangerText,
   ghost: color.textMuted,
   primary: color.primaryForeground,
-  safe: color.safeText,
   secondary: color.text,
 };
 
@@ -135,12 +138,8 @@ const sizeStyles = StyleSheet.create({
 
 export const variantStyles = StyleSheet.create({
   primary: {
-    borderColor: color.accent,
+    borderColor: color.primaryHover,
     backgroundColor: color.accent,
-  },
-  safe: {
-    borderColor: color.safeBorder,
-    backgroundColor: color.safeBg,
   },
   secondary: {
     borderColor: color.controlBorder,

@@ -1,6 +1,6 @@
 import { MeasurementUnitSelect } from "@/components/nutrition/measurement-unit-select";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
+import { Sheet } from "@/components/ui/sheet";
 import { NumberField } from "@/components/ui/field";
 import { Group } from "@/components/ui/group";
 import { LoadingView } from "@/components/ui/loading-view";
@@ -25,7 +25,7 @@ import { color, spacing, textStyle } from "@/theme/tokens";
 import { Domain, Foods, Measurements } from "@mai/nutrition";
 import { Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import { Save, ShieldAlert, Trash2 } from "lucide-react-native";
+import { Save, Trash2 } from "lucide-react-native";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 const RouteParams = Schema.Struct({ id: Domain.FoodId });
@@ -245,7 +245,7 @@ function ReviewDialog({
   const previousLabel = _conversionLabel(food.massVolumeConversion);
   const nextLabel = _conversionLabel(conversionFromForm(form));
   return (
-    <Dialog
+    <Sheet
       actions={
         <>
           <Button
@@ -266,7 +266,6 @@ function ReviewDialog({
           </Button>
         </>
       }
-      icon={{ icon: ShieldAlert, tone: "warm" }}
       onDismiss={loading ? null : onCancel}
       subtitle={`Recalculates ${usage.mealEntryCount} previous meal ${usage.mealEntryCount === 1 ? "entry" : "entries"}${_usageDateRange(usage)}. This cannot be undone.`}
       title="Review conversion change"
@@ -277,7 +276,7 @@ function ReviewDialog({
           {previousLabel ?? "No conversion"} → {nextLabel ?? "No conversion"}
         </Text>
       </ScrollView>
-    </Dialog>
+    </Sheet>
   );
 }
 

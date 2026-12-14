@@ -106,7 +106,7 @@ const metricChipLabels = {
 
 const metricColors = {
   ...trendNutrientColors,
-  costEur: color.safeText,
+  costEur: color.cool,
   waterLiters: color.water,
 } satisfies Record<NutritionTrendMetric, string>;
 
@@ -737,7 +737,7 @@ const calendarStatusStyles = StyleSheet.create({
     backgroundColor: color.textSubtle,
   },
   fasting: {
-    backgroundColor: color.safeText,
+    backgroundColor: color.cool,
   },
   inside: {
     backgroundColor: color.successText,

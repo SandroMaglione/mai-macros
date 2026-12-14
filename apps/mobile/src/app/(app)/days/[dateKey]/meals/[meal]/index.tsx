@@ -1,4 +1,3 @@
-import { FoodCurrentPriceIndicator } from "@/components/nutrition/food-current-price-indicator";
 import { FoodNutrientOverview } from "@/components/nutrition/food-nutrient-overview";
 import {
   FoodSearchField,
@@ -10,13 +9,13 @@ import { BottomActionBar } from "@/components/ui/bottom-action-bar";
 import { Button } from "@/components/ui/button";
 import { NumberField } from "@/components/ui/field";
 import { InputSelect } from "@/components/ui/input-select";
-import { ItemRow } from "@/components/ui/item-row";
+import { Row } from "@/components/ui/row";
 import { LoadingView } from "@/components/ui/loading-view";
-import { MetricChip } from "@/components/ui/metric-chip";
 import { Notice } from "@/components/ui/notice";
 import { IconButton } from "@/components/ui/icon-button";
 import { PortionStrip } from "@/components/ui/portion-strip";
 import { SectionHeader } from "@/components/ui/section-header";
+import { TextAction } from "@/components/ui/text-action";
 import { useChildMachine, useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import {
@@ -38,20 +37,19 @@ import {
   findMealFoodUsage,
   type MealData,
 } from "@/machines/meal-machine";
-import {
-  color,
-  layout,
-  portionColors,
-  radius,
-  spacing,
-  textStyle,
-} from "@/theme/tokens";
+import { color, portionColors, spacing, textStyle } from "@/theme/tokens";
 import { Domain, Reporting } from "@mai/nutrition";
 import { FoodSearchMachine } from "@mai/machines";
 import { Array, Option, Schema } from "effect";
 import { Redirect, router } from "expo-router";
-import { Check, ChartPie, PenLine, Plus, RotateCcw } from "lucide-react-native";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Check,
+  ChevronRight,
+  PenLine,
+  Plus,
+  RotateCcw,
+} from "lucide-react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -463,23 +461,18 @@ function MealHeader({
             >
               {mealLabel}
             </Text>
-            <Pressable
+            <TextAction
               accessibilityHint="Opens every nutrient, weight, cost and the comparison with past meals"
-              accessibilityLabel={`${mealLabel} nutrients and details`}
-              accessibilityRole="button"
+              accessibilityLabel={`${mealLabel} details`}
+              label="Meal details"
               onPress={() => {
                 router.push({
                   pathname: "/days/[dateKey]/meals/[meal]/details",
                   params: { dateKey, meal },
                 });
               }}
-              style={({ pressed }) => [
-                styles.detailsButton,
-                pressed ? styles.pressed : null,
-              ]}
-            >
-              <ChartPie color={color.accent} size={22} strokeWidth={1.9} />
-            </Pressable>
+              trailingIcon={ChevronRight}
+            />
           </View>
           {totalEnergy === null ? (
             <Text style={styles.emptyHint}>Nothing logged yet.</Text>
@@ -537,22 +530,17 @@ function MealHeader({
                 : `${energy._tag === "Estimated" ? "≈ " : ""}${formatNumber({ maximumFractionDigits: 0, value: energy.value })}`;
 
             return (
-              <ItemRow
+              <Row
                 accessibilityHint={
                   mealEntry.kind === "one-off"
                     ? "Edits this one-off entry"
                     : "Edits the amount or removes this food"
                 }
                 accessibilityLabel={`${name}, ${detail}, ${value} kilocalories`}
-                accessory={
-                  mealEntry.kind === "one-off" ? undefined : (
-                    <FoodCurrentPriceIndicator food={food} />
-                  )
-                }
                 detail={detail}
                 divider={index > 0}
                 key={mealEntry.id}
-                markerColor={portionColors[index % portionColors.length]}
+                marker={portionColors[index % portionColors.length]}
                 onPress={() => {
                   if (mealEntry.kind === "one-off") {
                     router.push({
@@ -579,12 +567,10 @@ function MealHeader({
       <View style={styles.add}>
         <FoodSearchField disabled={disabled} foodSearch={foodSearch} />
         <View style={styles.addActions}>
-          <MetricChip
+          <Button
             accessibilityHint="Logs something without a saved food"
-            accessibilityLabel="One-off entry"
             disabled={disabled}
             icon={PenLine}
-            label="One-off entry"
             onPress={() => {
               router.push({
                 pathname: "/days/[dateKey]/meals/[meal]/one-off",
@@ -592,13 +578,14 @@ function MealHeader({
               });
             }}
             style={styles.fill}
-          />
-          <MetricChip
+            variant="secondary"
+          >
+            One-off entry
+          </Button>
+          <Button
             accessibilityHint="Creates a food and returns to this meal"
-            accessibilityLabel="New food"
             disabled={disabled}
             icon={Plus}
-            label="New food"
             onPress={() => {
               router.replace({
                 pathname: "/foods/new",
@@ -606,11 +593,17 @@ function MealHeader({
               });
             }}
             style={styles.fill}
-          />
+            variant="secondary"
+          >
+            New food
+          </Button>
         </View>
       </View>
 
-      <SectionHeader title={searching ? "Results" : "Foods"} />
+      <SectionHeader
+        detail={searching ? undefined : "Recent first"}
+        title={searching ? "Results" : "Foods"}
+      />
     </View>
   );
 }
@@ -669,16 +662,8 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   title: {
-    ...textStyle.title2,
+    ...textStyle.title,
     flexShrink: 1,
-  },
-  detailsButton: {
-    width: layout.minTapTarget,
-    height: layout.minTapTarget,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radius.chip,
-    backgroundColor: color.accentSoft,
   },
   hero: {
     ...textStyle.hero,
@@ -698,9 +683,6 @@ const styles = StyleSheet.create({
   addActions: {
     flexDirection: "row",
     gap: spacing.md,
-  },
-  pressed: {
-    opacity: 0.72,
   },
   quantityBody: {
     gap: spacing.xl,

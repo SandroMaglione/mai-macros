@@ -1,5 +1,7 @@
 import { ConnectionHint } from "@/components/home/connection-hint";
 import { HomeScreen } from "@/components/home/home-screen";
+import { TextAction } from "@/components/ui/text-action";
+import { PeriodNavigator } from "@/components/home/period-navigator";
 import { DateAxis, TrendAreaChart } from "@/components/home/period-charts";
 import {
   BigValue,
@@ -9,7 +11,6 @@ import {
   PeriodLoading,
   PeriodNoPlans,
   SectionLink,
-  TextAction,
   WeightDelta,
   periodStyles,
 } from "@/components/home/period-ui";
@@ -102,32 +103,45 @@ function MonthPeriodScreen({
   );
 
   return (
-    <HomeScreen anchorDateKey={anchorDateKey} period="month">
-      <View style={styles.rangeRow}>
-        <Text numberOfLines={1} style={styles.rangeLabel}>
-          {ready === null
-            ? ""
-            : formatDateRange({
-                endDateKey: ready.view.summary.endDateKey,
-                startDateKey: ready.view.summary.startDateKey,
-              })}
-        </Text>
-        <InputSelect
-          onSelect={(value) => {
-            send(
-              MonthPeriodEvents.SelectRange({
-                rangeDayCount: _rangeDayCounts[value],
-              })
-            );
-          }}
-          options={rangeOptions}
-          selectedValue={
-            rangeDayCount === 365 ? "365" : rangeDayCount === 90 ? "90" : "30"
+    <HomeScreen
+      anchorDateKey={anchorDateKey}
+      header={
+        <PeriodNavigator
+          anchorDateKey={anchorDateKey}
+          detail={
+            ready === null
+              ? undefined
+              : formatDateRange({
+                  endDateKey: ready.view.summary.endDateKey,
+                  startDateKey: ready.view.summary.startDateKey,
+                })
           }
-          title="Show the last"
-          variant="button"
+          period="month"
+          title="Month"
+          trailing={
+            <InputSelect
+              onSelect={(value) => {
+                send(
+                  MonthPeriodEvents.SelectRange({
+                    rangeDayCount: _rangeDayCounts[value],
+                  })
+                );
+              }}
+              options={rangeOptions}
+              selectedValue={
+                rangeDayCount === 365
+                  ? "365"
+                  : rangeDayCount === 90
+                    ? "90"
+                    : "30"
+              }
+              title="Show the last"
+              variant="button"
+            />
+          }
         />
-      </View>
+      }
+    >
       {ready !== null ? (
         <>
           <ConnectionHint />
@@ -348,18 +362,6 @@ function MonthPeriodContent({
 }
 
 const styles = StyleSheet.create({
-  rangeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-    marginTop: spacing.lg,
-  },
-  rangeLabel: {
-    ...textStyle.small,
-    minWidth: 0,
-    flexShrink: 1,
-  },
   weight: {
     gap: spacing.xs,
     marginTop: spacing.xl,

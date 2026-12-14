@@ -304,44 +304,6 @@ export function AttentionCard({
   );
 }
 
-export function TextAction({
-  accessibilityLabel,
-  disabled = false,
-  label,
-  onPress,
-  tone = "accent",
-}: {
-  readonly accessibilityLabel: string;
-  readonly disabled?: boolean;
-  readonly label: string;
-  readonly onPress: () => void;
-  readonly tone?: "accent" | "warm";
-}) {
-  return (
-    <Pressable
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.textAction,
-        disabled ? styles.disabled : null,
-        pressed ? styles.pressed : null,
-      ]}
-    >
-      <Text
-        style={[
-          styles.textActionLabel,
-          tone === "warm" ? styles.textActionWarm : null,
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 export function LegendDash({ label }: { readonly label: string }) {
   return (
     <View style={styles.legend}>
@@ -512,22 +474,6 @@ const styles = StyleSheet.create({
   },
   attentionDetail: {
     ...textStyle.small,
-  },
-  textAction: {
-    minWidth: layout.minTapTarget,
-    minHeight: layout.minTapTarget,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: spacing.sm,
-  },
-  textActionLabel: {
-    ...textStyle.action,
-  },
-  textActionWarm: {
-    color: color.warm,
-  },
-  disabled: {
-    opacity: 0.45,
   },
   legend: {
     flexShrink: 1,

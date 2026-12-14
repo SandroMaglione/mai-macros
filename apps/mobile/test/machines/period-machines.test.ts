@@ -222,6 +222,48 @@ describe("WeekPeriodMachine", () => {
     }).pipe(Effect.scoped)
   );
 
+  it.live("shows the week of a chosen date from offset zero", () =>
+    Effect.gen(function* () {
+      const calls = _calls();
+      const machine = yield* LocalMachine.start(WeekPeriodMachine, {
+        anchorDateKey: _anchor,
+      }).pipe(Effect.provide(_layer({ calls })));
+      yield* Machine.waitFor(machine, ({ state }) =>
+        WeekPeriodStates.matches(state, "Week.Ready.Idle")
+      );
+      yield* machine.send(WeekPeriodEvents.PreviousWeek());
+      yield* Machine.waitFor(
+        machine,
+        ({ state }) =>
+          WeekPeriodStates.matches(state, "Week.Ready.Idle") &&
+          WeekPeriodStates.get(state, "Week").pipe(
+            Option.exists(({ weekOffset }) => weekOffset === -1)
+          )
+      );
+      yield* machine.send(
+        WeekPeriodEvents.ShowDate({
+          dateKey: Domain.DateKey.make("2026-11-04"),
+        })
+      );
+      const ready = yield* Machine.waitFor(
+        machine,
+        ({ state }) =>
+          WeekPeriodStates.matches(state, "Week.Ready.Idle") &&
+          state.value.anchorDateKey === "2026-11-04"
+      );
+
+      expect(
+        WeekPeriodStates.get(ready.state, "Week").pipe(
+          Option.map(({ weekOffset }) => weekOffset)
+        )
+      ).toEqual(Option.some(0));
+      expect(calls.nutrition.at(-1)).toEqual({
+        endDateKey: "2026-11-08",
+        startDateKey: "2026-11-02",
+      });
+    }).pipe(Effect.scoped)
+  );
+
   it.live("marks a day as fasting and reloads the week", () =>
     Effect.gen(function* () {
       const calls = _calls();

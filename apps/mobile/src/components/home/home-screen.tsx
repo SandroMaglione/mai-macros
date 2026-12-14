@@ -1,6 +1,4 @@
 import { HomeTabBar } from "@/components/home/home-tab-bar";
-import { PeriodSwitch } from "@/components/home/period-switch";
-import type { HomePeriod } from "@/lib/home-navigation";
 import { color, layout, spacing } from "@/theme/tokens";
 import type * as Domain from "@mai/nutrition/domain";
 import type { ReactNode } from "react";
@@ -11,18 +9,16 @@ import { SafeAreaView } from "react-native-safe-area-context";
 export function HomeScreen({
   anchorDateKey,
   children,
-  period,
+  header,
 }: {
   readonly anchorDateKey: Domain.DateKey;
   readonly children: ReactNode;
-  readonly period: HomePeriod;
+  readonly header: ReactNode;
 }) {
   return (
     <View style={styles.screen}>
       <SafeAreaView edges={["top"]} style={styles.header}>
-        <View style={styles.headerInner}>
-          <PeriodSwitch anchorDateKey={anchorDateKey} selected={period} />
-        </View>
+        <View style={styles.headerInner}>{header}</View>
       </SafeAreaView>
       <KeyboardAwareScrollView
         alwaysBounceVertical={false}
@@ -49,10 +45,9 @@ const styles = StyleSheet.create({
   },
   headerInner: {
     width: "100%",
-    maxWidth: layout.maxContentWidth,
+    maxWidth: layout.maxContentWidth + spacing.gutter * 2,
     alignSelf: "center",
     paddingHorizontal: spacing.gutter,
-    paddingTop: spacing.xs,
   },
   scroll: {
     flex: 1,
@@ -60,7 +55,7 @@ const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
     paddingHorizontal: spacing.gutter,
-    paddingBottom: spacing.xxxl,
+    paddingBottom: spacing.section,
   },
   inner: {
     width: "100%",
