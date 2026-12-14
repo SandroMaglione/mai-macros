@@ -16,7 +16,6 @@ export function Sheet({
   actions,
   children,
   dismissLabel = "Close",
-  leading,
   onDismiss,
   subtitle,
   title,
@@ -26,7 +25,6 @@ export function Sheet({
   readonly actions?: ReactNode;
   readonly children?: ReactNode;
   readonly dismissLabel?: string;
-  readonly leading?: ReactNode;
   readonly onDismiss: (() => void) | null;
   readonly subtitle?: string;
   readonly title: string;
@@ -34,7 +32,6 @@ export function Sheet({
   readonly visible?: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  const centered = leading !== undefined;
 
   return (
     <Modal
@@ -46,10 +43,7 @@ export function Sheet({
       transparent
       visible={visible}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.shade}
-      >
+      <View style={styles.shade}>
         <Pressable
           accessibilityLabel={dismissLabel}
           accessibilityRole="button"
@@ -59,55 +53,48 @@ export function Sheet({
           }}
           style={StyleSheet.absoluteFill}
         />
-        <View
+        <KeyboardAvoidingView
           accessibilityViewIsModal
-          style={[
-            styles.sheet,
-            { paddingBottom: Math.max(insets.bottom, spacing.lg) },
-          ]}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.sheet}
         >
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            {centered ? <View style={styles.side}>{leading}</View> : null}
-            <View style={[styles.titles, centered ? styles.centered : null]}>
-              <Text
-                accessibilityRole="header"
-                numberOfLines={2}
-                style={centered ? styles.titleCompact : styles.title}
-              >
-                {title}
-              </Text>
-              {subtitle === undefined ? null : (
-                <Text
-                  style={[
-                    styles.subtitle,
-                    centered ? styles.subtitleCentered : null,
-                  ]}
-                >
-                  {subtitle}
-                </Text>
-              )}
-            </View>
-            {centered ? (
-              <View style={[styles.side, styles.sideEnd]}>{trailing}</View>
-            ) : (
-              trailing
-            )}
-          </View>
-          <ScrollView
-            alwaysBounceVertical={false}
-            contentContainerStyle={styles.body}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            style={styles.scroll}
+          <View
+            style={[
+              styles.inner,
+              { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+            ]}
           >
-            {children}
-            {actions === undefined ? null : (
-              <View style={styles.actions}>{actions}</View>
-            )}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
+            <View style={styles.handle} />
+            <View style={styles.header}>
+              <View style={styles.titles}>
+                <Text
+                  accessibilityRole="header"
+                  numberOfLines={2}
+                  style={styles.title}
+                >
+                  {title}
+                </Text>
+                {subtitle === undefined ? null : (
+                  <Text style={styles.subtitle}>{subtitle}</Text>
+                )}
+              </View>
+              {trailing}
+            </View>
+            <ScrollView
+              alwaysBounceVertical={false}
+              contentContainerStyle={styles.body}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              style={styles.scroll}
+            >
+              {children}
+              {actions === undefined ? null : (
+                <View style={styles.actions}>{actions}</View>
+              )}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
@@ -125,9 +112,12 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     borderTopLeftRadius: radius.segment,
     borderTopRightRadius: radius.segment,
+    backgroundColor: color.sheet,
+  },
+  inner: {
+    flexShrink: 1,
     paddingHorizontal: spacing.gutter,
     paddingTop: spacing.sm + 2,
-    backgroundColor: color.sheet,
   },
   handle: {
     width: 38,
@@ -143,34 +133,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.md,
   },
-  side: {
-    minWidth: 72,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  sideEnd: {
-    justifyContent: "flex-end",
-  },
   titles: {
     minWidth: 0,
     flex: 1,
     gap: spacing.xs,
   },
-  centered: {
-    alignItems: "center",
-  },
   title: {
     ...textStyle.title2,
   },
-  titleCompact: {
-    ...textStyle.bodyStrong,
-    textAlign: "center",
-  },
   subtitle: {
     ...textStyle.small,
-  },
-  subtitleCentered: {
-    textAlign: "center",
   },
   scroll: {
     flexGrow: 0,

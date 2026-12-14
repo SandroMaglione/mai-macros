@@ -670,43 +670,31 @@ function DayEventPickerDialog({
   return (
     <Sheet
       actions={
-        <>
-          <Button
-            disabled={busy}
-            onPress={onClose}
-            style={styles.dialogAction}
-            variant="secondary"
-          >
-            Cancel
-          </Button>
-          <Button
-            disabled={busy || total === 0}
-            onPress={() => {
-              const recordableEventIds = activeRecordableEvents.flatMap(
-                (recordableEvent) =>
-                  globalThis.Array.from(
-                    {
-                      length:
-                        selections.find(
-                          (selection) =>
-                            selection.recordableEventId === recordableEvent.id
-                        )?.count ?? 0,
-                    },
-                    () => recordableEvent.id
-                  )
-              );
+        <Button
+          disabled={busy || total === 0}
+          onPress={() => {
+            const recordableEventIds = activeRecordableEvents.flatMap(
+              (recordableEvent) =>
+                globalThis.Array.from(
+                  {
+                    length:
+                      selections.find(
+                        (selection) =>
+                          selection.recordableEventId === recordableEvent.id
+                      )?.count ?? 0,
+                  },
+                  () => recordableEvent.id
+                )
+            );
 
-              onCommit(recordableEventIds);
-            }}
-            style={styles.dialogAction}
-          >
-            {total === 0 ? "Add events" : `Add ${total}`}
-          </Button>
-        </>
+            onCommit(recordableEventIds);
+          }}
+        >
+          {total === 0 ? "Add events" : `Add ${total}`}
+        </Button>
       }
       dismissLabel="Close event picker"
       onDismiss={busy ? null : onClose}
-      subtitle="Use + more than once to record repeats."
       title={EventTrackerViewModel.formatDateHeading({ dateKey })}
     >
       <ScrollView
@@ -827,19 +815,9 @@ function EventDetailsDialog({
 }) {
   return (
     <Sheet
-      actions={
-        <Button
-          disabled={busy}
-          onPress={onClose}
-          style={styles.dialogAction}
-          variant="secondary"
-        >
-          Close
-        </Button>
-      }
       dismissLabel="Close event details"
       onDismiss={busy ? null : onClose}
-      subtitle={`Recorded ${recordedEvents.length} ${recordedEvents.length === 1 ? "time" : "times"} on ${EventTrackerViewModel.formatShortDate({ dateKey })}`}
+      subtitle={EventTrackerViewModel.formatShortDate({ dateKey })}
       title={`${recordableEvent.emoji} ${recordableEvent.name}`}
     >
       <ScrollView style={styles.dialogScroll}>
@@ -1410,10 +1388,6 @@ const styles = StyleSheet.create({
   },
   dialogScroll: {
     flexShrink: 1,
-  },
-  dialogAction: {
-    minWidth: 0,
-    flex: 1,
   },
   eventPickerList: {
     gap: spacing.sm,

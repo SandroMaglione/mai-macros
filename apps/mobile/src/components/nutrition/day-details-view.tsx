@@ -9,7 +9,6 @@ import { SectionHeader } from "@/components/ui/section-header";
 import { Sheet } from "@/components/ui/sheet";
 import { Stepper } from "@/components/ui/stepper";
 import { Surface } from "@/components/ui/surface";
-import { TextAction } from "@/components/ui/text-action";
 import { useMachine, useMachineValue } from "@/hooks/use-machine";
 import {
   dayBackLabel,
@@ -299,14 +298,6 @@ function DayModeRow({
           send(InputSelectDialogEvents.Close());
         }}
         title="Day mode"
-        trailing={
-          <TextAction
-            label="Cancel"
-            onPress={() => {
-              send(InputSelectDialogEvents.Close());
-            }}
-          />
-        }
         visible={InputSelectDialogStates.matches(snapshot, "Open")}
       >
         <View>

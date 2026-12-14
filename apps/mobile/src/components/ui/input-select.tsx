@@ -62,7 +62,6 @@ export function InputSelect<Value extends string>({
         {
           cancelButtonIndex: options.length,
           options: [...options.map((option) => option.label), "Cancel"],
-          title,
           userInterfaceStyle: "dark",
         },
         (buttonIndex) => {
@@ -166,7 +165,6 @@ export function InputSelect<Value extends string>({
           style={styles.dialogBackdrop}
         >
           <View style={styles.dialog} onStartShouldSetResponder={() => true}>
-            <Text style={styles.dialogTitle}>{title}</Text>
             <ScrollView
               contentContainerStyle={styles.dialogOptions}
               keyboardShouldPersistTaps="handled"
@@ -273,11 +271,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.card + spacing.xs,
     padding: spacing.lg,
     backgroundColor: color.sheet,
-  },
-  dialogTitle: {
-    ...textStyle.title2,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
   },
   dialogOptions: {
     gap: spacing.xs,
