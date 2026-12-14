@@ -48,7 +48,9 @@ describe("mealEntryLines", () => {
       ]);
       expect(
         mealEntryLines({ foods: [], mealEntries: catalogEntries.slice(0, 1) })
-      ).toEqual([{ energy: "—", id: catalogEntries[0]?.id, name: "Unknown food" }]);
+      ).toEqual([
+        { energy: "—", id: catalogEntries[0]?.id, name: "Unknown food" },
+      ]);
       expect(mealEntryLines({ foods, mealEntries: [] })).toEqual([]);
     })
   );
