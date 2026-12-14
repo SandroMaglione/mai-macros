@@ -13,7 +13,7 @@ import {
 
 describe("mealEntryLines", () => {
   it.effect(
-    "lists every eaten food in logging order with its calories and share of the meal",
+    "lists every eaten food by calories, highest first and then in logging order, with its share of the meal",
     () =>
       Effect.gen(function* () {
         const foods = yield* Effect.all([
@@ -51,6 +51,7 @@ describe("mealEntryLines", () => {
         expect(
           mealEntryLines({ foods, mealEntries: [oneOff, ...catalogEntries] })
         ).toEqual([
+          { energy: "650", id: oneOff.id, name: "Cake", share: 650 / 1130 },
           {
             energy: "120",
             id: catalogEntries[0]?.id,
@@ -75,7 +76,6 @@ describe("mealEntryLines", () => {
             name: "Honey",
             share: 120 / 1130,
           },
-          { energy: "650", id: oneOff.id, name: "Cake", share: 650 / 1130 },
         ]);
         expect(
           mealEntryLines({ foods: [], mealEntries: catalogEntries.slice(0, 1) })

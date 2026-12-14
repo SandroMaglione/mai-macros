@@ -1,18 +1,10 @@
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { IconButton } from "@/components/ui/icon-button";
 import { Notice } from "@/components/ui/notice";
 import { Sheet } from "@/components/ui/sheet";
 import { fullDateLabel } from "@/lib/date-labels";
 import { textStyle } from "@/theme/tokens";
-import { Ellipsis } from "lucide-react-native";
-import {
-  ActionSheetIOS,
-  Alert,
-  Platform,
-  StyleSheet,
-  Text,
-} from "react-native";
+import { Alert, StyleSheet, Text } from "react-native";
 
 export function WeightSheet({
   dateKey,
@@ -43,47 +35,11 @@ export function WeightSheet({
 }) {
   const busy = saving || deleting;
   const dateLabel = fullDateLabel({ dateKey });
-  const confirmDelete = () => {
-    Alert.alert("Delete weight?", `Remove the reading for ${dateLabel}.`, [
-      { style: "cancel", text: "Cancel" },
-      { onPress: onDelete, style: "destructive", text: "Delete weight" },
-    ]);
-  };
-
   return (
     <Sheet
       dismissLabel="Cancel"
       onDismiss={busy ? null : onCancel}
       title={dateLabel}
-      trailing={
-        hasEntry ? (
-          <IconButton
-            accessibilityLabel="More weight actions"
-            disabled={busy}
-            icon={Ellipsis}
-            loading={deleting}
-            onPress={() => {
-              if (Platform.OS !== "ios") {
-                confirmDelete();
-                return;
-              }
-
-              ActionSheetIOS.showActionSheetWithOptions(
-                {
-                  cancelButtonIndex: 1,
-                  destructiveButtonIndex: 0,
-                  options: ["Delete weight", "Cancel"],
-                  userInterfaceStyle: "dark",
-                },
-                (buttonIndex) => {
-                  if (buttonIndex === 0) confirmDelete();
-                }
-              );
-            }}
-            variant="ghost"
-          />
-        ) : undefined
-      }
       visible={visible}
     >
       <Field
@@ -108,6 +64,29 @@ export function WeightSheet({
       >
         Save
       </Button>
+      {hasEntry ? (
+        <Button
+          disabled={busy}
+          loading={deleting}
+          onPress={() => {
+            Alert.alert(
+              "Delete weight?",
+              `Remove the reading for ${dateLabel}.`,
+              [
+                { style: "cancel", text: "Cancel" },
+                {
+                  onPress: onDelete,
+                  style: "destructive",
+                  text: "Delete weight",
+                },
+              ]
+            );
+          }}
+          variant="danger"
+        >
+          Delete weight
+        </Button>
+      ) : null}
     </Sheet>
   );
 }

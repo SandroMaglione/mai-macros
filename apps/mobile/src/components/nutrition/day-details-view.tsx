@@ -160,10 +160,6 @@ export function DayDetailsRoute({
   return (
     <AppScreen contentStyle={styles.content} safeAreaEdges={["top"]} scroll>
       {back}
-      <Text accessibilityRole="header" style={styles.title}>
-        Day details
-      </Text>
-
       {message === null ? null : (
         <Notice message={message} style={styles.notice} tone="danger" />
       )}
@@ -351,16 +347,11 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.section,
     backgroundColor: color.bg,
   },
-  title: {
-    ...textStyle.title,
-    marginTop: spacing.md,
-    marginBottom: spacing.md,
-  },
   notice: {
-    marginBottom: spacing.lg,
+    marginTop: spacing.lg,
   },
   group: {
-    marginTop: spacing.md,
+    marginTop: spacing.lg,
   },
   water: {
     flexDirection: "row",

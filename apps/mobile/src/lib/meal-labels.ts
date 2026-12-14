@@ -22,18 +22,14 @@ export function itemCountLabel({ count }: { readonly count: number }) {
   return `${count} ${count === 1 ? "item" : "items"}`;
 }
 
-export function mealEntryLines({
+export function mealEntriesByEnergy({
   foods,
   mealEntries,
 }: {
   readonly foods: readonly Domain.Food[];
   readonly mealEntries: readonly Domain.MealEntry[];
 }) {
-  const lines = [...mealEntries]
-    .sort(
-      (left, right) =>
-        left.createdAt.epochMilliseconds - right.createdAt.epochMilliseconds
-    )
+  return mealEntries
     .map((mealEntry) => {
       const food =
         mealEntry.kind === "catalog"
@@ -45,22 +41,40 @@ export function mealEntryLines({
       }).energyKcal;
 
       return {
-        energy:
-          energy._tag === "Unknown"
-            ? "—"
-            : `${energy._tag === "Estimated" ? "≈ " : ""}${formatNumber({ maximumFractionDigits: 0, value: energy.value })}`,
+        energy,
         energyValue: energy._tag === "Unknown" ? 0 : energy.value,
-        id: mealEntry.id,
-        name:
-          mealEntry.kind === "one-off"
-            ? mealEntry.name
-            : (food?.name ?? "Unknown food"),
+        food,
+        mealEntry,
       };
-    });
-  const total = lines.reduce((sum, line) => sum + line.energyValue, 0);
+    })
+    .sort(
+      (left, right) =>
+        right.energyValue - left.energyValue ||
+        left.mealEntry.createdAt.epochMilliseconds -
+          right.mealEntry.createdAt.epochMilliseconds
+    );
+}
 
-  return lines.map(({ energyValue, ...line }) => ({
-    ...line,
+export function mealEntryLines({
+  foods,
+  mealEntries,
+}: {
+  readonly foods: readonly Domain.Food[];
+  readonly mealEntries: readonly Domain.MealEntry[];
+}) {
+  const entries = mealEntriesByEnergy({ foods, mealEntries });
+  const total = entries.reduce((sum, entry) => sum + entry.energyValue, 0);
+
+  return entries.map(({ energy, energyValue, food, mealEntry }) => ({
+    energy:
+      energy._tag === "Unknown"
+        ? "—"
+        : `${energy._tag === "Estimated" ? "≈ " : ""}${formatNumber({ maximumFractionDigits: 0, value: energy.value })}`,
+    id: mealEntry.id,
+    name:
+      mealEntry.kind === "one-off"
+        ? mealEntry.name
+        : (food?.name ?? "Unknown food"),
     share: total > 0 ? energyValue / total : 0,
   }));
 }

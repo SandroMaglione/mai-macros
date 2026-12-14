@@ -169,15 +169,14 @@ export function MacroDetailsRoute({
           });
         }}
       />
-      <Text accessibilityRole="header" style={styles.title}>
-        Meal details
-      </Text>
-      <NutrientBreakdown
-        foods={data.foods}
-        mealEntries={data.mealEntries}
-        plan={data.plan}
-        withTarget={false}
-      />
+      <View style={styles.breakdown}>
+        <NutrientBreakdown
+          foods={data.foods}
+          mealEntries={data.mealEntries}
+          plan={data.plan}
+          withTarget={false}
+        />
+      </View>
       {Array.isReadonlyArrayNonEmpty(data.mealEntries) ? (
         <View style={styles.comparison}>
           <MealComparison
@@ -980,10 +979,8 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.section,
     backgroundColor: color.bg,
   },
-  title: {
-    ...textStyle.title,
-    marginTop: spacing.md,
-    marginBottom: spacing.md,
+  breakdown: {
+    marginTop: spacing.lg,
   },
   comparison: {
     marginTop: spacing.lg,

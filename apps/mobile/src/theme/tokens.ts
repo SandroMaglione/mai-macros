@@ -233,6 +233,7 @@ export const layout = {
   maxContentWidth: 560,
   meterHeight: 8,
   portionStripHeight: 12,
+  portionStripThinHeight: 5,
   portionMarker: 12,
 } as const;
 
