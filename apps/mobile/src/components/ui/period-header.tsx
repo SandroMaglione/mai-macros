@@ -34,6 +34,7 @@ export function PeriodHeader({
           icon={ChevronLeft}
           onPress={previous.onPress}
           size="regular"
+          variant="ghost"
         />
       )}
       <Pressable
@@ -68,6 +69,7 @@ export function PeriodHeader({
           icon={ChevronRight}
           onPress={next.onPress}
           size="regular"
+          variant="ghost"
         />
       )}
       {trailing}
