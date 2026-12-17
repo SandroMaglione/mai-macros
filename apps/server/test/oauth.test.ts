@@ -634,7 +634,7 @@ describe("oauth for MCP clients", () => {
           page.consent.headers.get("content-security-policy") ?? "";
         expect(policy).toMatch(/form-action 'self' https:\/\/chatgpt\.com;/);
         expect(policy).toMatch(/frame-ancestors 'none'/);
-        expect(page.consent.headers.get("referrer-policy")).toBe("no-referrer");
+        expect(page.consent.headers.get("referrer-policy")).toBe("same-origin");
         expect(page.html).toMatch(
           /access goes to the website<\/p>\n<p class="target">chatgpt\.com<\/p>/
         );
