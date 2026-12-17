@@ -1,7 +1,14 @@
 import type { ConnectionScope } from "@mai/api/http/oauth";
 import { OAuthConsentPath } from "@mai/api/http/oauth";
+import { Option } from "effect";
 import { HttpServerResponse } from "effect/http";
 
+import {
+  destinationLabel,
+  formActionSource,
+  redirectDestination,
+} from "./redirect-uris.ts";
+import type { RedirectDestination } from "./redirect-uris.ts";
 import type { ConsentView } from "./store.ts";
 
 const _escape = (value: string) =>
@@ -17,6 +24,8 @@ const Style = `
   h1 { font-size: 1.4rem; }
   .box { border: 1px solid #d2d2d7; border-radius: 12px; padding: 1rem 1.25rem; margin: 1rem 0; }
   .muted { color: #6e6e73; font-size: 0.9rem; }
+  .destination { border-color: #1d1d1f; border-width: 2px; }
+  .destination .target { font-size: 1.35rem; font-weight: 700; margin: 0.25rem 0; word-break: break-all; }
   code { font-size: 0.95rem; word-break: break-all; }
   label { display: block; margin: 0.6rem 0; }
   input[type="password"] { box-sizing: border-box; width: 100%; font-size: 1rem; padding: 0.6rem 0.75rem; margin-top: 0.35rem; border: 1px solid #d2d2d7; border-radius: 8px; font-family: ui-monospace, monospace; }
@@ -72,6 +81,12 @@ const _scopeOption = (options: {
 }) =>
   `<label><input type="radio" name="scope" value="${options.scope}"${options.checked ? " checked" : ""}> <strong>${_escape(options.label)}</strong><br><span class="muted">${_escape(Capabilities[options.scope])}</span></label>`;
 
+const DestinationKinds: Record<RedirectDestination["_tag"], string> = {
+  Website: "the website",
+  Loopback: "a program on this computer, at",
+  App: "the app on this device that opens links starting with",
+};
+
 export const consentPage = (options: {
   readonly view: ConsentView;
   readonly scope: ConnectionScope;
@@ -79,16 +94,31 @@ export const consentPage = (options: {
   readonly error: string | null;
 }) => {
   const { request, client, csrf } = options.view;
-  const redirect = new URL(request.redirectUri);
+  const destination = redirectDestination(request.redirectUri);
   return _page({
     title: "Connect to Mai",
     status: options.error === null ? 200 : 401,
-    formTarget: redirect.origin,
+    formTarget: Option.match(destination, {
+      onNone: () => "",
+      onSome: formActionSource,
+    }),
     body: `<h1>Connect an app to your Mai diary?</h1>
+<div class="box destination">
+<p class="muted">If you approve, access goes to ${Option.match(destination, {
+      onNone: () => "the address below",
+      onSome: (value) => DestinationKinds[value._tag],
+    })}</p>
+<p class="target">${_escape(
+      Option.match(destination, {
+        onNone: () => request.redirectUri,
+        onSome: destinationLabel,
+      })
+    )}</p>
+<p class="muted">Full address: <code>${_escape(request.redirectUri)}</code></p>
+</div>
 <div class="box">
-<p>An app that calls itself <strong>${_escape(client.clientName)}</strong> asks for access to your Mai data. The name is the app's own claim.</p>
-<p class="muted">After you decide, you go back to <code>${_escape(redirect.host)}</code>. Approve only if you just started connecting Mai from an app you trust at that address.</p>
-<p class="muted">Client id: <code>${_escape(client.clientId)}</code></p>
+<p>It calls itself <strong>${_escape(client.clientName)}</strong>. That name is the app's own claim, and any app can choose any name: trust the address above, not the name.</p>
+<p class="muted">Approve only if you just started connecting Mai from that app. Client id: <code>${_escape(client.clientId)}</code></p>
 </div>
 <form method="post" action="${OAuthConsentPath}">
 <input type="hidden" name="request" value="${_escape(request.id)}">

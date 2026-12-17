@@ -65,7 +65,7 @@ describe("owner-code script", () => {
         yield* Effect.promise(() =>
           writeFile(
             envFile,
-            "# Mai\nEXPO_ACCESS_TOKEN=keep-me\nOWNER_CODE_HASH=\nOAUTH_REDIRECT_URIS=https://claude.ai/api/mcp/auth_callback\n"
+            "# Mai\nEXPO_ACCESS_TOKEN=keep-me\nOWNER_CODE_HASH=\n# kept-comment\n"
           )
         );
 
@@ -76,7 +76,7 @@ describe("owner-code script", () => {
         expect(first.stdout).toMatch(/password manager/);
         const written = yield* _read(envFile);
         expect(written).toBe(
-          `# Mai\nEXPO_ACCESS_TOKEN=keep-me\nOWNER_CODE_HASH=${_hashOf(code)}\nOAUTH_REDIRECT_URIS=https://claude.ai/api/mcp/auth_callback\n`
+          `# Mai\nEXPO_ACCESS_TOKEN=keep-me\nOWNER_CODE_HASH=${_hashOf(code)}\n# kept-comment\n`
         );
         expect(written).not.toContain(code);
         expect(_hashOf(code.toLowerCase().replaceAll("-", ""))).toBe(

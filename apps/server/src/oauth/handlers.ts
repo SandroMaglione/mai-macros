@@ -17,7 +17,7 @@ import { ServerConfig } from "../config.ts";
 import { ClientAddressHeader } from "../limits.ts";
 import { OwnerCode } from "../services/owner-code.ts";
 import { originOf, withQuery } from "../urls.ts";
-import { OAuthConfig, isLoopbackRedirect } from "./config.ts";
+import { isLoopbackRedirect, redirectDestination } from "./redirect-uris.ts";
 import { consentPage, messagePage } from "./pages.ts";
 import { OAuthStore, parseRequestedScope } from "./store.ts";
 
@@ -70,12 +70,27 @@ const _protectedResource = (origin: string) =>
     resource_name: "Mai",
   });
 
+const _authorizationServer = (origin: string) =>
+  new AuthorizationServerMetadata({
+    issuer: origin,
+    authorization_endpoint: `${origin}${OAuthAuthorizePath}`,
+    token_endpoint: `${origin}${OAuthTokenPath}`,
+    registration_endpoint: `${origin}${OAuthRegisterPath}`,
+    response_types_supported: ["code"],
+    response_modes_supported: ["query"],
+    grant_types_supported: ["authorization_code", "refresh_token"],
+    code_challenge_methods_supported: ["S256"],
+    token_endpoint_auth_methods_supported: ["none"],
+    scopes_supported: ["agent", "read"],
+    client_id_metadata_document_supported: false,
+    authorization_response_iss_parameter_supported: true,
+  });
+
 export const OAuthHandlers = HttpApiBuilder.group(
   MaiHttpApi,
   "oauth",
   Effect.fn(function* (handlers) {
     const config = yield* ServerConfig;
-    const oauthConfig = yield* OAuthConfig;
     const store = yield* OAuthStore;
     const ownerCode = yield* OwnerCode;
     const ownerCodeNeeded =
@@ -85,25 +100,10 @@ export const OAuthHandlers = HttpApiBuilder.group(
         Effect.succeed(_protectedResource(originOf(request))),
       mcpProtectedResource: ({ request }) =>
         Effect.succeed(_protectedResource(originOf(request))),
-      authorizationServer: ({ request }) => {
-        const origin = originOf(request);
-        return Effect.succeed(
-          new AuthorizationServerMetadata({
-            issuer: origin,
-            authorization_endpoint: `${origin}${OAuthAuthorizePath}`,
-            token_endpoint: `${origin}${OAuthTokenPath}`,
-            registration_endpoint: `${origin}${OAuthRegisterPath}`,
-            response_types_supported: ["code"],
-            response_modes_supported: ["query"],
-            grant_types_supported: ["authorization_code", "refresh_token"],
-            code_challenge_methods_supported: ["S256"],
-            token_endpoint_auth_methods_supported: ["none"],
-            scopes_supported: ["agent", "read"],
-            client_id_metadata_document_supported: false,
-            authorization_response_iss_parameter_supported: true,
-          })
-        );
-      },
+      authorizationServer: ({ request }) =>
+        Effect.succeed(_authorizationServer(originOf(request))),
+      mcpAuthorizationServer: ({ request }) =>
+        Effect.succeed(_authorizationServer(originOf(request))),
       register: ({ payload }) =>
         store.register(payload).pipe(Effect.catchTag("SqlError", Effect.die)),
       authorize: ({ query, request }) =>
@@ -121,14 +121,14 @@ export const OAuthHandlers = HttpApiBuilder.group(
           const redirectUri = query.redirect_uri;
           if (
             redirectUri === undefined ||
-            !oauthConfig.redirectAllowed(redirectUri) ||
+            Option.isNone(redirectDestination(redirectUri)) ||
             !redirectMatches({
               registered: client.value.redirectUris,
               requested: redirectUri,
             })
           ) {
             return _invalidRequestPage(
-              "The app asked to return to an address it did not register, or one this server does not allow."
+              "The app asked to return to an address it did not register. Start connecting again from the app."
             );
           }
           if (

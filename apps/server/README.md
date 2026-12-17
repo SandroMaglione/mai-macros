@@ -1,6 +1,6 @@
 # Mai server
 
-The owner's data on Cloudflare: one Worker in front of one SQLite Durable Object, written with Effect and declared with Alchemy in [`alchemy.run.ts`](./alchemy.run.ts). The phone app, AI agents (over RPC, or over MCP at `/mcp`, with Claude connecting through OAuth) and scheduled reminders share the data through it.
+The owner's data on Cloudflare: one Worker in front of one SQLite Durable Object, written with Effect and declared with Alchemy in [`alchemy.run.ts`](./alchemy.run.ts). The phone app, AI agents (over RPC, or over MCP at `/mcp`, with MCP clients such as Claude or ChatGPT connecting through OAuth) and scheduled reminders share the data through it.
 
 ## Layout
 
@@ -45,8 +45,8 @@ All of them except `/health`, `/auth/*`, `/.well-known/*` and `/oauth/*` need `A
 | `POST /sync/import`                                       | admin         | Replaces all data with a backup file (plain or gzip).                                                                                      |
 | `POST /mcp`                                               | read, agent   | The MCP server for AI agents: Streamable HTTP, JSON responses. See [MCP](#mcp).                                                            |
 | `GET /.well-known/oauth-protected-resource`, `.../mcp`    | none          | Protected resource metadata (RFC 9728) for `/mcp`.                                                                                         |
-| `GET /.well-known/oauth-authorization-server`             | none          | Authorization server metadata (RFC 8414).                                                                                                  |
-| `POST /oauth/register`                                    | none          | Dynamic client registration (RFC 7591). See [OAuth for Claude](#oauth-for-claude).                                                         |
+| `GET /.well-known/oauth-authorization-server`, `.../mcp`  | none          | Authorization server metadata (RFC 8414).                                                                                                  |
+| `POST /oauth/register`                                    | none          | Dynamic client registration (RFC 7591). See [OAuth for MCP clients](#oauth-for-mcp-clients).                                               |
 | `GET /oauth/authorize`                                    | none          | Starts an authorization: checks the client, redirect URI, PKCE and resource, then shows the consent page.                                  |
 | `GET`, `POST /oauth/consent`                              | none          | The consent page and the owner's decision (cookie-bound, CSRF-protected, approved with the owner code).                                    |
 | `POST /oauth/token`                                       | none          | `authorization_code` and `refresh_token` grants, form-encoded.                                                                             |
@@ -80,7 +80,7 @@ All of them except `/health`, `/auth/*`, `/.well-known/*` and `/oauth/*` need `A
 
 ## MCP
 
-`POST /mcp` serves the [Model Context Protocol](https://modelcontextprotocol.io) with Effect `McpServer` over Streamable HTTP. Answers are plain JSON responses, not SSE streams. It speaks the protocol versions 2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26. It accepts an API token of scope `read` or higher, or an OAuth connection token (see [OAuth for Claude](#oauth-for-claude)). Without a valid token the answer is `401` with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="agent"`, which is how an MCP client discovers the authorization server. Requests that carry an `Origin` header (browser pages) are refused.
+`POST /mcp` serves the [Model Context Protocol](https://modelcontextprotocol.io) with Effect `McpServer` over Streamable HTTP. Answers are plain JSON responses, not SSE streams. It speaks the protocol versions 2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26. It accepts an API token of scope `read` or higher, or an OAuth connection token (see [OAuth for MCP clients](#oauth-for-mcp-clients)). Without a valid token the answer is `401` with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="agent"`, which is how an MCP client discovers the authorization server. Requests that carry an `Origin` header (browser pages) are refused.
 
 ### Tools
 
@@ -120,12 +120,20 @@ Never offered, under any scope: imports and resets, meal plans and targets, food
 - **Refusals.** Refusals are MCP tool errors (`isError: true`) with a reason and a message that says what to do. Examples: an unknown food lists the closest matches with their ids; a future date names today and the time zone; an amount out of range gives the limit; an entry not recorded by this connection is refused with a pointer to the app; an undo is refused with the reason. A refusal only suggests what the calling connection may do: an undo of a write the owner changed or undid since says so and points the owner to the app, and only a conflict with the connection's own later writes asks it to undo those first.
 - **Sessions.** The MCP session id carries no authority, because every request is authenticated by its bearer token. The server keeps sessions in memory, at most 256. When the Durable Object restarts, or evicts a session, a request with an unknown session id is answered as before: the handler initializes a new session with the same credentials and the protocol version from `mcp-protocol-version`, maps the old id to it, and retries. The client keeps using its own id.
 
-## OAuth for Claude
+## OAuth for MCP clients
 
-Claude's apps connect to a remote MCP server as a custom connector and authorize with OAuth 2.1. The server is its own authorization server, built with Effect `HttpApi` (`OAuthApi` and `ConnectionsApi` in `@mai/api/http/oauth`, handlers in `src/oauth/`). It follows the MCP authorization specification (2025-11-25 and 2026-07-28).
+Any MCP client that supports the MCP authorization specification (Claude, ChatGPT, Cursor, VS Code, Codex and others) can connect to `/mcp` and authorize with OAuth 2.1. Clients that let you set an `Authorization` header can use an API token instead. The server is its own authorization server, built with Effect `HttpApi` (`OAuthApi` and `ConnectionsApi` in `@mai/api/http/oauth`, handlers in `src/oauth/`). It follows the MCP authorization specification (2025-11-25 and 2026-07-28).
 
-1. **Discovery.** The `401` from `/mcp` points to `/.well-known/oauth-protected-resource/mcp`. That document names this origin as the authorization server, and `/.well-known/oauth-authorization-server` lists the endpoints, S256 as the only PKCE method, public clients only, and the `iss` response parameter.
-2. **Registration** (`POST /oauth/register`, RFC 7591). Every client is public (`token_endpoint_auth_method: none`). It may register at most 5 redirect URIs, and each must be on the allow-list: `OAUTH_REDIRECT_URIS` (default `https://claude.ai/api/mcp/auth_callback`), or a loopback `http://localhost`, `127.0.0.1` or `[::1]` URI on any port (for Claude Code and local tools). At most 20 clients wait for approval at a time: a new registration replaces the oldest waiting one, and a client whose consent page is open is replaced last. An unapproved client expires after 24 hours. A registration gives no access by itself.
+1. **Discovery.** The `401` from `/mcp` points to `/.well-known/oauth-protected-resource/mcp`. That document names this origin as the authorization server, and `/.well-known/oauth-authorization-server` lists the endpoints, S256 as the only PKCE method, public clients only, the `agent` and `read` scopes, and the `iss` response parameter (`authorization_response_iss_parameter_supported`, RFC 9207). Both documents are also served at the root path and the `/mcp`-suffixed path, for clients that probe either; the issuer is always the bare origin.
+2. **Registration** (`POST /oauth/register`, RFC 7591). Every client is public (`token_endpoint_auth_method: none`). It may register at most 5 redirect URIs (`src/oauth/redirect-uris.ts`), each at most 2048 printable ASCII characters, with no fragment and no user info, and one of:
+   - an `https` URI on any host, such as Claude's `https://claude.ai/api/mcp/auth_callback` or ChatGPT's `https://chatgpt.com/connector/oauth/<callback id>`;
+   - a loopback `http://localhost`, `127.0.0.1` or `[::1]` URI on any port, for desktop and command-line clients (RFC 8252);
+   - an app's own scheme, such as `cursor://…`, `vscode://…` or `com.example.app:/callback` (RFC 8252 private-use schemes). Any well-formed scheme is accepted except `http` on another host and the schemes a browser handles itself: `javascript`, `vbscript`, `data`, `file`, `blob`, `about`, `filesystem`, `view-source`, `ftp`, `ws`, `wss`, `mailto`, `tel`, `sms` and `intent`.
+
+   There is no allow-list of clients. The server has one owner, and nothing is issued until the owner approves on the consent page with the owner code, which shows where the code will go. A registration cannot widen that: the redirect URI at authorize must match one the client registered, PKCE binds the code to the client that started the request, and the code is bound to that redirect URI. A redirect URI that a browser would run as script or a local document is refused, because the consent page would send the code into it.
+
+   At most 20 clients wait for approval at a time: a new registration replaces the oldest waiting one, and a client whose consent page is open is replaced last. An unapproved client expires after 24 hours. A registration gives no access by itself.
+
 3. **Authorize** (`GET /oauth/authorize`). The client id and the redirect URI must match a registration exactly (loopback ignores the port), or the server shows an error page and does not redirect. The rest is checked next:
    - `response_type=code`;
    - PKCE with `code_challenge_method=S256`;
@@ -133,8 +141,8 @@ Claude's apps connect to a remote MCP server as a custom connector and authorize
 
    Failures redirect back with `error` and the client's `state`. The request is stored for 10 minutes and bound to the browser with the `__Host-mai-oauth` cookie, and the browser goes on to the consent page. Without `OWNER_CODE_HASH` the server shows an error page instead, except under `alchemy dev` with the development login, where approving needs no code.
 
-4. **Consent** (`/oauth/consent`). The page names the client (its own claim), its client id, the address it returns to, and what each choice allows. The owner chooses `agent` (the default) or `read`; `log` and `admin` are never offered. Next to the choice is the owner code field (a password input, `autocomplete="off"`). The form carries a CSRF token, and its hash is stored. An approval needs the cookie, the token, a same-origin `Origin` if one is sent, and the owner code; a denial needs no code. The code is checked like the app sign-in: hashed, compared in constant time, and a wrong or missing code counts as a failed authentication. A wrong code shows the page again with a new CSRF token and issues nothing; the request stays open until it expires. The page is sent with:
-   - a `Content-Security-Policy` that has `frame-ancestors 'none'` and limits `form-action` to this origin and the redirect target;
+4. **Consent** (`/oauth/consent`). The page shows first, in large type, where the grant goes: the host of an `https` redirect URI ("the website chatgpt.com"), the host and port of a loopback one ("a program on this computer"), or the scheme of an app's own one ("the app on this device that opens links starting with `cursor:`"), with the full redirect URI below. Then it names the client as its own claim, its client id, and what each choice allows. The owner chooses `agent` (the default) or `read`; `log` and `admin` are never offered. Next to the choice is the owner code field (a password input, `autocomplete="off"`). The form carries a CSRF token, and its hash is stored. An approval needs the cookie, the token, a same-origin `Origin` if one is sent, and the owner code; a denial needs no code. The code is checked like the app sign-in: hashed, compared in constant time, and a wrong or missing code counts as a failed authentication. A wrong code shows the page again with a new CSRF token and issues nothing; the request stays open until it expires. The page is sent with:
+   - a `Content-Security-Policy` that has `frame-ancestors 'none'` and limits `form-action` to this origin and the redirect target: its origin for `https` and loopback, its scheme (such as `cursor:`) for an app's own scheme;
    - `X-Frame-Options: DENY`, `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 
    Nothing is issued without approval. A denial redirects with `error=access_denied`.
@@ -143,13 +151,17 @@ Claude's apps connect to a remote MCP server as a custom connector and authorize
 6. **Tokens** (`POST /oauth/token`). The access token is an ordinary `mai_…` credential of the kind `connection`, valid for 1 hour. It works only at `/mcp`; RPC and the HTTP API refuse it. The refresh token, `mai_refresh_…`, lasts 90 days and rotates on every use. Reusing a rotated refresh token revokes the whole connection. Every token is stored as a SHA-256 hash, the responses carry `Cache-Control: no-store`, and no token is logged.
 7. **Connections.** `GET /owner/connections` lists each connection: client name, client id, redirect host, scope, created and last used. `DELETE /owner/connections/:id` revokes one. Its access tokens stop working at once, its refresh tokens are deleted, and its sockets are closed. Both endpoints need a session.
 
-The client metadata document (CIMD) flow is not implemented, and the metadata says `client_id_metadata_document_supported: false`; clients use dynamic registration.
+The client ID metadata document (CIMD) flow is not implemented, and the metadata says `client_id_metadata_document_supported: false`; clients use dynamic registration (RFC 7591). A client that supports only CIMD or only pre-registered client ids cannot connect with OAuth; give it an API token if it accepts a header.
 
-### Connecting Claude
+### Connecting a client
 
-These steps were not tried against the real Claude apps; the tests drive the same flow with their own client.
+These steps were not tried against the real apps; the tests drive the same flow with their own client, with Claude, ChatGPT, Cursor and VS Code style redirect URIs.
 
-- **Claude on the web or desktop.** In Settings → Connectors, choose _Add custom connector_, name it Mai, and enter `https://<worker host>/mcp`. Leave the OAuth client id and secret empty: Claude registers itself. Choose _Connect_, check the client and the return address on the consent page, keep `agent` (or choose `read`), enter the owner code, and approve. Revoke it later from the app or with `DELETE /owner/connections/:id`.
+- **Any OAuth client.** Give it `https://<worker host>/mcp`. Leave any OAuth client id and secret empty: the client registers itself. On the consent page check where the grant goes, keep `agent` (or choose `read`), enter the owner code, and approve.
+
+- **Claude on the web or desktop.** In Settings → Connectors, choose _Add custom connector_, name it Mai, and enter `https://<worker host>/mcp`. Choose _Connect_; the consent page shows `claude.ai`. Revoke it later from the app or with `DELETE /owner/connections/:id`.
+- **ChatGPT.** In developer mode, create a connector with `https://<worker host>/mcp` and OAuth authentication. The consent page shows `chatgpt.com`. ChatGPT needs the `iss` parameter on the redirect, which the server sends.
+- **Cursor, VS Code, Codex and other desktop clients.** Add `https://<worker host>/mcp` as a remote (HTTP) server. They return to a loopback address or to their own scheme, and the consent page shows `a program on this computer` or the scheme.
 - **Claude Code with a token.** Create an `agent` token from a session (`POST /owner/tokens` with `{ "name": "Claude Code", "scope": "agent" }`), then:
 
   ```sh
@@ -157,7 +169,7 @@ These steps were not tried against the real Claude apps; the tests drive the sam
     --header "Authorization: Bearer mai_..."
   ```
 
-  Claude Code can also use OAuth: add the server without the header and authenticate from `/mcp`. It returns to a loopback address, which the allow-list accepts.
+  Claude Code can also use OAuth: add the server without the header and authenticate from `/mcp`. It returns to a loopback address.
 
 ## Decisions
 
@@ -191,8 +203,8 @@ The answer is `{ "token": "mai_...", "credential": { ... } }`: a `session` crede
 ## Abuse limits
 
 - **Token format.** A request whose `Authorization` header is not `Bearer mai_<20 hex>_<43 base64url>` gets `401 Unauthenticated` from the Worker and never reaches the Durable Object. On `POST /rpc` the answer is an RPC exit failing with `Unauthenticated`, as the Durable Object would send it.
-- **Unauthenticated requests.** Every request without a well-formed bearer token counts against a per-address limit (`cf-connecting-ip`); over it, `429`. The machine-to-machine OAuth calls that Claude makes from its shared addresses count against `OAUTH_THROTTLE`, 60 a minute per address and per class: discovery (the three well-known paths), registration, token, and unauthenticated `/mcp`. A registration storm therefore cannot use up the token budget. Everything else, including the browser steps `/oauth/authorize`, `/oauth/consent` and the sign-in, counts against `AUTH_THROTTLE`: 20 a minute. `/mcp` without a well-formed token gets the `401` OAuth challenge from the Worker.
-- **OAuth registration.** Redirect URIs come only from the allow-list. At most 20 unapproved clients exist at a time, each for 24 hours; a new one replaces the oldest. The Worker limits `/auth/*`, `/oauth/*` and `/.well-known/*` per address whatever `Authorization` header a request carries, and every free-text tool input has a length limit.
+- **Unauthenticated requests.** Every request without a well-formed bearer token counts against a per-address limit (`cf-connecting-ip`); over it, `429`. The machine-to-machine OAuth calls that MCP clients make, often from shared addresses, count against `OAUTH_THROTTLE`, 60 a minute per address and per class: discovery (the four well-known paths), registration, token, and unauthenticated `/mcp`. A registration storm therefore cannot use up the token budget. Everything else, including the browser steps `/oauth/authorize`, `/oauth/consent` and the sign-in, counts against `AUTH_THROTTLE`: 20 a minute. `/mcp` without a well-formed token gets the `401` OAuth challenge from the Worker.
+- **OAuth registration.** Redirect URIs must be `https`, loopback `http`, or an app's own scheme; browser schemes such as `javascript:` and `data:` are refused (see [OAuth for MCP clients](#oauth-for-mcp-clients)). At most 20 unapproved clients exist at a time, each for 24 hours; a new one replaces the oldest. The Worker limits `/auth/*`, `/oauth/*` and `/.well-known/*` per address whatever `Authorization` header a request carries, and every free-text tool input has a length limit.
 - **Failed authentication.** The Durable Object counts failed authentications per client address, which the Worker passes in `mai-client-address`. After 20 in a minute, every request from that address gets `429` until the minute ends, before its body is read. Addresses behind the same NAT share the count. Claude's requests come from Anthropic's shared egress addresses, so 20 failed authentications in a minute from them (an expired token retried by many clients, or someone else's attempts) would block the owner's Claude connection on that address until the minute ends. This is a known limit.
 - **Body size.** 1 MiB, and 32 MiB for `/sync/import`. The Worker refuses a larger `content-length` and a body sent without one with `transfer-encoding`; the Durable Object counts the bytes it reads and stops at the same limits with `413`, whatever the headers say. A gzip import is decompressed up to 32 MiB, then refused with `400 ImportRejected`.
 - **Sockets.** At most 4 open sockets per credential; opening a fifth closes the oldest with code `4002`. A socket whose credential has expired or been revoked is closed with code `4001` instead of receiving the next revision.
@@ -233,16 +245,15 @@ pnpm --filter @mai/server test
 
 Set them in `apps/server/.env` (see [`.env.example`](./.env.example)) or in the environment of the deploy. The owner code itself is never stored anywhere but your password manager.
 
-| Name                  | Where            | Required | Meaning                                                                                                                                             |
-| --------------------- | ---------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OWNER_CODE_HASH`     | secret           | deploy   | SHA-256 (64 hex characters) of the owner code. Written by `pnpm --filter @mai/server owner-code`; never by hand. The deploy fails without it.       |
-| `EXPO_ACCESS_TOKEN`   | secret           | no       | Expo push access token, needed when "Enhanced Security for Push Notifications" is on.                                                               |
-| `MAI_STAGE`           | set by the stack |          | `prod`, `preview`, or `dev` under `alchemy dev`.                                                                                                    |
-| `DEV_LOGIN`           | set by the stack |          | `true` only under `alchemy dev`.                                                                                                                    |
-| `DATA`                | set by the stack |          | The `MaiData` Durable Object namespace (SQLite).                                                                                                    |
-| `AUTH_THROTTLE`       | set by the stack |          | Rate limit for requests without a well-formed bearer token: 20 a minute per IP address.                                                             |
-| `OAUTH_THROTTLE`      | set by the stack |          | Rate limit for OAuth discovery, registration, token and unauthenticated `/mcp`: 60 a minute per IP address and class.                               |
-| `OAUTH_REDIRECT_URIS` | binding          | no       | Comma-separated `https` redirect URIs that MCP clients may register. Default `https://claude.ai/api/mcp/auth_callback`. Loopback is always allowed. |
+| Name                | Where            | Required | Meaning                                                                                                                                       |
+| ------------------- | ---------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OWNER_CODE_HASH`   | secret           | deploy   | SHA-256 (64 hex characters) of the owner code. Written by `pnpm --filter @mai/server owner-code`; never by hand. The deploy fails without it. |
+| `EXPO_ACCESS_TOKEN` | secret           | no       | Expo push access token, needed when "Enhanced Security for Push Notifications" is on.                                                         |
+| `MAI_STAGE`         | set by the stack |          | `prod`, `preview`, or `dev` under `alchemy dev`.                                                                                              |
+| `DEV_LOGIN`         | set by the stack |          | `true` only under `alchemy dev`.                                                                                                              |
+| `DATA`              | set by the stack |          | The `MaiData` Durable Object namespace (SQLite).                                                                                              |
+| `AUTH_THROTTLE`     | set by the stack |          | Rate limit for requests without a well-formed bearer token: 20 a minute per IP address.                                                       |
+| `OAUTH_THROTTLE`    | set by the stack |          | Rate limit for OAuth discovery, registration, token and unauthenticated `/mcp`: 60 a minute per IP address and class.                         |
 
 Request bodies are limited to 1 MiB, and 32 MiB for `/sync/import`; see [Abuse limits](#abuse-limits).
 
@@ -259,7 +270,7 @@ pnpm --filter @mai/server owner-code             # prints the owner code once
 2. **Deploy** (below). Alchemy reads `OWNER_CODE_HASH` from `.env` and stores it as a Worker secret. Later deploys keep the same hash, so the code stays the same.
 3. **Sign in on the phone.** Open Mai, enter the server address (`https://<worker host>`) and the owner code, and choose _Sign in_. The phone stays signed in until you sign it out.
 4. **Upload the phone's data.** After the first sign-in the app offers to upload the data recorded on the phone before the server existed. Accept it once.
-5. **Connect the Claude app.** In Claude, Settings → Connectors → _Add custom connector_, enter `https://<worker host>/mcp`, choose _Connect_, and approve on the consent page with the same owner code (see [Connecting Claude](#connecting-claude)).
+5. **Connect the Claude app.** In Claude, Settings → Connectors → _Add custom connector_, enter `https://<worker host>/mcp`, choose _Connect_, and approve on the consent page with the same owner code (see [Connecting a client](#connecting-a-client)).
 
 Keep `apps/server/.env` on the machine you deploy from. If it is lost, run `owner-code --rotate`, save the new code and deploy again; existing sessions and connections keep working.
 

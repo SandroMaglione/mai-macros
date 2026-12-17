@@ -13,7 +13,6 @@ import { runServerMigrations } from "./migrations.ts";
 import { DataObjectRouterConfig } from "./limits.ts";
 import { McpRoutes } from "./mcp/server.ts";
 import { makeMcpSessionRestore } from "./mcp/sessions.ts";
-import { OAuthConfig } from "./oauth/config.ts";
 import { OAuthStore } from "./oauth/store.ts";
 import { RpcRoutes } from "./rpc.ts";
 import { Activities, ActivityLogLayer } from "./services/activity.ts";
@@ -138,10 +137,7 @@ export const makeAppLayers = ({
     PushDevicesLayer,
     RemindersLayer
   );
-  const OAuth = OAuthStore.layer.pipe(
-    Layer.provideMerge(OAuthConfig.layer.pipe(Layer.provide(configProvider))),
-    Layer.provideMerge(Auth)
-  );
+  const OAuth = OAuthStore.layer.pipe(Layer.provideMerge(Auth));
   const Services = Layer.mergeAll(Sync, OAuth, Features).pipe(
     Layer.provideMerge(Engine)
   );

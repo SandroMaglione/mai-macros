@@ -43,9 +43,6 @@ export default Alchemy.Stack(
     const expoAccessToken = yield* Config.option(
       Config.Redacted("EXPO_ACCESS_TOKEN")
     );
-    const oauthRedirectUris = yield* Config.option(
-      Config.NonEmptyString("OAUTH_REDIRECT_URIS")
-    );
     const ownerCodeHash = Option.filter(
       yield* Config.option(Config.Redacted("OWNER_CODE_HASH")),
       (hash) => Redacted.value(hash).trim() !== ""
@@ -85,10 +82,6 @@ export default Alchemy.Stack(
               Redacted.value(hash).trim().toLowerCase()
             ),
           }),
-        }),
-        ...Option.match(oauthRedirectUris, {
-          onNone: () => ({}),
-          onSome: (uris) => ({ OAUTH_REDIRECT_URIS: uris }),
         }),
         ...Option.match(
           Option.filter(
