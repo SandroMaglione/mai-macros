@@ -32,7 +32,6 @@ export default {
   plugins: [
     "expo-router",
     "expo-secure-store",
-    "expo-web-browser",
     [
       "expo-status-bar",
       {

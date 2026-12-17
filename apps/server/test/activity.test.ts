@@ -19,7 +19,6 @@ import {
 import {
   TestServer,
   devLogin,
-  gitHubAs,
   issueToken,
   remoteServicesFor,
 } from "./harness.ts";
@@ -27,7 +26,6 @@ import {
 const Server = TestServer.layer({
   stage: "test",
   devLogin: true,
-  gitHub: gitHubAs(4242),
 });
 
 const day = "2026-12-10";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import { Effect, Layer, Option, Queue, Stream } from "effect";
+import { Effect, Layer, Option, Queue, Redacted, Stream } from "effect";
 
 import { AppActivity } from "@/machines/services/app-activity";
 import {
@@ -44,6 +44,11 @@ interface SessionLog {
   readonly timeZoneReports: number[];
 }
 
+const OwnerCode = "7K3M-Q9XD-4HTP-W2RB-6NYC-8FGJ-5VZA";
+
+const _typeOwnerCode = (code: string) =>
+  SessionEvents.ChangeOwnerCode({ ownerCode: Redacted.make(code) });
+
 const _sessionLayer = ({
   log,
   restored,
@@ -75,7 +80,8 @@ const _sessionLayer = ({
       developmentSignInAvailable: development,
       developmentAutoSignIn: autoSignIn,
       restore: Effect.succeed(restored),
-      signInWithGitHub: signIn("GitHub"),
+      signInWithOwnerCode: ({ serverUrl, ownerCode }) =>
+        signIn("OwnerCode")(`${serverUrl} ${Redacted.value(ownerCode)}`),
       signInForDevelopment: signIn("Development"),
       signOut: Effect.sync(() => {
         log.signOuts.push(1);
@@ -114,7 +120,8 @@ describe("SessionMachine", () => {
       const trace = yield* MachineTest.run(SessionMachine, {
         events: [
           SessionEvents.ChangeServerUrl({ serverUrl: "https://x.dev" }),
-          SessionEvents.SignInWithGitHub(),
+          _typeOwnerCode(OwnerCode),
+          SessionEvents.SignInWithOwnerCode(),
           SessionEvents.SignInForDevelopment(),
           SessionEvents.SignOut(),
           SessionEvents.DismissDeviceDataOffer(),
@@ -177,7 +184,7 @@ describe("SessionMachine", () => {
   );
 
   it.live(
-    "signs in with GitHub and offers the phone's data when it has some",
+    "signs in with the owner code and offers the phone's data when it has some",
     () => {
       const log = _log();
       return Effect.gen(function* () {
@@ -189,12 +196,15 @@ describe("SessionMachine", () => {
         yield* session.send(
           SessionEvents.ChangeServerUrl({ serverUrl: " https://own.server " })
         );
-        yield* session.send(SessionEvents.SignInWithGitHub());
+        yield* session.send(_typeOwnerCode(OwnerCode));
+        yield* session.send(SessionEvents.SignInWithOwnerCode());
         const active = yield* Machine.waitFor(session, ({ state }) =>
           SessionStates.matches(state, "SignedIn.Active")
         );
 
-        expect(log.signIns).toEqual(["GitHub https://own.server"]);
+        expect(log.signIns).toEqual([
+          `OwnerCode https://own.server ${OwnerCode}`,
+        ]);
         expect(
           Option.map(
             SessionStates.get(active.state, "SignedIn"),
@@ -291,7 +301,8 @@ describe("SessionMachine", () => {
       yield* session.send(
         SessionEvents.ChangeServerUrl({ serverUrl: "http://mai.example.com" })
       );
-      yield* session.send(SessionEvents.SignInWithGitHub());
+      yield* session.send(_typeOwnerCode(OwnerCode));
+      yield* session.send(SessionEvents.SignInWithOwnerCode());
       const failed = yield* Machine.waitFor(session, ({ state }) =>
         Option.exists(
           SessionStates.get(state, "SignedOut"),
@@ -328,7 +339,8 @@ describe("SessionMachine", () => {
         yield* session.send(
           SessionEvents.ChangeServerUrl({ serverUrl: "mai.example.com" })
         );
-        yield* session.send(SessionEvents.SignInWithGitHub());
+        yield* session.send(_typeOwnerCode(OwnerCode));
+        yield* session.send(SessionEvents.SignInWithOwnerCode());
         const failed = yield* Machine.waitFor(session, ({ state }) =>
           Option.exists(
             SessionStates.get(state, "SignedOut"),
@@ -353,17 +365,15 @@ describe("SessionMachine", () => {
     }
   );
 
-  it.live("shows why a sign-in failed and keeps the typed address", () => {
+  it.live("asks for the owner code before signing in", () => {
     const log = _log();
     return Effect.gen(function* () {
       const session = yield* LocalMachine.start(SessionMachine);
       yield* Machine.waitFor(session, ({ state }) =>
         SessionStates.matches(state, "SignedOut.Editing")
       );
-      yield* session.send(
-        SessionEvents.ChangeServerUrl({ serverUrl: "https://own.server" })
-      );
-      yield* session.send(SessionEvents.SignInWithGitHub());
+      yield* session.send(_typeOwnerCode("   "));
+      yield* session.send(SessionEvents.SignInWithOwnerCode());
       const failed = yield* Machine.waitFor(session, ({ state }) =>
         Option.exists(
           SessionStates.get(state, "SignedOut"),
@@ -376,16 +386,60 @@ describe("SessionMachine", () => {
           SessionStates.get(failed.state, "SignedOut"),
           (state) => state.message
         )
-      ).toEqual(Option.some("No connection."));
+      ).toEqual(
+        Option.some(
+          "Enter the owner code you saved when you set up the server."
+        )
+      );
+      expect(log.signIns).toEqual([]);
+    }).pipe(
+      Effect.provide(_sessionLayer({ ..._defaults, log })),
+      Effect.scoped
+    );
+  });
+
+  it.live("shows why a sign-in failed and keeps what was typed", () => {
+    const log = _log();
+    return Effect.gen(function* () {
+      const session = yield* LocalMachine.start(SessionMachine);
+      yield* Machine.waitFor(session, ({ state }) =>
+        SessionStates.matches(state, "SignedOut.Editing")
+      );
+      yield* session.send(
+        SessionEvents.ChangeServerUrl({ serverUrl: "https://own.server" })
+      );
+      yield* session.send(_typeOwnerCode(OwnerCode));
+      yield* session.send(SessionEvents.SignInWithOwnerCode());
+      const failed = yield* Machine.waitFor(session, ({ state }) =>
+        Option.exists(
+          SessionStates.get(state, "SignedOut"),
+          (signedOut) => signedOut.message !== null
+        )
+      );
+
+      expect(
+        Option.map(
+          SessionStates.get(failed.state, "SignedOut"),
+          (state) => state.message
+        )
+      ).toEqual(Option.some("The owner code is wrong."));
       expect(failed.state.value.serverUrl).toBe("https://own.server");
+      expect(
+        Option.map(SessionStates.get(failed.state, "SignedOut"), (state) =>
+          Redacted.value(state.ownerCode)
+        )
+      ).toEqual(Option.some(OwnerCode));
+      expect(log.signIns).toEqual([
+        `OwnerCode https://own.server ${OwnerCode}`,
+      ]);
     }).pipe(
       Effect.provide(
         _sessionLayer({
           ..._defaults,
           log,
           signInFailure: new SignInFailure({
-            reason: "Offline",
-            message: "No connection.",
+            reason: "Rejected",
+            message: "The owner code is wrong.",
           }),
         })
       ),
@@ -455,11 +509,16 @@ describe("SessionMachine", () => {
         SessionStates.matches(state, "SignedIn.Active")
       );
       yield* session.send(SessionEvents.SignOut());
-      yield* Machine.waitFor(session, ({ state }) =>
+      const signedOut = yield* Machine.waitFor(session, ({ state }) =>
         SessionStates.matches(state, "SignedOut.Editing")
       );
 
       expect(log.signOuts).toEqual([1]);
+      expect(
+        Option.map(SessionStates.get(signedOut.state, "SignedOut"), (state) =>
+          Redacted.value(state.ownerCode)
+        )
+      ).toEqual(Option.some(""));
     }).pipe(
       Effect.provide(
         _sessionLayer({

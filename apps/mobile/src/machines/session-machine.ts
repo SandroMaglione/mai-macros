@@ -1,18 +1,22 @@
 import { Machine } from "@typeonce/effect-machine";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Redacted, Schema, Stream } from "effect";
 
 import { AppActivity } from "./services/app-activity.ts";
 import { DataCounts, OnDeviceDatabase } from "./services/device-data.ts";
 import { ServerAddress, Session } from "./services/session.ts";
 
-const SignInMethod = Schema.Literals(["GitHub", "Development"]);
+const SignInMethod = Schema.Literals(["OwnerCode", "Development"]);
+
+const OwnerCode = Schema.Redacted(Schema.String);
+
+const NoOwnerCode = Redacted.make("");
 
 export const SessionStates = Machine.state({
   fields: { serverUrl: Schema.String },
   states: {
     Restoring: {},
     SignedOut: {
-      fields: { message: Schema.NullOr(Schema.String) },
+      fields: { message: Schema.NullOr(Schema.String), ownerCode: OwnerCode },
       states: {
         Editing: {},
         SigningIn: { fields: { method: SignInMethod } },
@@ -31,7 +35,8 @@ export const SessionStates = Machine.state({
 
 export const SessionEvents = Machine.events({
   ChangeServerUrl: { serverUrl: Schema.String },
-  SignInWithGitHub: {},
+  ChangeOwnerCode: { ownerCode: OwnerCode },
+  SignInWithOwnerCode: {},
   SignInForDevelopment: {},
   SignOut: {},
   DismissDeviceDataOffer: {},
@@ -54,6 +59,7 @@ export const SessionMachine = Machine.make({
     signIn: (input: {
       readonly method: typeof SignInMethod.Type;
       readonly serverUrl: string;
+      readonly ownerCode: Redacted.Redacted<string>;
     }) =>
       Effect.gen(function* () {
         const session = yield* Session;
@@ -73,9 +79,21 @@ export const SessionMachine = Machine.make({
               "Mai only signs in over https://, so the session cannot be read on the way.",
           });
         }
+        if (
+          input.method === "OwnerCode" &&
+          Redacted.value(input.ownerCode).trim() === ""
+        ) {
+          return yield* Effect.fail({
+            message:
+              "Enter the owner code you saved when you set up the server.",
+          });
+        }
         yield* (
-          input.method === "GitHub"
-            ? session.signInWithGitHub(serverUrl)
+          input.method === "OwnerCode"
+            ? session.signInWithOwnerCode({
+                serverUrl,
+                ownerCode: input.ownerCode,
+              })
             : session.signInForDevelopment(serverUrl)
         ).pipe(Effect.mapError((failure) => ({ message: failure.message })));
         return serverUrl;
@@ -138,12 +156,12 @@ export const SessionMachine = Machine.make({
             output.restored === null
               ? output.developmentAutoSignIn
                 ? select.target("SignedOut", {
-                    data: { message: null },
+                    data: { message: null, ownerCode: NoOwnerCode },
                     states: { SigningIn: { data: { method: "Development" } } },
                     update: { root: { serverUrl: output.defaultServerUrl } },
                   })
                 : select.target("SignedOut", {
-                    data: { message: null },
+                    data: { message: null, ownerCode: NoOwnerCode },
                     update: { root: { serverUrl: output.defaultServerUrl } },
                   })
               : select.target("SignedIn", {
@@ -164,18 +182,32 @@ export const SessionMachine = Machine.make({
                 root: ({ event }) => ({ serverUrl: event.serverUrl }),
               },
             },
-            SignInWithGitHub: {
-              target: "SignedOut.SigningIn",
-              data: { method: "GitHub" },
+            ChangeOwnerCode: {
               update: {
-                SignedOut: () => ({ message: null }),
+                SignedOut: ({ ancestors, event }) => ({
+                  message: ancestors.SignedOut.message,
+                  ownerCode: event.ownerCode,
+                }),
+              },
+            },
+            SignInWithOwnerCode: {
+              target: "SignedOut.SigningIn",
+              data: { method: "OwnerCode" },
+              update: {
+                SignedOut: ({ ancestors }) => ({
+                  message: null,
+                  ownerCode: ancestors.SignedOut.ownerCode,
+                }),
               },
             },
             SignInForDevelopment: {
               target: "SignedOut.SigningIn",
               data: { method: "Development" },
               update: {
-                SignedOut: () => ({ message: null }),
+                SignedOut: ({ ancestors }) => ({
+                  message: null,
+                  ownerCode: ancestors.SignedOut.ownerCode,
+                }),
               },
             },
           },
@@ -183,9 +215,10 @@ export const SessionMachine = Machine.make({
         SigningIn: {
           invoke: {
             src: "signIn",
-            input: ({ root, state }) => ({
+            input: ({ root, state, ancestors }) => ({
               method: state.method,
               serverUrl: root.serverUrl,
+              ownerCode: ancestors.SignedOut.ownerCode,
             }),
             onDone: {
               target: "SignedIn",
@@ -195,7 +228,10 @@ export const SessionMachine = Machine.make({
             onFailure: {
               target: "SignedOut.Editing",
               update: {
-                SignedOut: ({ error }) => ({ message: error.message }),
+                SignedOut: ({ ancestors, error }) => ({
+                  message: error.message,
+                  ownerCode: ancestors.SignedOut.ownerCode,
+                }),
               },
             },
           },
@@ -211,6 +247,7 @@ export const SessionMachine = Machine.make({
             target: "SignedOut",
             data: {
               message: "Your session ended. Sign in again to continue.",
+              ownerCode: NoOwnerCode,
             },
           },
           onDone: { stay: true },
@@ -244,7 +281,10 @@ export const SessionMachine = Machine.make({
         SigningOut: {
           invoke: {
             src: "signOut",
-            onDone: { target: "SignedOut", data: { message: null } },
+            onDone: {
+              target: "SignedOut",
+              data: { message: null, ownerCode: NoOwnerCode },
+            },
           },
         },
       },

@@ -14,12 +14,7 @@ import { runSqliteMigrations } from "@mai/sqlite/migrations";
 import { Effect, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  TestServer,
-  devLogin,
-  gitHubAs,
-  remoteServicesFor,
-} from "./harness.ts";
+import { TestServer, devLogin, remoteServicesFor } from "./harness.ts";
 
 const SchemaEntry = Schema.Struct({
   type: Schema.String,
@@ -38,7 +33,6 @@ const InspectableStub = Schema.Struct({
 const Server = TestServer.layer({
   stage: "test",
   devLogin: true,
-  gitHub: gitHubAs(4242),
 });
 
 const nodeMigratedSchema = Effect.gen(function* () {

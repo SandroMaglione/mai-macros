@@ -3,6 +3,8 @@ import {
   RemoteServerFeaturesLayer,
   RemoteServicesLayer,
 } from "@mai/api/client/index";
+import { createHash } from "node:crypto";
+
 import { IssuedCredential } from "@mai/api/http/api";
 import type { ApiScope } from "@mai/api/scopes";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -18,8 +20,13 @@ import {
 import type { Request as MiniflareRequest } from "miniflare";
 import { build } from "rolldown";
 
+import { normalizeOwnerCode } from "../src/owner-code.ts";
+
 export const BaseUrl = "http://mai.test";
-export const OwnerGitHubAccountId = "4242";
+export const TestOwnerCode = "7K3M-Q9XD-4HTP-W2RB-6NYC-8FGJ-5VZA";
+export const TestOwnerCodeHash = createHash("sha256")
+  .update(normalizeOwnerCode(TestOwnerCode))
+  .digest("hex");
 export const OAuthRateLimit = 120;
 
 export const AuthRateLimit = 40;
@@ -41,7 +48,7 @@ export const BundledWorker = await Effect.runPromise(_bundle);
 export interface TestServerOptions {
   readonly stage: "test" | "preview" | "prod";
   readonly devLogin: boolean;
-  readonly gitHub: (request: MiniflareRequest) => Promise<MiniflareResponse>;
+  readonly ownerCodeHash?: string | null;
   readonly expo?: ExpoFake;
   readonly expoAccessToken?: string;
 }
@@ -113,20 +120,6 @@ export class ExpoFake {
   };
 }
 
-export const gitHubAs =
-  (accountId: number) => async (request: MiniflareRequest) => {
-    const url = new URL(request.url);
-    if (url.href === "https://github.com/login/oauth/access_token") {
-      return MiniflareResponse.json({ access_token: "gho_test" });
-    }
-    if (url.href === "https://api.github.com/user") {
-      return request.headers.get("authorization") === "Bearer gho_test"
-        ? MiniflareResponse.json({ id: accountId })
-        : new MiniflareResponse("unauthorized", { status: 401 });
-    }
-    return new MiniflareResponse("blocked in tests", { status: 599 });
-  };
-
 export class TestServer extends Context.Service<
   TestServer,
   {
@@ -157,10 +150,13 @@ export class TestServer extends Context.Service<
                     compatibilityFlags: ["nodejs_compat"],
                     bindings: {
                       MAI_STAGE: options.stage,
-                      OWNER_GITHUB_ACCOUNT_ID: OwnerGitHubAccountId,
-                      GITHUB_CLIENT_ID: "test-client",
-                      GITHUB_CLIENT_SECRET: "test-secret",
                       DEV_LOGIN: String(options.devLogin),
+                      ...(options.ownerCodeHash === null
+                        ? {}
+                        : {
+                            OWNER_CODE_HASH:
+                              options.ownerCodeHash ?? TestOwnerCodeHash,
+                          }),
                       ...(options.expoAccessToken === undefined
                         ? {}
                         : { EXPO_ACCESS_TOKEN: options.expoAccessToken }),
@@ -184,7 +180,11 @@ export class TestServer extends Context.Service<
                     outboundService: (request: MiniflareRequest) =>
                       new URL(request.url).hostname === "exp.host"
                         ? (options.expo ?? new ExpoFake()).handle(request)
-                        : options.gitHub(request),
+                        : Promise.resolve(
+                            new MiniflareResponse("blocked in tests", {
+                              status: 599,
+                            })
+                          ),
                   },
                 ],
               })

@@ -9,6 +9,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+
+import { OwnerCodeHash } from "./src/owner-code.ts";
 
 const DeployedStages = ["prod", "preview"];
 
@@ -43,6 +46,23 @@ export default Alchemy.Stack(
     const oauthRedirectUris = yield* Config.option(
       Config.NonEmptyString("OAUTH_REDIRECT_URIS")
     );
+    const ownerCodeHash = Option.filter(
+      yield* Config.option(Config.Redacted("OWNER_CODE_HASH")),
+      (hash) => Redacted.value(hash).trim() !== ""
+    );
+    if (
+      Option.isSome(ownerCodeHash) &&
+      !Schema.is(OwnerCodeHash)(Redacted.value(ownerCodeHash.value).trim())
+    ) {
+      return yield* Effect.die(
+        "OWNER_CODE_HASH must be the 64 hex characters the owner-code script wrote. Run `pnpm --filter @mai/server owner-code --rotate` to make a new code."
+      );
+    }
+    if (Option.isNone(ownerCodeHash) && !context.dev) {
+      return yield* Effect.die(
+        "OWNER_CODE_HASH is missing. Run `pnpm --filter @mai/server owner-code` once, keep the code it prints, and deploy again. The hash is in apps/server/.env."
+      );
+    }
     const api = yield* Cloudflare.Worker("Api", {
       main: fileURLToPath(new URL("./src/worker.ts", import.meta.url)),
       compatibility: { date: "2026-11-17", flags: ["nodejs_compat"] },
@@ -57,18 +77,15 @@ export default Alchemy.Stack(
           simple: { limit: 60, period: 60 },
         }),
         MAI_STAGE: context.dev ? "dev" : stage,
-        OWNER_GITHUB_ACCOUNT_ID: Config.NonEmptyString(
-          "OWNER_GITHUB_ACCOUNT_ID"
-        ),
-        APP_REDIRECT_URI: Config.NonEmptyString("APP_REDIRECT_URI").pipe(
-          Config.withDefault("mai://auth")
-        ),
-        ...(context.dev
-          ? { DEV_LOGIN: "true" }
-          : {
-              GITHUB_CLIENT_ID: Config.NonEmptyString("GITHUB_CLIENT_ID"),
-              GITHUB_CLIENT_SECRET: Config.Redacted("GITHUB_CLIENT_SECRET"),
-            }),
+        ...(context.dev ? { DEV_LOGIN: "true" } : {}),
+        ...Option.match(ownerCodeHash, {
+          onNone: () => ({}),
+          onSome: (hash) => ({
+            OWNER_CODE_HASH: Redacted.make(
+              Redacted.value(hash).trim().toLowerCase()
+            ),
+          }),
+        }),
         ...Option.match(oauthRedirectUris, {
           onNone: () => ({}),
           onSome: (uris) => ({ OAUTH_REDIRECT_URIS: uris }),

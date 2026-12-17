@@ -28,13 +28,12 @@ export const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).pipe(
 );
 export type Revision = typeof Revision.Type;
 
-export const PkceCodeChallenge = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9_-]{43}$/)
-);
-
-export const PkceCodeVerifier = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9._~-]{43,128}$/)
-);
+export const OwnerCodeInput = Schema.String.check(
+  Schema.isMaxLength(256)
+).annotate({
+  description:
+    "The owner code, as printed by the owner-code script. Case, spaces and dashes do not matter.",
+});
 
 export const CredentialName = Schema.Trim.check(
   Schema.isNonEmpty(),
@@ -73,26 +72,9 @@ export class RevisionState extends Schema.Class<RevisionState>("RevisionState")(
 
 export class AuthApi extends HttpApiGroup.make("auth")
   .add(
-    HttpApiEndpoint.get("githubStart", "/github/start", {
-      query: {
-        code_challenge: PkceCodeChallenge,
-        code_challenge_method: Schema.Literal("S256"),
-        redirect_uri: Schema.String,
-      },
-      error: [RateLimited],
-    }),
-    HttpApiEndpoint.get("githubCallback", "/github/callback", {
-      query: {
-        code: Schema.optional(Schema.String),
-        state: Schema.optional(Schema.String),
-        error: Schema.optional(Schema.String),
-      },
-      error: [RateLimited],
-    }),
-    HttpApiEndpoint.post("token", "/token", {
+    HttpApiEndpoint.post("ownerCode", "/owner-code", {
       payload: Schema.Struct({
-        code: Schema.String,
-        codeVerifier: PkceCodeVerifier,
+        code: OwnerCodeInput,
         deviceName: CredentialName,
       }),
       success: IssuedCredential,

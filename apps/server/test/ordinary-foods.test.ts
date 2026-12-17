@@ -8,13 +8,11 @@ import { Effect, Schema } from "effect";
 import {
   TestServer,
   devLogin,
-  gitHubAs,
   remoteServicesFor,
   responseBody,
 } from "./harness.ts";
 
-const _serverLayer = () =>
-  TestServer.layer({ stage: "test", devLogin: true, gitHub: gitHubAs(4242) });
+const _serverLayer = () => TestServer.layer({ stage: "test", devLogin: true });
 
 const planId = "11111111-1111-4111-8111-111111111111";
 const dateKey = "2026-09-06";

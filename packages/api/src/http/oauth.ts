@@ -108,6 +108,7 @@ export const ConsentDecision = Schema.Struct({
   csrf: Schema.String,
   decision: Schema.Literals(["approve", "deny"]),
   scope: Schema.optional(Schema.String),
+  owner_code: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
 });
 export type ConsentDecision = typeof ConsentDecision.Type;
 

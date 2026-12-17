@@ -22,7 +22,8 @@ The owner's data on Cloudflare: one Worker in front of one SQLite Durable Object
 | `src/activity/`                | Activity summaries and the text of write confirmations.                                                                                                                |
 | `src/mcp/`                     | `/mcp`: the MCP server (Effect `McpServer`), its tools, the owner's day and meal resolution, idempotent tool writes, and the session restore.                          |
 | `src/oauth/`                   | The OAuth authorization server for MCP clients: registration, authorize, consent page, tokens, connections.                                                            |
-| `src/github-login.ts`          | GitHub sign-in helpers shared by the app sign-in and the OAuth authorize step.                                                                                         |
+| `src/services/owner-code.ts`   | Checks the owner code against `OWNER_CODE_HASH` for the app sign-in and the OAuth consent.                                                                             |
+| `scripts/owner-code.ts`        | `pnpm --filter @mai/server owner-code`: makes the owner code once and writes its hash to `.env`.                                                                       |
 | `src/migrations.ts`            | Server-only tables (`mai_server_*`).                                                                                                                                   |
 | `test/`                        | Tests that run the bundled Worker in workerd through Miniflare.                                                                                                        |
 
@@ -33,9 +34,7 @@ All of them except `/health`, `/auth/*`, `/.well-known/*` and `/oauth/*` need `A
 | Endpoint                                                  | Scope         |                                                                                                                                            |
 | --------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /rpc`                                               | per operation | Every domain service operation (`Foods.create`, `MealEntries.listForDay`, ...), and the server features below. Effect RPC over HTTP, JSON. |
-| `GET /auth/github/start`                                  | none          | Starts the GitHub sign-in in the system browser. See [GitHub sign-in](#github-sign-in).                                                    |
-| `GET /auth/github/callback`                               | none          | GitHub returns here. Needs the cookie set by `start`. Redirects to `mai://auth?code=...`, or `?error=access_denied`.                       |
-| `POST /auth/token`                                        | none          | `{ code, codeVerifier, deviceName }`. Exchanges the one-time code (two minutes, single use) for a session token.                           |
+| `POST /auth/owner-code`                                   | none          | `{ code, deviceName }`. Signs the owner in with the owner code and returns a session token. See [Sign-in](#sign-in).                       |
 | `POST /auth/dev-login`                                    | none          | `{ deviceName }`. Local development only, see below.                                                                                       |
 | `POST /auth/logout`                                       | session       | Revokes the calling session.                                                                                                               |
 | `GET /owner/me`                                           | read          | The caller and the stored time zone.                                                                                                       |
@@ -48,8 +47,8 @@ All of them except `/health`, `/auth/*`, `/.well-known/*` and `/oauth/*` need `A
 | `GET /.well-known/oauth-protected-resource`, `.../mcp`    | none          | Protected resource metadata (RFC 9728) for `/mcp`.                                                                                         |
 | `GET /.well-known/oauth-authorization-server`             | none          | Authorization server metadata (RFC 8414).                                                                                                  |
 | `POST /oauth/register`                                    | none          | Dynamic client registration (RFC 7591). See [OAuth for Claude](#oauth-for-claude).                                                         |
-| `GET /oauth/authorize`                                    | none          | Starts an authorization: checks the client, redirect URI, PKCE and resource, then signs the owner in with GitHub.                          |
-| `GET`, `POST /oauth/consent`                              | none          | The consent page and the owner's decision (cookie-bound, CSRF-protected).                                                                  |
+| `GET /oauth/authorize`                                    | none          | Starts an authorization: checks the client, redirect URI, PKCE and resource, then shows the consent page.                                  |
+| `GET`, `POST /oauth/consent`                              | none          | The consent page and the owner's decision (cookie-bound, CSRF-protected, approved with the owner code).                                    |
 | `POST /oauth/token`                                       | none          | `authorization_code` and `refresh_token` grants, form-encoded.                                                                             |
 | `GET /owner/connections`, `DELETE /owner/connections/:id` | session       | List the OAuth connections (client name, scope, created, last used) and revoke one.                                                        |
 | `GET /sync/socket`                                        | read          | A WebSocket. Sends `{"_tag":"Revision","revision":n}` on connect and after every write.                                                    |
@@ -126,15 +125,15 @@ Never offered, under any scope: imports and resets, meal plans and targets, food
 Claude's apps connect to a remote MCP server as a custom connector and authorize with OAuth 2.1. The server is its own authorization server, built with Effect `HttpApi` (`OAuthApi` and `ConnectionsApi` in `@mai/api/http/oauth`, handlers in `src/oauth/`). It follows the MCP authorization specification (2025-11-25 and 2026-07-28).
 
 1. **Discovery.** The `401` from `/mcp` points to `/.well-known/oauth-protected-resource/mcp`. That document names this origin as the authorization server, and `/.well-known/oauth-authorization-server` lists the endpoints, S256 as the only PKCE method, public clients only, and the `iss` response parameter.
-2. **Registration** (`POST /oauth/register`, RFC 7591). Every client is public (`token_endpoint_auth_method: none`). It may register at most 5 redirect URIs, and each must be on the allow-list: `OAUTH_REDIRECT_URIS` (default `https://claude.ai/api/mcp/auth_callback`), or a loopback `http://localhost`, `127.0.0.1` or `[::1]` URI on any port (for Claude Code and local tools). At most 20 clients wait for approval at a time: a new registration replaces the oldest waiting one, except a client whose request the owner has already signed in for. An unapproved client expires after 24 hours. A registration gives no access by itself.
+2. **Registration** (`POST /oauth/register`, RFC 7591). Every client is public (`token_endpoint_auth_method: none`). It may register at most 5 redirect URIs, and each must be on the allow-list: `OAUTH_REDIRECT_URIS` (default `https://claude.ai/api/mcp/auth_callback`), or a loopback `http://localhost`, `127.0.0.1` or `[::1]` URI on any port (for Claude Code and local tools). At most 20 clients wait for approval at a time: a new registration replaces the oldest waiting one, and a client whose consent page is open is replaced last. An unapproved client expires after 24 hours. A registration gives no access by itself.
 3. **Authorize** (`GET /oauth/authorize`). The client id and the redirect URI must match a registration exactly (loopback ignores the port), or the server shows an error page and does not redirect. The rest is checked next:
    - `response_type=code`;
    - PKCE with `code_challenge_method=S256`;
    - a `resource`, if given, equal to `<origin>/mcp`.
 
-   Failures redirect back with `error` and the client's `state`. The request is stored for 10 minutes and bound to the browser with the `__Host-mai-oauth` cookie. Then the owner signs in with the same GitHub flow as the app; under `alchemy dev` without a GitHub app, the development login stands in.
+   Failures redirect back with `error` and the client's `state`. The request is stored for 10 minutes and bound to the browser with the `__Host-mai-oauth` cookie, and the browser goes on to the consent page. Without `OWNER_CODE_HASH` the server shows an error page instead, except under `alchemy dev` with the development login, where approving needs no code.
 
-4. **Consent** (`/oauth/consent`). The page names the client (its own claim), its client id, the address it returns to, and what each choice allows. The owner chooses `agent` (the default) or `read`; `log` and `admin` are never offered. The form carries a CSRF token, and its hash is stored. A decision needs the cookie, the token, a same-origin `Origin` if one is sent, and the GitHub sign-in. The page is sent with:
+4. **Consent** (`/oauth/consent`). The page names the client (its own claim), its client id, the address it returns to, and what each choice allows. The owner chooses `agent` (the default) or `read`; `log` and `admin` are never offered. Next to the choice is the owner code field (a password input, `autocomplete="off"`). The form carries a CSRF token, and its hash is stored. An approval needs the cookie, the token, a same-origin `Origin` if one is sent, and the owner code; a denial needs no code. The code is checked like the app sign-in: hashed, compared in constant time, and a wrong or missing code counts as a failed authentication. A wrong code shows the page again with a new CSRF token and issues nothing; the request stays open until it expires. The page is sent with:
    - a `Content-Security-Policy` that has `frame-ancestors 'none'` and limits `form-action` to this origin and the redirect target;
    - `X-Frame-Options: DENY`, `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 
@@ -150,7 +149,7 @@ The client metadata document (CIMD) flow is not implemented, and the metadata sa
 
 These steps were not tried against the real Claude apps; the tests drive the same flow with their own client.
 
-- **Claude on the web or desktop.** In Settings → Connectors, choose _Add custom connector_, name it Mai, and enter `https://<worker host>/mcp`. Leave the OAuth client id and secret empty: Claude registers itself. Choose _Connect_, sign in with GitHub as the owner, check the client and the return address on the consent page, keep `agent` (or choose `read`), and approve. Revoke it later from the app or with `DELETE /owner/connections/:id`.
+- **Claude on the web or desktop.** In Settings → Connectors, choose _Add custom connector_, name it Mai, and enter `https://<worker host>/mcp`. Leave the OAuth client id and secret empty: Claude registers itself. Choose _Connect_, check the client and the return address on the consent page, keep `agent` (or choose `read`), enter the owner code, and approve. Revoke it later from the app or with `DELETE /owner/connections/:id`.
 - **Claude Code with a token.** Create an `agent` token from a session (`POST /owner/tokens` with `{ "name": "Claude Code", "scope": "agent" }`), then:
 
   ```sh
@@ -168,34 +167,26 @@ These steps were not tried against the real Claude apps; the tests drive the sam
 - **No predefined foods.** A new database has no foods: every food was added by the owner in the app or by an agent over MCP. Migration `012-ordinary-foods` and the backup import both remove the old predefined foods (`origin: "app-default"`) that no meal entry uses, keep the used ones as ordinary foods, and fold their nutrition corrections into their values, so every day's totals stay the same. The import does it whatever client sends the file, because a phone database or backup from before brings the predefined foods back.
 - **Scopes.** `read` < `agent` < `log` < `admin`. Each RPC is annotated with the scope it needs; an operation without one needs `admin`.
 - **One write seam.** `Writes.run` wraps every write in one transaction, compares `total_changes()` before and after, and when rows changed bumps the revision in that transaction and runs the `WriteHooks`: `inTransaction` (the activity log) and `afterCommit` (notify sockets, write-confirmation push). The RPC middleware `RpcWriteSeam` sends every non-read operation through it, and so does the import.
-- **Credentials.** Tokens are `mai_<id>_<secret>`. The server keeps the SHA-256 of the secret, compares it in constant time, and never logs it. Sessions last 180 days; API tokens last until revoked; OAuth connection access tokens last 1 hour. Revoking a credential closes its sockets.
-- **GitHub sign-in for a native app.** The app opens the system browser with a PKCE S256 challenge. GitHub's code is exchanged on the server, the account id is checked against `OWNER_GITHUB_ACCOUNT_ID`, and the app receives a one-time code on `mai://auth`, which only the matching verifier turns into a session. The sign-in is bound to the browser that started it with a `__Host-` cookie, so a sign-in link started by someone else cannot finish in the owner's browser.
-- **Exact paths.** The Durable Object's router matches paths exactly: case-sensitive, no merging of duplicate slashes, no decoding of percent-escapes (only one trailing slash is ignored, as the RPC client posts to `/rpc/`). The Worker compares the same exact path, so `/Auth/token`, `//auth/token` and `/%61uth/token` are not the sign-in routes; they are 404s.
+- **Credentials.** Tokens are `mai_<id>_<secret>`. The server keeps the SHA-256 of the secret, compares it in constant time, and never logs it. Sessions and API tokens last until revoked (a phone's session ends when it signs out or is signed out in Settings → Account); OAuth connection access tokens last 1 hour. Revoking a credential closes its sockets.
+- **An owner code, not an identity provider.** There is one owner, who does everything from the phone. A random code of 140 bits made once at setup signs the phone in and approves MCP connections, with no browser redirect and no third-party account. The server keeps only its SHA-256 as a Worker secret, so neither the repository, the deploy state nor the database holds the code. The code does not change with deploys; rotating it is deliberate (`owner-code --rotate`) and does not end existing sessions or connections.
+- **Exact paths.** The Durable Object's router matches paths exactly: case-sensitive, no merging of duplicate slashes, no decoding of percent-escapes (only one trailing slash is ignored, as the RPC client posts to `/rpc/`). The Worker compares the same exact path, so `/Auth/owner-code`, `//auth/owner-code` and `/%61uth/owner-code` are not the sign-in routes; they are 404s.
 - **No CORS.** The app and agents are not browsers, so the server sends no CORS headers.
 - **Time zone.** The app reports its IANA zone (`PUT /owner/time-zone`); `EventTrackingTimeZone` reads it, so "today" follows the owner between Italy, Japan and New Zealand. Until one is reported, the server uses UTC.
 
-## GitHub sign-in
+## Sign-in
 
-The app owns the PKCE pair and talks to the server only through the system browser and one JSON request.
+The app asks for the server address and the owner code, and sends one request:
 
-1. The app generates a PKCE `code_verifier` (43 to 128 characters of `[A-Za-z0-9-._~]`) and its `code_challenge` = base64url(SHA-256(verifier)), without padding.
-2. The app opens, in an in-app system browser session (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android, `expo-web-browser`'s `openAuthSessionAsync` in Expo), as a top-level GET navigation:
+```
+POST <server>/auth/owner-code
+{ "code": "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX", "deviceName": "<name>" }
+```
 
-   ```
-   <server>/auth/github/start?code_challenge=<challenge>&code_challenge_method=S256&redirect_uri=mai%3A%2F%2Fauth
-   ```
+The answer is `{ "token": "mai_...", "credential": { ... } }`: a `session` credential with the `admin` scope and `expiresAt: null`. It lasts until it is revoked: signing out on the phone (`POST /auth/logout`), or signing the device out in Settings → Account (`DELETE /owner/tokens/:id`). Revoking it closes its sockets and drops its push devices.
 
-   `redirect_uri` must equal `APP_REDIRECT_URI` (default `mai://auth`), or the server answers 400. The server stores the login for 10 minutes, answers `302` to `https://github.com/login/oauth/authorize?client_id=...&redirect_uri=<server>/auth/github/callback&state=<state>&allow_signup=false`, and sets the cookie `__Host-mai-login` (`Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600`).
-
-3. GitHub sends the same browser to `<server>/auth/github/callback?code=...&state=...`. The browser sends the cookie back. The server finds the login only when the `state` and the cookie both match the ones `start` issued, then exchanges GitHub's code, checks the account id, clears the cookie and answers `302` to:
-   - `mai://auth?code=<one-time code>` for the owner;
-   - `mai://auth?error=access_denied` for any other GitHub account, or when the GitHub exchange fails.
-
-   Without the cookie (a link opened in another browser, or a login older than 10 minutes), the callback answers `400` with a plain-text page and does not redirect to the app.
-
-4. The browser session returns the `mai://auth?...` URL to the app. The app sends `POST <server>/auth/token` with `{ "code": "<one-time code>", "codeVerifier": "<verifier>", "deviceName": "<name>" }` and receives `{ "token": "mai_...", "credential": { ... } }`. The code lasts two minutes, works once, and only with the verifier whose challenge started the login; otherwise the answer is `401` with `{ "_tag": "Unauthenticated" }`.
-
-The start and the callback must run in the same browser session, because the cookie is what ties them together. Opening `start` with a plain HTTP client and then handing the GitHub URL to a browser does not work.
+- **The code.** 28 characters of Crockford base32 in groups of four, 140 bits from a secure random source. The server ignores case, spaces and dashes, and reads `O` as `0` and `I` or `L` as `1`, so it can be typed on a phone or pasted from a password manager.
+- **The check.** The server normalizes the code, hashes it with SHA-256 and compares the hash with `OWNER_CODE_HASH` in constant time. A wrong code, an empty one, or any code when no hash is set, answers `401` with `{ "_tag": "Unauthenticated" }` and counts as a failed authentication, so 20 in a minute block the address (see [Abuse limits](#abuse-limits)). `/auth/*` is also under the Worker's per-address `AUTH_THROTTLE`.
+- **Rotation.** `pnpm --filter @mai/server owner-code --rotate` and a deploy replace the code. Sessions, API tokens and connections made with the old code keep working until they are revoked.
 
 ## Abuse limits
 
@@ -211,7 +202,7 @@ The start and the callback must run in the same browser session, because the coo
 Local development needs no Cloudflare account and no secrets.
 
 ```sh
-cp apps/server/.env.example apps/server/.env   # set OWNER_GITHUB_ACCOUNT_ID
+cp apps/server/.env.example apps/server/.env
 pnpm --filter @mai/server dev:local             # http://localhost:8787
 ```
 
@@ -222,7 +213,7 @@ curl -X POST localhost:8787/auth/dev-login \
   -H 'content-type: application/json' -d '{"deviceName":"Laptop"}'
 ```
 
-returns a session token. The development login works only when `DEV_LOGIN` is set and `MAI_STAGE` is `dev` or `test`; it is refused in `prod`, `preview` and any other stage, and the stack never sets `DEV_LOGIN` outside `alchemy dev`.
+returns a session token. The development login works only when `DEV_LOGIN` is set and `MAI_STAGE` is `dev` or `test`; it is refused in `prod`, `preview` and any other stage, and the stack never sets `DEV_LOGIN` outside `alchemy dev`. When `apps/server/.env` has an `OWNER_CODE_HASH`, `alchemy dev` passes it too, and the owner code signs in locally as well.
 
 To load sample data, generate a backup and import it:
 
@@ -232,7 +223,7 @@ curl -X POST localhost:8787/sync/import -H "authorization: Bearer $TOKEN" \
   -H 'content-type: application/octet-stream' --data-binary @/tmp/seed.json
 ```
 
-Tests run the same Worker in workerd through Miniflare, with GitHub and Expo replaced by stubs (`gitHubAs`, `ExpoFake`). The test Durable Object `InspectableMaiData` takes its time from the test and records its alarm instead of scheduling it, so reminder tests set the clock and fire the alarm:
+Tests run the same Worker in workerd through Miniflare, with a fixed test owner code (`TestOwnerCode` in `test/harness.ts`) and Expo replaced by a stub (`ExpoFake`). `test/owner-code.test.ts` runs the owner-code script against files in a temporary directory. The test Durable Object `InspectableMaiData` takes its time from the test and records its alarm instead of scheduling it, so reminder tests set the clock and fire the alarm:
 
 ```sh
 pnpm --filter @mai/server test
@@ -240,23 +231,37 @@ pnpm --filter @mai/server test
 
 ## Configuration and secrets
 
-Set them in `apps/server/.env` (see [`.env.example`](./.env.example)) or in the environment of the deploy.
+Set them in `apps/server/.env` (see [`.env.example`](./.env.example)) or in the environment of the deploy. The owner code itself is never stored anywhere but your password manager.
 
-| Name                      | Where            | Required | Meaning                                                                                                                                             |
-| ------------------------- | ---------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OWNER_GITHUB_ACCOUNT_ID` | binding          | always   | Numeric id of the only GitHub account that may sign in.                                                                                             |
-| `GITHUB_CLIENT_ID`        | binding          | deploy   | The GitHub OAuth app. Its callback URL is `https://<worker host>/auth/github/callback`.                                                             |
-| `GITHUB_CLIENT_SECRET`    | secret           | deploy   | The OAuth app's secret, stored as a Worker secret.                                                                                                  |
-| `APP_REDIRECT_URI`        | binding          | no       | Where sign-in returns in the app. Default `mai://auth`.                                                                                             |
-| `EXPO_ACCESS_TOKEN`       | secret           | no       | Expo push access token, needed when "Enhanced Security for Push Notifications" is on.                                                               |
-| `MAI_STAGE`               | set by the stack |          | `prod`, `preview`, or `dev` under `alchemy dev`.                                                                                                    |
-| `DEV_LOGIN`               | set by the stack |          | `true` only under `alchemy dev`.                                                                                                                    |
-| `DATA`                    | set by the stack |          | The `MaiData` Durable Object namespace (SQLite).                                                                                                    |
-| `AUTH_THROTTLE`           | set by the stack |          | Rate limit for requests without a well-formed bearer token: 20 a minute per IP address.                                                             |
-| `OAUTH_THROTTLE`          | set by the stack |          | Rate limit for OAuth discovery, registration, token and unauthenticated `/mcp`: 60 a minute per IP address and class.                               |
-| `OAUTH_REDIRECT_URIS`     | binding          | no       | Comma-separated `https` redirect URIs that MCP clients may register. Default `https://claude.ai/api/mcp/auth_callback`. Loopback is always allowed. |
+| Name                  | Where            | Required | Meaning                                                                                                                                             |
+| --------------------- | ---------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OWNER_CODE_HASH`     | secret           | deploy   | SHA-256 (64 hex characters) of the owner code. Written by `pnpm --filter @mai/server owner-code`; never by hand. The deploy fails without it.       |
+| `EXPO_ACCESS_TOKEN`   | secret           | no       | Expo push access token, needed when "Enhanced Security for Push Notifications" is on.                                                               |
+| `MAI_STAGE`           | set by the stack |          | `prod`, `preview`, or `dev` under `alchemy dev`.                                                                                                    |
+| `DEV_LOGIN`           | set by the stack |          | `true` only under `alchemy dev`.                                                                                                                    |
+| `DATA`                | set by the stack |          | The `MaiData` Durable Object namespace (SQLite).                                                                                                    |
+| `AUTH_THROTTLE`       | set by the stack |          | Rate limit for requests without a well-formed bearer token: 20 a minute per IP address.                                                             |
+| `OAUTH_THROTTLE`      | set by the stack |          | Rate limit for OAuth discovery, registration, token and unauthenticated `/mcp`: 60 a minute per IP address and class.                               |
+| `OAUTH_REDIRECT_URIS` | binding          | no       | Comma-separated `https` redirect URIs that MCP clients may register. Default `https://claude.ai/api/mcp/auth_callback`. Loopback is always allowed. |
 
 Request bodies are limited to 1 MiB, and 32 MiB for `/sync/import`; see [Abuse limits](#abuse-limits).
+
+## First setup
+
+Once, before the first deploy:
+
+```sh
+cp apps/server/.env.example apps/server/.env    # if there is no .env yet
+pnpm --filter @mai/server owner-code             # prints the owner code once
+```
+
+1. **Keep the code.** The script prints the owner code once and writes only its hash to `apps/server/.env` as `OWNER_CODE_HASH`. Save the code in a password manager right away; it cannot be shown again. Running the script again refuses to replace an existing hash; `--rotate` replaces it on purpose.
+2. **Deploy** (below). Alchemy reads `OWNER_CODE_HASH` from `.env` and stores it as a Worker secret. Later deploys keep the same hash, so the code stays the same.
+3. **Sign in on the phone.** Open Mai, enter the server address (`https://<worker host>`) and the owner code, and choose _Sign in_. The phone stays signed in until you sign it out.
+4. **Upload the phone's data.** After the first sign-in the app offers to upload the data recorded on the phone before the server existed. Accept it once.
+5. **Connect the Claude app.** In Claude, Settings → Connectors → _Add custom connector_, enter `https://<worker host>/mcp`, choose _Connect_, and approve on the consent page with the same owner code (see [Connecting Claude](#connecting-claude)).
+
+Keep `apps/server/.env` on the machine you deploy from. If it is lost, run `owner-code --rotate`, save the new code and deploy again; existing sessions and connections keep working.
 
 ## Deploying
 
@@ -268,4 +273,4 @@ pnpm --filter @mai/server deploy:preview  # a workers.dev preview
 pnpm --filter @mai/server deploy          # prod
 ```
 
-Only the `prod` and `preview` stages deploy; any other stage fails before touching the account. The first deploy creates the Worker, the `MaiData` SQLite class and the rate limit. Then sign in once from the app (or create an API token from a session) and import a backup from the phone.
+Only the `prod` and `preview` stages deploy; any other stage fails before touching the account. A deploy without `OWNER_CODE_HASH` fails before touching the account; see [First setup](#first-setup). The first deploy creates the Worker, the `MaiData` SQLite class, the rate limits and the `OWNER_CODE_HASH` secret. Then sign in from the app with the owner code and upload the phone's data.

@@ -7,7 +7,6 @@ import { DateTime, Effect } from "effect";
 import {
   TestServer,
   devLogin,
-  gitHubAs,
   remoteServicesFor,
   requestJson,
   responseBody,
@@ -16,7 +15,6 @@ import {
 const Server = TestServer.layer({
   stage: "test",
   devLogin: true,
-  gitHub: gitHubAs(4242),
 });
 
 describe("owner time zone", () => {

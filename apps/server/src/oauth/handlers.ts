@@ -14,15 +14,9 @@ import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { ServerConfig } from "../config.ts";
-import {
-  LoginCookie,
-  LoginCookieOptions,
-  OAuthLoginPrefix,
-  gitHubAuthorizeUrl,
-  originOf,
-  withQuery,
-} from "../github-login.ts";
-import { Logins } from "../services/logins.ts";
+import { ClientAddressHeader } from "../limits.ts";
+import { OwnerCode } from "../services/owner-code.ts";
+import { originOf, withQuery } from "../urls.ts";
 import { OAuthConfig, isLoopbackRedirect } from "./config.ts";
 import { consentPage, messagePage } from "./pages.ts";
 import { OAuthStore, parseRequestedScope } from "./store.ts";
@@ -83,7 +77,9 @@ export const OAuthHandlers = HttpApiBuilder.group(
     const config = yield* ServerConfig;
     const oauthConfig = yield* OAuthConfig;
     const store = yield* OAuthStore;
-    const logins = yield* Logins;
+    const ownerCode = yield* OwnerCode;
+    const ownerCodeNeeded =
+      Option.isSome(config.ownerCodeHash) || !config.devLoginEnabled;
     return handlers.handleAll({
       protectedResource: ({ request }) =>
         Effect.succeed(_protectedResource(originOf(request))),
@@ -185,11 +181,10 @@ export const OAuthHandlers = HttpApiBuilder.group(
               description: `This server issues tokens only for ${resource}.`,
             });
           }
-          const gitHubApp = config.gitHubApp;
-          if (Option.isNone(gitHubApp) && !config.devLoginEnabled) {
+          if (Option.isNone(config.ownerCodeHash) && ownerCodeNeeded) {
             return messagePage({
               title: "Sign-in is not set up",
-              message: "This server has no GitHub sign-in configured.",
+              message: "This server has no owner code configured.",
               status: 503,
             });
           }
@@ -200,43 +195,17 @@ export const OAuthHandlers = HttpApiBuilder.group(
             state: query.state ?? null,
             requestedScope: parseRequestedScope(query.scope),
             resource,
-            ownerVerified: Option.isNone(gitHubApp),
-          });
-          if (Option.isNone(gitHubApp)) {
-            return yield* HttpServerResponse.redirect(
-              withQuery({
-                base: `${origin}${OAuthConsentPath}`,
-                query: { request: started.requestId },
-              })
-            ).pipe(
-              HttpServerResponse.setCookie(
-                RequestCookie,
-                started.browserBinding,
-                { ...RequestCookieOptions, maxAge: "10 minutes" }
-              )
-            );
-          }
-          const login = yield* logins.start({
-            codeChallenge: "",
-            redirectUri: `${OAuthLoginPrefix}${started.requestId}`,
           });
           return yield* HttpServerResponse.redirect(
-            gitHubAuthorizeUrl({
-              clientId: gitHubApp.value.clientId,
-              request,
-              state: login.state,
+            withQuery({
+              base: `${origin}${OAuthConsentPath}`,
+              query: { request: started.requestId },
             })
           ).pipe(
             HttpServerResponse.setCookie(
               RequestCookie,
               started.browserBinding,
               { ...RequestCookieOptions, maxAge: "10 minutes" }
-            ),
-            Effect.flatMap(
-              HttpServerResponse.setCookie(LoginCookie, login.browserBinding, {
-                ...LoginCookieOptions,
-                maxAge: "10 minutes",
-              })
             )
           );
         }).pipe(Effect.orDie),
@@ -259,12 +228,10 @@ export const OAuthHandlers = HttpApiBuilder.group(
             });
           }
           return consentPage({
-            requestId: view.value.request.id,
-            csrf: view.value.csrf,
-            clientName: view.value.client.clientName,
-            clientId: view.value.client.clientId,
-            redirectUri: view.value.request.redirectUri,
-            defaultScope: view.value.request.requestedScope,
+            view: view.value,
+            scope: view.value.request.requestedScope,
+            ownerCodeNeeded,
+            error: null,
           });
         }).pipe(Effect.orDie),
       decide: ({ payload, request }) =>
@@ -285,14 +252,33 @@ export const OAuthHandlers = HttpApiBuilder.group(
           }
           const scope: ConnectionScope =
             payload.scope === "read" ? "read" : "agent";
+          const approve = payload.decision === "approve";
+          const ownerVerified =
+            approve &&
+            (ownerCodeNeeded
+              ? yield* ownerCode.verify({
+                  code: payload.owner_code ?? "",
+                  clientAddress:
+                    request.headers[ClientAddressHeader] ?? "unknown",
+                })
+              : true);
           const decision = yield* store.decide({
             requestId: payload.request,
             browserBinding,
             csrf: payload.csrf,
-            approve: payload.decision === "approve",
+            approve,
+            ownerVerified,
             scope,
             issuer: origin,
           });
+          if (decision._tag === "OwnerCodeWrong") {
+            return consentPage({
+              view: decision.view,
+              scope,
+              ownerCodeNeeded,
+              error: "The owner code is wrong. Check it and try again.",
+            });
+          }
           if (decision._tag === "Refused") {
             return messagePage({
               title: "Not approved",
