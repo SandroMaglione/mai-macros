@@ -50,7 +50,7 @@ const _page = (options: {
         "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${options.formTarget === "" ? "" : ` ${options.formTarget}`}; frame-ancestors 'none'; base-uri 'none'`,
         "x-frame-options": "DENY",
         "cache-control": "no-store",
-        "referrer-policy": "no-referrer",
+        "referrer-policy": "same-origin",
         "x-content-type-options": "nosniff",
       },
     }
