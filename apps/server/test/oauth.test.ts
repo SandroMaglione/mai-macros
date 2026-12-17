@@ -39,6 +39,12 @@ const Server = TestServer.layer({
 });
 
 const ClaudeCallback = "https://claude.ai/api/mcp/auth_callback";
+const ChatGptCallback =
+  "https://chatgpt.com/connector/oauth/invented-callback-id-0123";
+const ChatGptLegacyCallback =
+  "https://chatgpt.com/connector_platform_oauth_redirect";
+const CursorCallback = "cursor://anysphere.cursor-retrieval/oauth/mai/callback";
+const VsCodeCallback = "vscode://vscode.github-authentication/did-authenticate";
 const McpResource = `${BaseUrl}/mcp`;
 const CodeVerifier =
   "an-invented-pkce-verifier-for-the-oauth-tests-0123456789-abcdef";
@@ -320,9 +326,17 @@ describe("oauth for MCP clients", () => {
           authorization_endpoint: `${BaseUrl}/oauth/authorize`,
           token_endpoint: `${BaseUrl}/oauth/token`,
           registration_endpoint: `${BaseUrl}/oauth/register`,
+          response_types_supported: ["code"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
           code_challenge_methods_supported: ["S256"],
           token_endpoint_auth_methods_supported: ["none"],
+          scopes_supported: ["agent", "read"],
+          authorization_response_iss_parameter_supported: true,
         });
+        const suffixedServer = yield* _get({
+          path: "/.well-known/oauth-authorization-server/mcp",
+        }).pipe(Effect.flatMap(responseBody(AuthorizationServerMetadata)));
+        expect(suffixedServer).toEqual(server);
 
         const client = yield* _registered([ClaudeCallback]);
         expect(client.client_id).toMatch(/^mai_client_/);
@@ -525,14 +539,170 @@ describe("oauth for MCP clients", () => {
         const redirect = _location(denied);
         expect(redirect.host).toBe("127.0.0.1:50123");
         expect(redirect.searchParams.get("error")).toBe("access_denied");
+        expect(redirect.searchParams.get("iss")).toBe(BaseUrl);
         expect(redirect.searchParams.get("code")).toBeNull();
+      }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect("registers the redirect URIs of any MCP client", () =>
+    Effect.gen(function* () {
+      const accepted = yield* Effect.forEach(
+        [
+          [ChatGptCallback, ChatGptLegacyCallback],
+          [CursorCallback],
+          [
+            VsCodeCallback,
+            "http://127.0.0.1:33418",
+            "https://vscode.dev/redirect",
+          ],
+          ["com.example.mcp-client:/oauth2redirect"],
+          ["http://localhost:6274/oauth/callback", "http://[::1]:8080/cb"],
+        ],
+        (redirectUris) =>
+          _register({ redirectUris }).pipe(
+            Effect.map((response) => response.status)
+          )
+      );
+      expect(accepted).toEqual([201, 201, 201, 201, 201]);
+    }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect(
+    "refuses redirect URIs a browser runs itself or that hide where they go",
+    () =>
+      Effect.gen(function* () {
+        const refused = yield* Effect.forEach(
+          [
+            "javascript:alert(1)",
+            "JavaScript://claude.ai/%0aalert(1)",
+            "data:text/html,hello",
+            "file:///etc/passwd",
+            "vbscript:msgbox",
+            "http://example.com/callback",
+            "http://localhost.example.com/callback",
+            "https://claude.ai/api/mcp/auth_callback#fragment",
+            "https://claude.ai/api/mcp/auth_callback#",
+            "https://user:secret@claude.ai/callback",
+            "https://claude.ai@attacker.example/callback",
+            "http://user@127.0.0.1:3000/callback",
+            "cursor://anysphere.cursor-retrieval/callback#x",
+            "https://claude.ai/a b",
+            "not a uri",
+            "cursor:",
+          ],
+          (uri) =>
+            _register({ redirectUris: [uri] }).pipe(
+              Effect.flatMap((response) =>
+                _oauthError(response).pipe(
+                  Effect.map((error) => ({
+                    uri,
+                    status: response.status,
+                    error,
+                  }))
+                )
+              )
+            )
+        );
+        refused.forEach((result) =>
+          expect(result).toEqual({
+            uri: result.uri,
+            status: 400,
+            error: "invalid_redirect_uri",
+          })
+        );
+        const tooMany = yield* _register({
+          redirectUris: Array.from(
+            { length: 6 },
+            (_, index) => `https://chatgpt.com/connector/oauth/cb-${index}`
+          ),
+        });
+        expect(tooMany.status).toBe(400);
+      }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect(
+    "connects an https client and names its host on the consent page",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* _registered([ChatGptCallback]);
+        const page = yield* _consentPage({
+          clientId: client.client_id,
+          redirectUri: ChatGptCallback,
+        });
+        expect(page.consent.status).toBe(200);
+        const policy =
+          page.consent.headers.get("content-security-policy") ?? "";
+        expect(policy).toMatch(/form-action 'self' https:\/\/chatgpt\.com;/);
+        expect(policy).toMatch(/frame-ancestors 'none'/);
+        expect(page.consent.headers.get("referrer-policy")).toBe("no-referrer");
+        expect(page.html).toMatch(
+          /access goes to the website<\/p>\n<p class="target">chatgpt\.com<\/p>/
+        );
+        expect(page.html).toContain(ChatGptCallback);
+        expect(page.html).toMatch(/That name is the app's own claim/);
+
+        const decided = yield* _decide(page);
+        expect(decided.status).toBe(303);
+        const redirect = _location(decided);
+        expect(`${redirect.origin}${redirect.pathname}`).toBe(ChatGptCallback);
+        expect(redirect.searchParams.get("iss")).toBe(BaseUrl);
+        expect(redirect.searchParams.get("state")).toBe("invented-state-123");
+        const tokens = yield* _exchange({
+          code: redirect.searchParams.get("code") ?? "",
+          clientId: client.client_id,
+          redirectUri: ChatGptCallback,
+        }).pipe(Effect.flatMap(responseBody(TokenResponse)));
+        expect(yield* _mcpStatus(tokens.access_token)).toBe(200);
+      }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect(
+    "connects an app with its own scheme and names the scheme on the consent page",
+    () =>
+      Effect.gen(function* () {
+        const session = yield* devLogin;
+        const client = yield* _registered([CursorCallback]);
+        const page = yield* _consentPage({
+          clientId: client.client_id,
+          redirectUri: CursorCallback,
+        });
+        expect(page.consent.status).toBe(200);
+        expect(page.consent.headers.get("content-security-policy")).toMatch(
+          /form-action 'self' cursor:;/
+        );
+        expect(page.html).toMatch(
+          /opens links starting with<\/p>\n<p class="target">cursor:<\/p>/
+        );
+
+        const decided = yield* _decide(page);
+        expect(decided.status).toBe(303);
+        const location = decided.headers.get("location") ?? "";
+        expect(location.startsWith(`${CursorCallback}?`)).toBe(true);
+        const redirect = new URL(location);
+        expect(redirect.searchParams.get("iss")).toBe(BaseUrl);
+        const tokens = yield* _exchange({
+          code: redirect.searchParams.get("code") ?? "",
+          clientId: client.client_id,
+          redirectUri: CursorCallback,
+        }).pipe(Effect.flatMap(responseBody(TokenResponse)));
+        expect(yield* _mcpStatus(tokens.access_token)).toBe(200);
+
+        const connections = yield* requestJson({
+          path: "/owner/connections",
+          method: "GET",
+          token: session,
+          body: null,
+        }).pipe(Effect.flatMap(responseBody(Schema.Array(ConnectionSummary))));
+        expect(
+          connections.map((connection) => connection.redirectHost)
+        ).toEqual(["cursor:"]);
       }).pipe(Effect.scoped, Effect.provide(Server))
   );
 
   it.effect("refuses clients and requests that do not follow the rules", () =>
     Effect.gen(function* () {
       const notAllowed = yield* _register({
-        redirectUris: ["https://attacker.example/callback"],
+        redirectUris: ["http://attacker.example/callback"],
       });
       expect(notAllowed.status).toBe(400);
       expect(yield* _oauthError(notAllowed)).toBe("invalid_redirect_uri");
@@ -569,6 +739,7 @@ describe("oauth for MCP clients", () => {
       expect(_location(noPkce).searchParams.get("state")).toBe(
         "invented-state-123"
       );
+      expect(_location(noPkce).searchParams.get("iss")).toBe(BaseUrl);
       const plainPkce = yield* _get({
         path: _authorizePath({ ...query, code_challenge_method: "plain" }),
       });
@@ -585,6 +756,7 @@ describe("oauth for MCP clients", () => {
       expect(_location(wrongResource).searchParams.get("error")).toBe(
         "invalid_target"
       );
+      expect(_location(wrongResource).searchParams.get("iss")).toBe(BaseUrl);
 
       const page = yield* _consentPage({
         clientId: client.client_id,

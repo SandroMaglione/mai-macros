@@ -15,6 +15,8 @@ export const McpProtectedResourceMetadataPath = `${ProtectedResourceMetadataPath
 export const AuthorizationServerMetadataPath =
   "/.well-known/oauth-authorization-server";
 
+export const McpAuthorizationServerMetadataPath = `${AuthorizationServerMetadataPath}${McpPath}`;
+
 export const OAuthAuthorizePath = "/oauth/authorize";
 
 export const OAuthConsentPath = "/oauth/consent";
@@ -164,7 +166,8 @@ export class ConnectionSummary extends Schema.Class<ConnectionSummary>(
       "The name the client gave when it registered. It is the client's own claim.",
   }),
   redirectHost: Schema.String.annotate({
-    description: "Where the client received the authorization code.",
+    description:
+      "Where the client received the authorization code: the host of an https or loopback redirect URI, or the scheme, such as cursor:, of an app's own redirect URI.",
   }),
   scope: ConnectionScope,
   createdAt: Schema.Int,
@@ -191,6 +194,11 @@ export class OAuthApi extends HttpApiGroup.make("oauth").add(
     success: AuthorizationServerMetadata,
     error: [RateLimited],
   }),
+  HttpApiEndpoint.get(
+    "mcpAuthorizationServer",
+    McpAuthorizationServerMetadataPath,
+    { success: AuthorizationServerMetadata, error: [RateLimited] }
+  ),
   HttpApiEndpoint.post("register", OAuthRegisterPath, {
     payload: ClientRegistrationRequest,
     success: ClientRegistration.pipe(HttpApiSchema.status(201)),

@@ -30,7 +30,7 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 import { Credentials } from "../services/credentials.ts";
 import { Secrets } from "../services/secrets.ts";
 import { Sockets } from "../services/sockets.ts";
-import { OAuthConfig } from "./config.ts";
+import { destinationLabel, redirectDestination } from "./redirect-uris.ts";
 
 const RequestLifetimeMillis = 10 * 60 * 1000;
 const CodeLifetimeMillis = 2 * 60 * 1000;
@@ -188,7 +188,6 @@ export class OAuthStore extends Context.Service<
       const secrets = yield* Secrets;
       const credentials = yield* Credentials;
       const sockets = yield* Sockets;
-      const config = yield* OAuthConfig;
 
       const findClientRow = SqlSchema.findOneOption({
         Request: Schema.String,
@@ -366,14 +365,14 @@ export class OAuthStore extends Context.Service<
             description: `Give between 1 and ${MaxRedirectUris} redirect_uris.`,
           });
         }
-        const refused = redirectUris.filter(
-          (uri) => !config.redirectAllowed(uri)
+        const refused = redirectUris.filter((uri) =>
+          Option.isNone(redirectDestination(uri))
         );
         if (Array.isReadonlyArrayNonEmpty(refused)) {
           return yield* _badRequest({
             error: "invalid_redirect_uri",
             description:
-              "This server accepts only Claude's callback and loopback redirect URIs.",
+              "Each redirect URI must be https, http on localhost, 127.0.0.1 or [::1], or an app's own scheme such as cursor:, without a fragment or user info. Browser schemes such as javascript:, data: and file: are refused.",
           });
         }
         if (
@@ -791,9 +790,10 @@ export class OAuthStore extends Context.Service<
           id: row.id,
           clientId: row.clientId,
           clientName: row.clientName,
-          redirectHost: URL.canParse(row.redirectUri)
-            ? new URL(row.redirectUri).host
-            : row.redirectUri,
+          redirectHost: Option.match(redirectDestination(row.redirectUri), {
+            onNone: () => row.redirectUri,
+            onSome: destinationLabel,
+          }),
           scope: row.scope,
           createdAt: row.createdAt,
           lastUsedAt: row.lastUsedAt,

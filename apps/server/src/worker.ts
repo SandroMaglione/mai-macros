@@ -1,5 +1,6 @@
 import {
   AuthorizationServerMetadataPath,
+  McpAuthorizationServerMetadataPath,
   McpPath,
   McpProtectedResourceMetadataPath,
   OAuthRegisterPath,
@@ -23,6 +24,7 @@ const OAuthMachinePaths: Record<string, string> = {
   [ProtectedResourceMetadataPath]: "oauth-discovery",
   [McpProtectedResourceMetadataPath]: "oauth-discovery",
   [AuthorizationServerMetadataPath]: "oauth-discovery",
+  [McpAuthorizationServerMetadataPath]: "oauth-discovery",
   [OAuthRegisterPath]: "oauth-register",
   [OAuthTokenPath]: "oauth-token",
   [McpPath]: "mcp-unauthenticated",
