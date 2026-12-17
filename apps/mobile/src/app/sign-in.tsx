@@ -7,7 +7,7 @@ import { useSharedMachine } from "@/hooks/use-machine";
 import { SessionMachineAtom } from "@/lib/session-machine-atom";
 import { SessionEvents, SessionStates } from "@/machines/session-machine";
 import { spacing } from "@/theme/tokens";
-import { Option } from "effect";
+import { Option, Redacted } from "effect";
 import { LogIn, Wrench } from "lucide-react-native";
 import { StyleSheet, View } from "react-native";
 
@@ -19,6 +19,10 @@ export default function SignInScreen() {
   const message = Option.flatMap(signedOut, (state) =>
     Option.fromNullishOr(state.message)
   );
+  const ownerCode = Option.match(signedOut, {
+    onNone: () => "",
+    onSome: (state) => Redacted.value(state.ownerCode),
+  });
   return (
     <Page
       footer={
@@ -27,12 +31,12 @@ export default function SignInScreen() {
           icon={LogIn}
           loading={Option.exists(
             signingIn,
-            (state) => state.method === "GitHub"
+            (state) => state.method === "OwnerCode"
           )}
-          onPress={() => send(SessionEvents.SignInWithGitHub())}
+          onPress={() => send(SessionEvents.SignInWithOwnerCode())}
           style={styles.footerButton}
         >
-          Sign in with GitHub
+          Sign in
         </Button>
       }
       title="Sign in"
@@ -48,6 +52,25 @@ export default function SignInScreen() {
         onChangeText={(serverUrl) =>
           send(SessionEvents.ChangeServerUrl({ serverUrl }))
         }
+      />
+      <Field
+        autoCapitalize="characters"
+        autoComplete="current-password"
+        autoCorrect={false}
+        editable={!busy}
+        helperText="The code you saved when you set up the server."
+        label="Owner code"
+        onChangeText={(code) =>
+          send(
+            SessionEvents.ChangeOwnerCode({ ownerCode: Redacted.make(code) })
+          )
+        }
+        onSubmitEditing={() => send(SessionEvents.SignInWithOwnerCode())}
+        returnKeyType="go"
+        secureTextEntry
+        spellCheck={false}
+        textContentType="password"
+        value={ownerCode}
       />
       {Option.isSome(message) ? (
         <Notice message={message.value} title="Not signed in" tone="danger" />

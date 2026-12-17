@@ -18,7 +18,6 @@ import { createFood, logGrams, undo } from "./data.ts";
 import {
   TestServer,
   devLogin,
-  gitHubAs,
   issueToken,
   ownerObject,
   remoteServicesFor,
@@ -29,7 +28,6 @@ import type { ToolCall } from "./mcp-client.ts";
 const Server = TestServer.layer({
   stage: "test",
   devLogin: true,
-  gitHub: gitHubAs(4242),
 });
 
 const noonUtc = Date.parse("2026-12-10T12:00:00Z");

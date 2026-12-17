@@ -7,7 +7,7 @@ import { McpProtocol, McpServer } from "effect/ai";
 import { HttpRouter, HttpServerRequest } from "effect/http";
 
 import { bearerFromHeader } from "../authorize.ts";
-import { originOf } from "../github-login.ts";
+import { originOf } from "../urls.ts";
 import { ClientAddressHeader } from "../limits.ts";
 import { ActiveCaller } from "../services/active-caller.ts";
 import { AuthFailures } from "../services/auth-failures.ts";

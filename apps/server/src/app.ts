@@ -19,8 +19,7 @@ import { RpcRoutes } from "./rpc.ts";
 import { Activities, ActivityLogLayer } from "./services/activity.ts";
 import { Credentials } from "./services/credentials.ts";
 import { DurableObjectContext } from "./services/durable-object-state.ts";
-import { GitHub } from "./services/github.ts";
-import { Logins } from "./services/logins.ts";
+import { OwnerCode } from "./services/owner-code.ts";
 import {
   OwnerSettings,
   OwnerTimeZoneLayer,
@@ -131,9 +130,8 @@ export const makeAppLayers = ({
   );
   const Engine = ReminderEngine.layer.pipe(Layer.provideMerge(Domain));
   const Sync = Writes.layer.pipe(Layer.provideMerge(HooksLayer));
-  const Auth = Layer.mergeAll(Credentials.layer, Logins.layer).pipe(
-    Layer.provideMerge(Secrets.layer),
-    Layer.provideMerge(GitHub.layer)
+  const Auth = Layer.mergeAll(Credentials.layer, OwnerCode.layer).pipe(
+    Layer.provideMerge(Secrets.layer)
   );
   const Features = Layer.mergeAll(
     ActivityLogLayer,

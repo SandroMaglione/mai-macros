@@ -9,7 +9,6 @@ import {
   ExpoFake,
   TestServer,
   devLogin,
-  gitHubAs,
   issueToken,
   ownerObject,
   remoteServicesFor,
@@ -26,7 +25,6 @@ const _serverWith = ({
   TestServer.layer({
     stage: "test",
     devLogin: true,
-    gitHub: gitHubAs(4242),
     expo,
     ...(expoAccessToken === undefined ? {} : { expoAccessToken }),
   });

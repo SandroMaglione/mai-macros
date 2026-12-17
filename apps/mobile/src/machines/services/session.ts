@@ -1,5 +1,5 @@
 import { Context, Schema } from "effect";
-import type { Effect, Stream } from "effect";
+import type { Effect, Redacted, Stream } from "effect";
 
 export const ServerAddress = Schema.Trim.check(
   Schema.isPattern(/^https?:\/\/[^\s/]+(\/[^\s]*)?$/)
@@ -8,8 +8,6 @@ export const ServerAddress = Schema.Trim.check(
 export type ServerAddress = typeof ServerAddress.Type;
 
 export const SignInFailureReason = Schema.Literals([
-  "Canceled",
-  "Denied",
   "Offline",
   "Rejected",
   "ServerError",
@@ -34,9 +32,10 @@ export class Session extends Context.Service<
     readonly developmentSignInAvailable: boolean;
     readonly developmentAutoSignIn: boolean;
     readonly restore: Effect.Effect<RestoredSession | null>;
-    readonly signInWithGitHub: (
-      serverUrl: ServerAddress
-    ) => Effect.Effect<void, SignInFailure>;
+    readonly signInWithOwnerCode: (options: {
+      readonly serverUrl: ServerAddress;
+      readonly ownerCode: Redacted.Redacted<string>;
+    }) => Effect.Effect<void, SignInFailure>;
     readonly signInForDevelopment: (
       serverUrl: ServerAddress
     ) => Effect.Effect<void, SignInFailure>;

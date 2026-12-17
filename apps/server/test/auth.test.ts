@@ -6,32 +6,19 @@ import { Effect, Schema } from "effect";
 import type { Scope } from "effect";
 import { Request as MiniflareRequest } from "miniflare";
 import type { Response as MiniflareResponse } from "miniflare";
-import { Digest } from "effect/crypto";
-import { Base64Url } from "effect/encoding";
 
 import {
   AuthRateLimit,
+  TestOwnerCode,
   TestServer,
   devLogin,
-  gitHubAs,
   issueToken,
+  ownerObject,
   remoteServicesFor,
   requestJson,
   responseBody,
 } from "./harness.ts";
 import { AuthFailureLimit } from "../src/services/auth-failures.ts";
-
-const codeVerifier =
-  "a-very-long-pkce-code-verifier-for-the-mai-tests-0123456789";
-
-const codeChallenge = Effect.gen(function* () {
-  const digest = yield* Digest.Digest;
-  const hash = yield* digest.digest(
-    Digest.sha256,
-    new TextEncoder().encode(codeVerifier)
-  );
-  return Base64Url.encode(hash);
-}).pipe(Effect.provide(Digest.layerWebCrypto));
 
 const ErrorBody = Schema.Struct({ _tag: Schema.String });
 
@@ -77,55 +64,17 @@ const _statusOf = (options: {
     Effect.map((response) => response.status)
   );
 
-const LoginCookie = "__Host-mai-login";
-
-const startSignIn = Effect.gen(function* () {
-  const server = yield* TestServer;
-  const challenge = yield* codeChallenge;
-  const start = yield* server.request({
-    path: `/auth/github/start?code_challenge=${challenge}&code_challenge_method=S256&redirect_uri=${encodeURIComponent("mai://auth")}`,
-    method: "GET",
-    headers: {},
-    body: null,
+const _ownerCodeSignIn = (code: string) =>
+  requestJson({
+    path: "/auth/owner-code",
+    method: "POST",
+    token: null,
+    body: { code, deviceName: "Phone" },
   });
-  expect(start.status).toBe(302);
-  const authorize = new URL(start.headers.get("location") ?? "");
-  expect(authorize.origin).toBe("https://github.com");
-  const setCookie = start.headers.get("set-cookie") ?? "";
-  const cookie = setCookie.split(";")[0] ?? "";
-  expect(cookie.startsWith(`${LoginCookie}=`)).toBe(true);
-  return {
-    state: authorize.searchParams.get("state") ?? "",
-    cookie,
-    setCookie,
-  };
-});
-
-const _githubCallback = (options: {
-  readonly state: string;
-  readonly cookie: string | null;
-}) =>
-  Effect.gen(function* () {
-    const server = yield* TestServer;
-    return yield* server.request({
-      path: `/auth/github/callback?code=github-code&state=${encodeURIComponent(options.state)}`,
-      method: "GET",
-      headers: options.cookie === null ? {} : { cookie: options.cookie },
-      body: null,
-    });
-  });
-
-const githubSignIn = Effect.gen(function* () {
-  const started = yield* startSignIn;
-  const callback = yield* _githubCallback(started);
-  expect(callback.status).toBe(302);
-  return new URL(callback.headers.get("location") ?? "");
-});
 
 const OwnerServer = TestServer.layer({
   stage: "test",
   devLogin: true,
-  gitHub: gitHubAs(4242),
 });
 
 describe("authentication", () => {
@@ -151,45 +100,15 @@ describe("authentication", () => {
     }).pipe(Effect.provide(OwnerServer))
   );
 
-  it.effect("signs the owner in through GitHub with PKCE", () =>
+  it.effect("signs the owner in with the owner code", () =>
     Effect.gen(function* () {
-      const redirect = yield* githubSignIn;
-      expect(redirect.protocol).toBe("mai:");
-      const code = redirect.searchParams.get("code") ?? "";
-      const wrongVerifier = yield* requestJson({
-        path: "/auth/token",
-        method: "POST",
-        token: null,
-        body: {
-          code,
-          codeVerifier: `${codeVerifier}-wrong`,
-          deviceName: "Phone",
-        },
-      });
-      expect(wrongVerifier.status).toBe(401);
-      const second = yield* githubSignIn;
-      const issued = yield* requestJson({
-        path: "/auth/token",
-        method: "POST",
-        token: null,
-        body: {
-          code: second.searchParams.get("code") ?? "",
-          codeVerifier,
-          deviceName: "Phone",
-        },
-      }).pipe(Effect.flatMap(responseBody(IssuedCredential)));
+      const issued = yield* _ownerCodeSignIn(TestOwnerCode).pipe(
+        Effect.flatMap(responseBody(IssuedCredential))
+      );
       expect(issued.credential.kind).toBe("session");
-      const replay = yield* requestJson({
-        path: "/auth/token",
-        method: "POST",
-        token: null,
-        body: {
-          code: second.searchParams.get("code") ?? "",
-          codeVerifier,
-          deviceName: "Phone",
-        },
-      });
-      expect(replay.status).toBe(401);
+      expect(issued.credential.scope).toBe("admin");
+      expect(issued.credential.expiresAt).toBeNull();
+      expect(issued.token).toMatch(/^mai_/);
       expect(
         yield* _statusOf({
           path: "/sync/revision",
@@ -197,64 +116,98 @@ describe("authentication", () => {
           token: issued.token,
         })
       ).toBe(200);
-    }).pipe(Effect.provide(OwnerServer))
-  );
-
-  it.effect("binds the GitHub sign-in to the browser that started it", () =>
-    Effect.gen(function* () {
-      const attacker = yield* startSignIn;
-      const attributes = attacker.setCookie
-        .split(";")
-        .map((part) => part.trim().toLowerCase());
-      expect(attributes).toEqual(
-        expect.arrayContaining(["path=/", "secure", "httponly", "samesite=lax"])
+      const typed = yield* _ownerCodeSignIn(
+        ` ${TestOwnerCode.replaceAll("-", "").toLowerCase().replaceAll("0", "o")} `
       );
-      expect(attributes.some((part) => part.startsWith("domain="))).toBe(false);
-      const ownerBrowser = yield* _githubCallback({
-        state: attacker.state,
-        cookie: null,
-      });
-      expect(ownerBrowser.status).toBe(400);
-      expect(ownerBrowser.headers.get("location")).toBeNull();
-      const other = yield* startSignIn;
-      const otherBrowser = yield* _githubCallback({
-        state: attacker.state,
-        cookie: other.cookie,
-      });
-      expect(otherBrowser.status).toBe(400);
-      expect(otherBrowser.headers.get("location")).toBeNull();
-      const starter = yield* _githubCallback(attacker);
-      expect(starter.status).toBe(302);
-      const redirect = new URL(starter.headers.get("location") ?? "");
-      expect(redirect.protocol).toBe("mai:");
-      expect(redirect.searchParams.get("code")).not.toBeNull();
-      expect(starter.headers.get("set-cookie")).toContain(`${LoginCookie}=;`);
+      expect(typed.status).toBe(200);
     }).pipe(Effect.provide(OwnerServer))
   );
 
-  it.effect("refuses a GitHub account that is not the owner", () =>
+  it.effect("refuses a wrong owner code and counts it as a failure", () =>
     Effect.gen(function* () {
-      const redirect = yield* githubSignIn;
-      expect(redirect.searchParams.get("error")).toBe("access_denied");
-      expect(redirect.searchParams.get("code")).toBeNull();
+      const wrong = yield* _ownerCodeSignIn(
+        "7K3M-Q9XD-4HTP-W2RB-6NYC-8FGJ-5VZB"
+      );
+      expect(wrong.status).toBe(401);
+      expect((yield* responseBody(ErrorBody)(wrong))._tag).toBe(
+        "Unauthenticated"
+      );
+      const empty = yield* _ownerCodeSignIn("");
+      expect(empty.status).toBe(401);
+      expect((yield* responseBody(ErrorBody)(empty))._tag).toBe(
+        "Unauthenticated"
+      );
+      const statuses = yield* _repeat({
+        times: AuthFailureLimit - 2,
+        effect: _ownerCodeSignIn("not-the-code").pipe(
+          Effect.map((response) => response.status)
+        ),
+      });
+      expect(statuses).toEqual(statuses.map(() => 401));
+      expect((yield* _ownerCodeSignIn(TestOwnerCode)).status).toBe(429);
+    }).pipe(Effect.scoped, Effect.provide(OwnerServer))
+  );
+
+  it.effect("refuses every owner code when none is configured", () =>
+    Effect.gen(function* () {
+      const response = yield* _ownerCodeSignIn(TestOwnerCode);
+      expect(response.status).toBe(401);
     }).pipe(
       Effect.provide(
-        TestServer.layer({ stage: "test", devLogin: true, gitHub: gitHubAs(1) })
+        TestServer.layer({
+          stage: "prod",
+          devLogin: false,
+          ownerCodeHash: null,
+        })
       )
     )
   );
 
-  it.effect("refuses an unknown redirect target", () =>
+  it.effect("keeps a session signed in until it is revoked", () =>
     Effect.gen(function* () {
-      const challenge = yield* codeChallenge;
-      const server = yield* TestServer;
-      const start = yield* server.request({
-        path: `/auth/github/start?code_challenge=${challenge}&code_challenge_method=S256&redirect_uri=${encodeURIComponent("https://evil.example/cb")}`,
-        method: "GET",
-        headers: {},
-        body: null,
-      });
-      expect(start.status).toBe(400);
+      const owner = yield* ownerObject;
+      const issued = yield* _ownerCodeSignIn(TestOwnerCode).pipe(
+        Effect.flatMap(responseBody(IssuedCredential))
+      );
+      const other = yield* _ownerCodeSignIn(TestOwnerCode).pipe(
+        Effect.flatMap(responseBody(IssuedCredential))
+      );
+      yield* owner.setNow(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000);
+      expect(
+        yield* _statusOf({
+          path: "/owner/me",
+          method: "GET",
+          token: issued.token,
+        })
+      ).toBe(200);
+      expect(
+        yield* _statusOf({
+          path: `/owner/tokens/${issued.credential.id}`,
+          method: "DELETE",
+          token: other.token,
+        })
+      ).toBe(204);
+      expect(
+        yield* _statusOf({
+          path: "/owner/me",
+          method: "GET",
+          token: issued.token,
+        })
+      ).toBe(401);
+      expect(
+        yield* _statusOf({
+          path: "/auth/logout",
+          method: "POST",
+          token: other.token,
+        })
+      ).toBe(204);
+      expect(
+        yield* _statusOf({
+          path: "/owner/me",
+          method: "GET",
+          token: other.token,
+        })
+      ).toBe(401);
     }).pipe(Effect.provide(OwnerServer))
   );
 
@@ -377,12 +330,7 @@ describe("authentication", () => {
       const statuses = yield* Effect.forEach(
         Array.from({ length: AuthRateLimit + 5 }, (_, index) => index),
         () =>
-          requestJson({
-            path: "/auth/token",
-            method: "POST",
-            token: null,
-            body: { code: "x", codeVerifier, deviceName: "Phone" },
-          }).pipe(Effect.map((response) => response.status))
+          _ownerCodeSignIn("x").pipe(Effect.map((response) => response.status))
       );
       expect(statuses).toContain(429);
     }).pipe(Effect.provide(OwnerServer))
@@ -390,24 +338,28 @@ describe("authentication", () => {
 
   it.effect("rate limits sign-in under any spelling of its path", () =>
     Effect.gen(function* () {
-      const variants = ["/Auth/token", "//auth/token", "/%61uth/token"];
+      const variants = [
+        "/Auth/owner-code",
+        "//auth/owner-code",
+        "/%61uth/owner-code",
+      ];
       const send = (path: string) =>
         _rawStatus({
           path,
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: `{"code":"x","codeVerifier":"${codeVerifier}","deviceName":"Phone"}`,
+          body: `{"code":"x","deviceName":"Phone"}`,
         });
       const first = yield* Effect.forEach(variants, send);
       expect(first).toEqual([404, 404, 404]);
       const statuses = yield* _repeat({
         times: AuthRateLimit + 5,
-        effect: send("/Auth/token"),
+        effect: send("/Auth/owner-code"),
       });
       expect(statuses).toContain(429);
       expect(statuses).not.toContain(401);
       expect(yield* Effect.forEach(variants, send)).toEqual([429, 429, 429]);
-      expect(yield* send("/auth/token")).toBe(429);
+      expect(yield* send("/auth/owner-code")).toBe(429);
     }).pipe(Effect.scoped, Effect.provide(OwnerServer))
   );
 
@@ -432,7 +384,7 @@ describe("authentication", () => {
       const statuses = yield* _repeat({
         times: AuthRateLimit + 5,
         effect: _rawStatus({
-          path: "/auth/github/start",
+          path: "/auth/owner-code",
           method: "GET",
           headers: {
             authorization: `Bearer mai_${"0".repeat(20)}_${"A".repeat(43)}`,
@@ -563,7 +515,6 @@ describe("development login", () => {
         TestServer.layer({
           stage: "preview",
           devLogin: true,
-          gitHub: gitHubAs(4242),
         })
       )
     )
@@ -585,7 +536,6 @@ describe("development login", () => {
         TestServer.layer({
           stage: "prod",
           devLogin: true,
-          gitHub: gitHubAs(4242),
         })
       )
     )
@@ -605,7 +555,6 @@ describe("development login", () => {
         TestServer.layer({
           stage: "test",
           devLogin: false,
-          gitHub: gitHubAs(4242),
         })
       )
     )

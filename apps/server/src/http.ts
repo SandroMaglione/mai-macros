@@ -11,7 +11,6 @@ import {
   RevisionState,
 } from "@mai/api/http/api";
 import { HttpAuthentication, SessionOnly } from "@mai/api/http/authentication";
-import { OAuthConsentPath } from "@mai/api/http/oauth";
 import { Backups } from "@mai/nutrition/services/backup";
 import { Context, Effect, Layer, Option } from "effect";
 import { HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -19,25 +18,13 @@ import { HttpApiBuilder } from "effect/http-api";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { authorize } from "./authorize.ts";
-import {
-  LoginCookie,
-  LoginCookieOptions,
-  OAuthLoginPrefix,
-  gitHubAuthorizeUrl,
-  gitHubCallbackUrl,
-  originOf,
-  withQuery,
-} from "./github-login.ts";
 import { ConnectionsHandlers, OAuthHandlers } from "./oauth/handlers.ts";
-import { messagePage } from "./oauth/pages.ts";
-import { OAuthStore } from "./oauth/store.ts";
 import { ServerConfig } from "./config.ts";
 import { ClientAddressHeader } from "./limits.ts";
 import { AuthFailures } from "./services/auth-failures.ts";
 import { gzip, textFromUpload } from "./snapshot.ts";
 import { Credentials } from "./services/credentials.ts";
-import { GitHub } from "./services/github.ts";
-import { Logins } from "./services/logins.ts";
+import { OwnerCode } from "./services/owner-code.ts";
 import { OwnerSettings } from "./services/owner-settings.ts";
 import { Revisions } from "./services/revisions.ts";
 import { Sockets } from "./services/sockets.ts";
@@ -74,143 +61,18 @@ const AuthHandlers = HttpApiBuilder.group(
   "auth",
   Effect.fn(function* (handlers) {
     const config = yield* ServerConfig;
-    const logins = yield* Logins;
-    const github = yield* GitHub;
+    const ownerCode = yield* OwnerCode;
     const credentials = yield* Credentials;
-    const oauth = yield* OAuthStore;
     return handlers.handleAll({
-      githubStart: ({ query, request }) =>
+      ownerCode: ({ payload, request }) =>
         Effect.gen(function* () {
-          if (query.redirect_uri !== config.appRedirectUri) {
-            return HttpServerResponse.text("Unknown redirect_uri.", {
-              status: 400,
-            });
-          }
-          if (Option.isNone(config.gitHubApp)) {
-            return HttpServerResponse.text("GitHub sign-in is not set up.", {
-              status: 503,
-            });
-          }
-          const login = yield* logins.start({
-            codeChallenge: query.code_challenge,
-            redirectUri: query.redirect_uri,
-          });
-          return yield* HttpServerResponse.redirect(
-            gitHubAuthorizeUrl({
-              clientId: config.gitHubApp.value.clientId,
-              request,
-              state: login.state,
-            })
-          ).pipe(
-            HttpServerResponse.setCookie(LoginCookie, login.browserBinding, {
-              ...LoginCookieOptions,
-              maxAge: "10 minutes",
-            })
-          );
-        }).pipe(Effect.orDie),
-      githubCallback: ({ query, request }) =>
-        Effect.gen(function* () {
-          const browserBinding = request.cookies[LoginCookie];
-          const pending =
-            query.state === undefined || browserBinding === undefined
-              ? Option.none()
-              : yield* logins.takePending({
-                  state: query.state,
-                  browserBinding,
-                });
-          if (Option.isNone(pending) || Option.isNone(config.gitHubApp)) {
-            return yield* HttpServerResponse.text(
-              "This sign-in expired or was started in another browser. Start again from the app.",
-              { status: 400 }
-            ).pipe(
-              HttpServerResponse.expireCookie(LoginCookie, LoginCookieOptions)
-            );
-          }
-          if (pending.value.redirectUri.startsWith(OAuthLoginPrefix)) {
-            const ownerAccount =
-              query.code === undefined
-                ? Option.none<string>()
-                : yield* github
-                    .accountIdForCode({
-                      app: config.gitHubApp.value,
-                      code: query.code,
-                      redirectUri: gitHubCallbackUrl(request),
-                    })
-                    .pipe(Effect.option);
-            const verified =
-              Option.isSome(ownerAccount) &&
-              ownerAccount.value === config.ownerGitHubAccountId &&
-              (yield* oauth.markOwnerVerified(
-                pending.value.redirectUri.slice(OAuthLoginPrefix.length)
-              ));
-            if (!verified) {
-              yield* Effect.logWarning(
-                "A GitHub sign-in for OAuth was refused"
-              );
-            }
-            return yield* (
-              verified
-                ? HttpServerResponse.redirect(
-                    withQuery({
-                      base: `${originOf(request)}${OAuthConsentPath}`,
-                      query: {
-                        request: pending.value.redirectUri.slice(
-                          OAuthLoginPrefix.length
-                        ),
-                      },
-                    })
-                  )
-                : messagePage({
-                    title: "Not allowed",
-                    message:
-                      "Only the owner of this Mai server can approve connections.",
-                    status: 403,
-                  })
-            ).pipe(
-              HttpServerResponse.expireCookie(LoginCookie, LoginCookieOptions)
-            );
-          }
-          const deny = yield* HttpServerResponse.redirect(
-            withQuery({
-              base: pending.value.redirectUri,
-              query: { error: "access_denied" },
-            })
-          ).pipe(
-            HttpServerResponse.expireCookie(LoginCookie, LoginCookieOptions)
-          );
-          if (query.code === undefined) {
-            return deny;
-          }
-          const accountId = yield* github
-            .accountIdForCode({
-              app: config.gitHubApp.value,
-              code: query.code,
-              redirectUri: gitHubCallbackUrl(request),
-            })
-            .pipe(Effect.option);
-          if (
-            Option.isNone(accountId) ||
-            accountId.value !== config.ownerGitHubAccountId
-          ) {
-            yield* Effect.logWarning("A GitHub sign-in was refused");
-            return deny;
-          }
-          const code = yield* logins.issueCode(pending.value.codeChallenge);
-          return yield* HttpServerResponse.redirect(
-            withQuery({ base: pending.value.redirectUri, query: { code } })
-          ).pipe(
-            HttpServerResponse.expireCookie(LoginCookie, LoginCookieOptions)
-          );
-        }).pipe(Effect.orDie),
-      token: ({ payload }) =>
-        Effect.gen(function* () {
-          const redeemed = yield* logins.redeemCode({
+          const verified = yield* ownerCode.verify({
             code: payload.code,
-            codeVerifier: payload.codeVerifier,
+            clientAddress: request.headers[ClientAddressHeader] ?? "unknown",
           });
-          if (!redeemed) {
+          if (!verified) {
             return yield* new Unauthenticated({
-              message: "The sign-in code is invalid or expired.",
+              message: "The owner code is wrong.",
             });
           }
           return yield* credentials.issue({

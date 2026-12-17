@@ -13,15 +13,13 @@ import { MaxSocketsPerCredential } from "../src/limits.ts";
 import {
   TestServer,
   devLogin,
-  gitHubAs,
   issueToken,
   remoteServicesFor,
   requestJson,
   responseBody,
 } from "./harness.ts";
 
-const _serverLayer = () =>
-  TestServer.layer({ stage: "test", devLogin: true, gitHub: gitHubAs(4242) });
+const _serverLayer = () => TestServer.layer({ stage: "test", devLogin: true });
 
 const decodeSocketMessage = Schema.decodeUnknownEffect(
   Schema.fromJsonString(SocketMessage)

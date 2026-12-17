@@ -60,7 +60,6 @@ const RequestRow = Schema.Struct({
   resource: Schema.String,
   browserHash: Schema.String,
   csrfHash: Schema.NullOr(Schema.String),
-  ownerVerifiedAt: Schema.NullOr(Schema.Int),
   createdAt: Schema.Int,
 });
 export type AuthorizationRequest = typeof RequestRow.Type;
@@ -128,7 +127,8 @@ export interface ConsentView {
 
 export type Decision =
   | { readonly _tag: "Redirect"; readonly location: string }
-  | { readonly _tag: "Refused"; readonly message: string };
+  | { readonly _tag: "Refused"; readonly message: string }
+  | { readonly _tag: "OwnerCodeWrong"; readonly view: ConsentView };
 
 const _redirect = (location: string): Decision => ({
   _tag: "Redirect",
@@ -154,11 +154,7 @@ export class OAuthStore extends Context.Service<
       readonly state: string | null;
       readonly requestedScope: ConnectionScope;
       readonly resource: string;
-      readonly ownerVerified: boolean;
     }) => Effect.Effect<StartedAuthorization, SqlError>;
-    readonly markOwnerVerified: (
-      requestId: string
-    ) => Effect.Effect<boolean, SqlError>;
     readonly consent: (options: {
       readonly requestId: string;
       readonly browserBinding: string;
@@ -168,6 +164,7 @@ export class OAuthStore extends Context.Service<
       readonly browserBinding: string;
       readonly csrf: string;
       readonly approve: boolean;
+      readonly ownerVerified: boolean;
       readonly scope: ConnectionScope;
       readonly issuer: string;
     }) => Effect.Effect<Decision, SqlError>;
@@ -213,13 +210,14 @@ export class OAuthStore extends Context.Service<
       const evictOldestUnapproved = (count: number) =>
         sql`
           DELETE FROM mai_server_oauth_clients WHERE client_id IN (
-            SELECT client_id FROM mai_server_oauth_clients
-            WHERE approved_at IS NULL
-              AND client_id NOT IN (
-                SELECT client_id FROM mai_server_oauth_requests
-                WHERE owner_verified_at IS NOT NULL
-              )
-            ORDER BY created_at ASC, client_id ASC
+            SELECT client.client_id FROM mai_server_oauth_clients AS client
+            WHERE client.approved_at IS NULL
+            ORDER BY EXISTS (
+                SELECT 1 FROM mai_server_oauth_requests AS request
+                WHERE request.client_id = client.client_id
+                  AND request.csrf_hash IS NOT NULL
+              ) ASC,
+              client.created_at ASC, client.client_id ASC
             LIMIT ${count}
           )
         `;
@@ -228,7 +226,7 @@ export class OAuthStore extends Context.Service<
         code_challenge AS codeChallenge, state,
         requested_scope AS requestedScope, resource,
         browser_hash AS browserHash, csrf_hash AS csrfHash,
-        owner_verified_at AS ownerVerifiedAt, created_at AS createdAt
+        created_at AS createdAt
       `);
       const findRequest = SqlSchema.findOneOption({
         Request: Schema.Struct({ id: Schema.String, since: Schema.Int }),
@@ -461,7 +459,6 @@ export class OAuthStore extends Context.Service<
         readonly state: string | null;
         readonly requestedScope: ConnectionScope;
         readonly resource: string;
-        readonly ownerVerified: boolean;
       }) {
         const now = yield* Clock.currentTimeMillis;
         yield* removeExpired(now);
@@ -477,7 +474,6 @@ export class OAuthStore extends Context.Service<
             requested_scope: options.requestedScope,
             resource: options.resource,
             browser_hash: yield* secrets.hash(browserBinding),
-            owner_verified_at: options.ownerVerified ? now : null,
             created_at: now,
           })}
         `;
@@ -501,9 +497,25 @@ export class OAuthStore extends Context.Service<
             value: options.browserBinding,
             hash: request.value.browserHash,
           });
-          return bound && request.value.ownerVerifiedAt !== null
-            ? request
-            : Option.none<AuthorizationRequest>();
+          return bound ? request : Option.none<AuthorizationRequest>();
+        });
+
+      const consentFor = (request: AuthorizationRequest) =>
+        Effect.gen(function* () {
+          const client = yield* findClientRow(request.clientId);
+          if (Option.isNone(client)) {
+            return Option.none<ConsentView>();
+          }
+          const csrf = yield* secrets.secret;
+          yield* sql`
+            UPDATE mai_server_oauth_requests SET csrf_hash = ${yield* secrets.hash(csrf)}
+            WHERE id = ${request.id}
+          `;
+          return Option.some<ConsentView>({
+            request,
+            client: client.value,
+            csrf,
+          });
         });
 
       const consent = Effect.fn("OAuthStore.consent")(function* (options: {
@@ -512,23 +524,9 @@ export class OAuthStore extends Context.Service<
       }) {
         const now = yield* Clock.currentTimeMillis;
         const request = yield* liveRequest({ ...options, now });
-        if (Option.isNone(request)) {
-          return Option.none<ConsentView>();
-        }
-        const client = yield* findClientRow(request.value.clientId);
-        if (Option.isNone(client)) {
-          return Option.none<ConsentView>();
-        }
-        const csrf = yield* secrets.secret;
-        yield* sql`
-          UPDATE mai_server_oauth_requests SET csrf_hash = ${yield* secrets.hash(csrf)}
-          WHERE id = ${request.value.id}
-        `;
-        return Option.some({
-          request: request.value,
-          client: client.value,
-          csrf,
-        });
+        return Option.isNone(request)
+          ? Option.none<ConsentView>()
+          : yield* consentFor(request.value);
       });
 
       const decide = Effect.fn("OAuthStore.decide")(function* (options: {
@@ -536,6 +534,7 @@ export class OAuthStore extends Context.Service<
         readonly browserBinding: string;
         readonly csrf: string;
         readonly approve: boolean;
+        readonly ownerVerified: boolean;
         readonly scope: ConnectionScope;
         readonly issuer: string;
       }) {
@@ -558,6 +557,19 @@ export class OAuthStore extends Context.Service<
           return refused(
             "This form is out of date. Reload the approval page and try again."
           );
+        }
+        if (options.approve && !options.ownerVerified) {
+          const view = yield* consentFor(live.value);
+          return Option.match(view, {
+            onNone: () =>
+              refused(
+                "The app is no longer registered. Start connecting again from the app."
+              ),
+            onSome: (current): Decision => ({
+              _tag: "OwnerCodeWrong",
+              view: current,
+            }),
+          });
         }
         const request = yield* takeRequest(live.value.id);
         if (Option.isNone(request)) {
@@ -794,16 +806,6 @@ export class OAuthStore extends Context.Service<
             Effect.catchTag("SchemaError", Effect.die)
           ),
         start,
-        markOwnerVerified: (requestId) =>
-          Effect.gen(function* () {
-            const now = yield* Clock.currentTimeMillis;
-            const updated = yield* sql`
-              UPDATE mai_server_oauth_requests SET owner_verified_at = ${now}
-              WHERE id = ${requestId} AND created_at > ${now - RequestLifetimeMillis}
-              RETURNING id
-            `;
-            return Array.isReadonlyArrayNonEmpty(updated);
-          }),
         consent: (options) =>
           consent(options).pipe(Effect.catchTag("SchemaError", Effect.die)),
         decide: (options) =>

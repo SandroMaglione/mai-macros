@@ -211,6 +211,16 @@ const ServerMigrations: readonly {
       )`,
     ],
   },
+  {
+    id: 4,
+    name: "owner-code-sign-in",
+    statements: [
+      `DROP TABLE mai_server_pending_logins`,
+      `DROP TABLE mai_server_login_codes`,
+      `ALTER TABLE mai_server_oauth_requests DROP COLUMN owner_verified_at`,
+      `UPDATE mai_server_credentials SET expires_at = NULL WHERE kind = 'session'`,
+    ],
+  },
 ];
 
 export const runServerMigrations = Effect.gen(function* () {

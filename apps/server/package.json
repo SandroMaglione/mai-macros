@@ -9,6 +9,7 @@
     "plan": "alchemy plan --stage prod --profile admin",
     "deploy": "alchemy deploy --stage prod --profile admin",
     "deploy:preview": "alchemy deploy --stage preview --profile admin",
+    "owner-code": "node --experimental-strip-types scripts/owner-code.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json"
   },

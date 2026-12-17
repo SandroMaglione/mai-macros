@@ -14,12 +14,13 @@ import { Digest } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 import type { Response as MiniflareResponse } from "miniflare";
 
+import { AuthFailureLimit } from "../src/services/auth-failures.ts";
 import { createFood, setupPlan } from "./data.ts";
 import {
   BaseUrl,
+  TestOwnerCode,
   TestServer,
   devLogin,
-  gitHubAs,
   ownerObject,
   remoteServicesFor,
   requestJson,
@@ -35,7 +36,6 @@ import {
 const Server = TestServer.layer({
   stage: "test",
   devLogin: true,
-  gitHub: gitHubAs(4242),
 });
 
 const ClaudeCallback = "https://claude.ai/api/mcp/auth_callback";
@@ -57,18 +57,6 @@ const _codeChallenge = (verifier: string) =>
     );
     return Base64Url.encode(hash);
   }).pipe(Effect.provide(Digest.layerWebCrypto));
-
-const _cookie = ({
-  response,
-  name,
-}: {
-  readonly response: MiniflareResponse;
-  readonly name: string;
-}) =>
-  response.headers
-    .getSetCookie()
-    .map((cookie) => cookie.split(";")[0] ?? "")
-    .find((cookie) => cookie.startsWith(`${name}=`)) ?? "";
 
 const _location = (response: MiniflareResponse) =>
   new URL(response.headers.get("location") ?? "", BaseUrl);
@@ -148,6 +136,9 @@ const _authorizeQuery = (options: {
   resource: McpResource,
 });
 
+const _csrfOf = (html: string) =>
+  /name="csrf" value="([^"]+)"/.exec(html)?.[1] ?? "";
+
 const _consentPage = (options: {
   readonly clientId: string;
   readonly redirectUri: string;
@@ -158,24 +149,14 @@ const _consentPage = (options: {
       path: _authorizePath(_authorizeQuery({ ...options, challenge })),
     });
     expect(authorize.status).toBe(302);
-    const gitHub = _location(authorize);
-    expect(gitHub.origin).toBe("https://github.com");
-    const requestCookie = _cookie({
-      response: authorize,
-      name: "__Host-mai-oauth",
-    });
-    const loginCookie = _cookie({
-      response: authorize,
-      name: "__Host-mai-login",
-    });
-    expect(requestCookie).not.toBe("");
-    const callback = yield* _get({
-      path: `/auth/github/callback?code=github-code&state=${encodeURIComponent(gitHub.searchParams.get("state") ?? "")}`,
-      headers: { cookie: loginCookie },
-    });
-    expect(callback.status).toBe(302);
-    const consentUrl = _location(callback);
+    const consentUrl = _location(authorize);
     expect(consentUrl.pathname).toBe("/oauth/consent");
+    const requestCookie =
+      authorize.headers
+        .getSetCookie()
+        .map((cookie) => cookie.split(";")[0] ?? "")
+        .find((cookie) => cookie.startsWith("__Host-mai-oauth=")) ?? "";
+    expect(requestCookie).not.toBe("");
     const consent = yield* _get({
       path: `${consentUrl.pathname}${consentUrl.search}`,
       headers: { cookie: requestCookie },
@@ -186,7 +167,7 @@ const _consentPage = (options: {
       html,
       requestCookie,
       requestId: consentUrl.searchParams.get("request") ?? "",
-      csrf: /name="csrf" value="([^"]+)"/.exec(html)?.[1] ?? "",
+      csrf: _csrfOf(html),
     };
   });
 
@@ -197,6 +178,7 @@ const _decide = (options: {
   readonly decision?: "approve" | "deny";
   readonly scope?: "agent" | "read";
   readonly origin?: string;
+  readonly ownerCode?: string | null;
 }) =>
   _postForm({
     path: "/oauth/consent",
@@ -209,6 +191,9 @@ const _decide = (options: {
       csrf: options.csrf,
       decision: options.decision ?? "approve",
       scope: options.scope ?? "agent",
+      ...(options.ownerCode === null
+        ? {}
+        : { owner_code: options.ownerCode ?? TestOwnerCode }),
     },
   });
 
@@ -355,6 +340,9 @@ describe("oauth for MCP clients", () => {
         expect(page.html).toMatch(/Claude/);
         expect(page.html).toMatch(/claude\.ai/);
         expect(page.html).not.toMatch(/value="log"|value="admin"/);
+        expect(page.html).toMatch(
+          /<input type="password" name="owner_code" autocomplete="off"/
+        );
         expect(page.csrf).not.toBe("");
 
         const decided = yield* _decide(page);
@@ -528,7 +516,11 @@ describe("oauth for MCP clients", () => {
           redirectUri: "http://127.0.0.1:50123/callback",
         });
         expect(page.consent.status).toBe(200);
-        const denied = yield* _decide({ ...page, decision: "deny" });
+        const denied = yield* _decide({
+          ...page,
+          decision: "deny",
+          ownerCode: null,
+        });
         expect(denied.status).toBe(303);
         const redirect = _location(denied);
         expect(redirect.host).toBe("127.0.0.1:50123");
@@ -737,6 +729,127 @@ describe("oauth for MCP clients", () => {
       const decided = yield* _decide(page);
       expect(decided.status).toBe(303);
     }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect("approves only with the owner code", () =>
+    Effect.gen(function* () {
+      const client = yield* _registered([ClaudeCallback]);
+      const page = yield* _consentPage({
+        clientId: client.client_id,
+        redirectUri: ClaudeCallback,
+      });
+      const missing = yield* _decide({ ...page, ownerCode: null });
+      expect(missing.status).toBe(401);
+      expect(missing.headers.get("location")).toBeNull();
+      const missingHtml = yield* Effect.promise(() => missing.text());
+      expect(missingHtml).toMatch(/The owner code is wrong/);
+      const wrong = yield* _decide({
+        ...page,
+        csrf: _csrfOf(missingHtml),
+        ownerCode: "7K3M-Q9XD-4HTP-W2RB-6NYC-8FGJ-5VZB",
+      });
+      expect(wrong.status).toBe(401);
+      expect(wrong.headers.get("location")).toBeNull();
+      expect(wrong.headers.get("content-security-policy")).toMatch(
+        /frame-ancestors 'none'/
+      );
+      const wrongHtml = yield* Effect.promise(() => wrong.text());
+      expect(wrongHtml).not.toContain("5VZB");
+      const staleCsrf = yield* _decide({ ...page, csrf: _csrfOf(missingHtml) });
+      expect(staleCsrf.status).toBe(400);
+      expect(staleCsrf.headers.get("location")).toBeNull();
+      const noCookie = yield* _decide({
+        ...page,
+        csrf: _csrfOf(wrongHtml),
+        requestCookie: "__Host-mai-oauth=another-browser",
+      });
+      expect(noCookie.status).toBe(400);
+      expect(noCookie.headers.get("location")).toBeNull();
+      const approved = yield* _decide({
+        ...page,
+        csrf: _csrfOf(wrongHtml),
+        ownerCode: TestOwnerCode.toLowerCase(),
+      });
+      expect(approved.status).toBe(303);
+      const code = _location(approved).searchParams.get("code") ?? "";
+      expect(code).not.toBe("");
+      const tokens = yield* _exchange({
+        code,
+        clientId: client.client_id,
+      }).pipe(Effect.flatMap(responseBody(TokenResponse)));
+      expect(yield* _mcpStatus(tokens.access_token)).toBe(200);
+    }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect(
+    "counts wrong owner codes toward the failed-authentication block",
+    () =>
+      Effect.gen(function* () {
+        const client = yield* _registered([ClaudeCallback]);
+        const page = yield* _consentPage({
+          clientId: client.client_id,
+          redirectUri: ClaudeCallback,
+        });
+        const statuses = yield* Effect.forEach(
+          Array.from({ length: AuthFailureLimit }, (_, index) => index),
+          () =>
+            _decide({ ...page, ownerCode: "wrong-owner-code" }).pipe(
+              Effect.map((response) => response.status)
+            )
+        );
+        expect(
+          statuses.every((status) => status === 401 || status === 400)
+        ).toBe(true);
+        const blocked = yield* _decide(page);
+        expect(blocked.status).toBe(429);
+        expect(blocked.headers.get("location")).toBeNull();
+      }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect("approves without a code on a development server without one", () =>
+    Effect.gen(function* () {
+      const client = yield* _registered([ClaudeCallback]);
+      const page = yield* _consentPage({
+        clientId: client.client_id,
+        redirectUri: ClaudeCallback,
+      });
+      expect(page.html).not.toMatch(/name="owner_code"/);
+      const approved = yield* _decide({ ...page, ownerCode: null });
+      expect(approved.status).toBe(303);
+      expect(_location(approved).searchParams.get("code")).not.toBeNull();
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        TestServer.layer({ stage: "test", devLogin: true, ownerCodeHash: null })
+      )
+    )
+  );
+
+  it.effect("does not start an approval without an owner code configured", () =>
+    Effect.gen(function* () {
+      const client = yield* _registered([ClaudeCallback]);
+      const challenge = yield* _codeChallenge(CodeVerifier);
+      const authorize = yield* _get({
+        path: _authorizePath(
+          _authorizeQuery({
+            clientId: client.client_id,
+            redirectUri: ClaudeCallback,
+            challenge,
+          })
+        ),
+      });
+      expect(authorize.status).toBe(503);
+      expect(authorize.headers.get("location")).toBeNull();
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        TestServer.layer({
+          stage: "prod",
+          devLogin: false,
+          ownerCodeHash: null,
+        })
+      )
+    )
   );
 
   it.effect("refuses an oversized state without redirecting", () =>

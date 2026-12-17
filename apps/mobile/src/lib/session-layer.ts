@@ -11,11 +11,9 @@ import {
   Schema,
   Stream,
 } from "effect";
-import type { Digest, SecureRandom } from "effect/crypto";
 import type { HttpClient } from "effect/http";
 import Constants from "expo-constants";
 import type { Href } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import { Platform, Settings } from "react-native";
 
 import { Navigation } from "@/machines/services/navigation";
@@ -29,13 +27,10 @@ import type {
   SignInFailureReason,
 } from "@/machines/services/session";
 
-import { makePkcePair } from "./pkce.ts";
 import { serverApiClient } from "./server-api.ts";
 import { ServerConnection } from "./server-connection.ts";
 import type { ServerCredentials } from "./server-connection.ts";
 import { SessionStore } from "./session-store.ts";
-
-export const AppRedirectUri = "mai://auth";
 
 const MaxDeviceNameLength = 64;
 
@@ -61,7 +56,7 @@ const _signInFailureFrom = (error: unknown) => {
   if (tag === "Unauthenticated") {
     return _failure({
       reason: "Rejected",
-      message: "The sign-in expired or was already used. Try again.",
+      message: "The owner code is wrong. Check it and try again.",
     });
   }
   if (tag === "DevLoginDisabled") {
@@ -92,36 +87,6 @@ const _signInFailureFrom = (error: unknown) => {
     message: "The server could not complete the sign-in. Try again.",
   });
 };
-
-export const authorizationCodeFrom = (url: string) =>
-  Effect.gen(function* () {
-    const parsed = yield* Effect.try({
-      try: () => new URL(url),
-      catch: () =>
-        _failure({
-          reason: "ServerError",
-          message: "The sign-in returned an address Mai cannot read.",
-        }),
-    });
-    const error = parsed.searchParams.get("error");
-    if (error !== null) {
-      return yield* _failure({
-        reason: "Denied",
-        message:
-          error === "access_denied"
-            ? "GitHub signed in a different account. Only the owner can use this server."
-            : "GitHub did not complete the sign-in.",
-      });
-    }
-    return yield* Effect.fromNullishOr(parsed.searchParams.get("code")).pipe(
-      Effect.mapError(() =>
-        _failure({
-          reason: "ServerError",
-          message: "The sign-in finished without a code. Try again.",
-        })
-      )
-    );
-  });
 
 const DevelopmentScreenHref = {
   account: "/settings/account",
@@ -173,9 +138,7 @@ export const SessionLayer = Layer.effect(
     const cache = yield* ReadCache;
     const navigation = yield* Navigation;
     const reportedZone = yield* Ref.make<Option.Option<string>>(Option.none());
-    const platform = yield* Effect.context<
-      HttpClient.HttpClient | SecureRandom.SecureRandom | Digest.Digest
-    >();
+    const platform = yield* Effect.context<HttpClient.HttpClient>();
 
     const developmentScreen: unknown =
       process.env.EXPO_PUBLIC_DEV_OPEN_SCREEN ??
@@ -274,42 +237,15 @@ export const SessionLayer = Layer.effect(
           })
         )
       ),
-      signInWithGitHub: (serverUrl) =>
+      signInWithOwnerCode: ({ serverUrl, ownerCode }) =>
         Effect.gen(function* () {
-          const pkce = yield* makePkcePair;
-          const start = new URL("/auth/github/start", serverUrl);
-          start.searchParams.set("code_challenge", pkce.challenge);
-          start.searchParams.set("code_challenge_method", "S256");
-          start.searchParams.set("redirect_uri", AppRedirectUri);
-          const redirect = yield* Effect.tryPromise({
-            try: () =>
-              WebBrowser.openAuthSessionAsync(start.toString(), AppRedirectUri),
-            catch: () =>
-              _failure({
-                reason: "ServerError",
-                message: "The sign-in page could not be opened.",
-              }),
-          }).pipe(
-            Effect.flatMap((result) =>
-              result.type === "success"
-                ? Effect.succeed(result.url)
-                : Effect.fail(
-                    _failure({
-                      reason: "Canceled",
-                      message: "The sign-in was canceled.",
-                    })
-                  )
-            )
-          );
-          const code = yield* authorizationCodeFrom(redirect);
           const client = yield* serverApiClient({
             serverUrl,
             token: Option.none(),
           });
-          const credential = yield* client.auth.token({
+          const credential = yield* client.auth.ownerCode({
             payload: {
-              code,
-              codeVerifier: pkce.verifier,
+              code: Redacted.value(ownerCode),
               deviceName: _deviceName(),
             },
           });

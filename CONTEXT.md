@@ -136,10 +136,14 @@ This context defines how the owner's data is kept on the server and shared betwe
 ## Language
 
 **Owner**:
-The one person whose data the server holds, identified by one GitHub account.
+The one person whose data the server holds, identified by the **Owner Code**.
+
+**Owner Code**:
+The one secret that signs the owner in on the phone and approves connections. It is made once at setup; the server keeps only its hash.
+_Avoid_: password, PIN
 
 **Credential**:
-A bearer token the server issued. A **Session** comes from signing in; an **API Token** is named and created by a session.
+A bearer token the server issued. A **Session** comes from signing in with the **Owner Code**; an **API Token** is named and created by a session.
 _Avoid_: API key, password
 
 **Scope**:
@@ -170,7 +174,7 @@ The one service every write passes through. It knows the caller and the operatio
 ## Relationships
 
 - The server holds exactly one **Owner**
-- A **Session** always has the **admin** scope and expires; an **API Token** has the scope chosen when it was created and lasts until revoked
+- A **Session** always has the **admin** scope and lasts until it is revoked or signed out; an **API Token** has the scope chosen when it was created and lasts until revoked
 - Only a **Session** creates, lists or revokes **Credentials**
 - Every committed write that changes rows increases the **Revision** by one, in the same transaction
 - A failed or empty write leaves the **Revision** unchanged
