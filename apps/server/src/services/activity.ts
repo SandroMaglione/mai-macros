@@ -57,6 +57,8 @@ const ForeignKeyViolation = Schema.Struct({
   fkid: Schema.Number,
 });
 
+const EntryIdRow = Schema.Struct({ id: Schema.String });
+
 const _entry = (row: ActivityRow) => {
   const undo: UndoState =
     row.undoneById !== null
@@ -299,6 +301,21 @@ export const ActivityLogLayer = Layer.effect(
       Effect.catchTag("SchemaError", Effect.die)
     );
 
+    const entriesOutsideTheirDayPlan = sql`
+      SELECT meal_entries.id AS id
+      FROM meal_entries
+      JOIN daily_logs ON daily_logs.date_key = meal_entries.date_key
+      WHERE NOT EXISTS (
+        SELECT 1 FROM plan_meals
+        WHERE plan_meals.id = meal_entries.meal_id
+          AND plan_meals.plan_id = daily_logs.plan_id
+      )
+    `.pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(EntryIdRow))),
+      Effect.map((rows) => rows.map((row) => row.id)),
+      Effect.catchTag("SchemaError", Effect.die)
+    );
+
     const notFound = (activityId: ActivityId) =>
       new ActivityNotFound({ activityId });
 
@@ -387,6 +404,7 @@ export const ActivityLogLayer = Layer.effect(
       }
 
       const brokenBefore = yield* foreignKeyViolations;
+      const hiddenBefore = yield* entriesOutsideTheirDayPlan;
       const byFirstSeq = touched.toSorted(
         (left, right) => left.firstSeq - right.firstSeq
       );
@@ -434,6 +452,16 @@ export const ActivityLogLayer = Layer.effect(
           reason: "would-break-references",
           message:
             "Later data refers to what this undo would remove. Remove that first.",
+        });
+      }
+      const hidden = (yield* entriesOutsideTheirDayPlan).filter(
+        (entryId) => !hiddenBefore.includes(entryId)
+      );
+      if (Array.isReadonlyArrayNonEmpty(hidden)) {
+        return yield* _refused({
+          activityId,
+          reason: "would-break-references",
+          message: `Entries logged later belong to meals of the plan this undo would take off their day, so they would no longer show (${hidden.length} ${hidden.length === 1 ? "entry" : "entries"}). Move or delete those first.`,
         });
       }
       yield* sql`

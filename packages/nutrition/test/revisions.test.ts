@@ -116,6 +116,87 @@ describe("nutrition revisions", () => {
     );
   });
 
+  it("switches the day an unused plan is edited from only when the day has no entries", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const plan = yield* Schema.decodeEffect(Domain.Plan)(planInput);
+        const food = yield* Schema.decodeEffect(Domain.Food)(foodInput);
+        const day = (dateKey: string) =>
+          Schema.decodeEffect(Domain.DailyLog)({
+            dateKey,
+            planId: plan.id,
+            createdAt: 0,
+            updatedAt: 0,
+          });
+        const entry = yield* Schema.decodeEffect(Domain.MealEntry)({
+          id: "9535a059-a61f-42e1-a2e0-35ec87203c45",
+          dateKey: "2026-09-06",
+          mealId: "9535a059-a61f-42e1-a2e0-35ec87203c25:breakfast",
+          foodId: foodInput.id,
+          quantity: {
+            _tag: "MeasuredFoodQuantity",
+            amount: 100,
+            unit: "g",
+          },
+          nutritionMultiplier: 1,
+          createdAt: 0,
+          updatedAt: 0,
+        });
+        const stores: Store.NutritionStores = {
+          ...emptyStores,
+          dailyLogs: [yield* day("2026-09-06"), yield* day("2026-09-07")],
+          foods: [food],
+          mealEntries: [entry],
+          plans: [plan],
+        };
+
+        yield* Effect.gen(function* () {
+          const plans = yield* MealPlans.MealPlans;
+          const store = yield* Store.NutritionStore;
+          const unused = yield* plans.create({
+            input: {
+              name: "Rest day",
+              meals: [{ name: "Morning" }],
+              proteinTargetGrams: "120",
+              carbsTargetGrams: "150",
+              fatTargetGrams: "70",
+            },
+          });
+          const input = {
+            name: "Rest day",
+            meals: [{ name: "Morning" }],
+            proteinTargetGrams: "130",
+            carbsTargetGrams: "150",
+            fatTargetGrams: "70",
+            planId: unused.plan.id,
+          };
+          const fromLoggedDay = yield* plans.revise({
+            input: { ...input, dateKey: "2026-09-06" },
+          });
+          const fromEmptyDay = yield* plans.revise({
+            input: {
+              ...input,
+              proteinTargetGrams: "140",
+              dateKey: "2026-09-07",
+            },
+          });
+          const after = yield* store.readStores;
+          assert.equal(fromLoggedDay.plan.id, unused.plan.id);
+          assert.equal(fromLoggedDay.dailyLog?.planId, plan.id);
+          assert.equal(fromEmptyDay.dailyLog?.planId, unused.plan.id);
+          assert.equal(
+            after.dailyLogs.find((log) => log.dateKey === "2026-09-06")?.planId,
+            plan.id
+          );
+          assert.equal(
+            after.dailyLogs.find((log) => log.dateKey === "2026-09-07")?.planId,
+            unused.plan.id
+          );
+        }).pipe(Effect.provide(_revisionTestLayer({ stores })));
+      })
+    );
+  });
+
   it("logs fractional named portions with their physical-size snapshot", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {

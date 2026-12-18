@@ -64,7 +64,7 @@ const _ReviseMealPlanInput = Schema.Struct({
   planId: PlanId,
   dateKey: Schema.optional(DateKey).annotate({
     description:
-      "The day being edited from. When the plan was not used yet, that day switches to it. Omit to change no day.",
+      "The day being edited from. When the plan was not used yet and the day has no entries, that day switches to it. Omit to change no day.",
   }),
   ...mealPlanInputFields,
 });
@@ -353,7 +353,12 @@ export class MealPlans extends Context.Service<MealPlans>()("MealPlans", {
                     ? []
                     : yield* store.findDailyLogByDateKey(decodedInput.dateKey);
                 const existingDailyLog = Array.head(dailyLogs);
-                const dailyLog = yield* planIsUsed
+                const dayHasEntries =
+                  decodedInput.dateKey !== undefined &&
+                  (yield* store.countMealEntriesByDate(decodedInput.dateKey)) >
+                    0;
+                const switchesDay = !planIsUsed && !dayHasEntries;
+                const dailyLog = yield* !switchesDay
                   ? existingDailyLog.pipe(
                       Option.match({
                         onNone: () => Effect.succeed(null),
@@ -385,13 +390,8 @@ export class MealPlans extends Context.Service<MealPlans>()("MealPlans", {
                 if (decodedInput.makeActive !== false) {
                   yield* store.upsertActiveMealPlanSelection(selection);
                 }
-                if (dailyLog !== null) {
-                  const shouldWriteDailyLog =
-                    !planIsUsed || Option.isNone(existingDailyLog);
-
-                  if (shouldWriteDailyLog) {
-                    yield* store.upsertDailyLog(dailyLog);
-                  }
+                if (dailyLog !== null && switchesDay) {
+                  yield* store.upsertDailyLog(dailyLog);
                 }
 
                 return new RevisedMealPlan({

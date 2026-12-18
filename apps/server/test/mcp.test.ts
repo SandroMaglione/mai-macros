@@ -22,7 +22,13 @@ import { Foods } from "@mai/nutrition/services/foods";
 import { Effect, Queue, Schema } from "effect";
 import { McpClient, McpProtocol } from "effect/ai";
 
-import { createFood, latestActivity, logGrams, setupPlan } from "./data.ts";
+import {
+  createFood,
+  latestActivity,
+  logGrams,
+  setupPlan,
+  undo,
+} from "./data.ts";
 import {
   TestServer,
   devLogin,
@@ -1045,6 +1051,80 @@ describe("mcp endpoint", () => {
         );
         expect(setEntry?.operation).toBe("Mcp.set_day_plan");
         expect(setEntry?.summary._tag).toBe("DayChanged");
+      }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect(
+    "refuses to undo a plan change that would hide entries logged after it",
+    () =>
+      Effect.gen(function* () {
+        const { agent, oats, breakfast, remote } = yield* _setup;
+        yield* logGrams({
+          dateKey: "2026-12-10",
+          mealId: breakfast.id,
+          foodId: oats.id,
+          grams: 40,
+        }).pipe(Effect.provide(remote));
+        const set = yield* _asAgent({
+          token: agent.token,
+          effect: Effect.gen(function* () {
+            yield* callTool({
+              name: "create_plan",
+              arguments: {
+                name: "Rest day",
+                meals: ["Morning", "Midday"],
+                proteinTargetGrams: 140,
+                carbsTargetGrams: 160,
+                fatTargetGrams: 80,
+                idempotencyKey: "undo-guard-create",
+              },
+            }).pipe(Effect.flatMap(decodeStructured(SavedPlan)));
+            return yield* callTool({
+              name: "set_day_plan",
+              arguments: {
+                plan: "Rest day",
+                mealMoves: [{ from: "Breakfast", to: "Morning" }],
+                idempotencyKey: "undo-guard-set",
+              },
+            }).pipe(Effect.flatMap(decodeStructured(SetDayPlanResult)));
+          }),
+        });
+        const midday = set.meals.find((meal) => meal.meal === "Midday");
+        const later = yield* logGrams({
+          dateKey: "2026-12-10",
+          mealId: midday?.mealId ?? "",
+          foodId: oats.id,
+          grams: 70,
+        }).pipe(Effect.provide(remote));
+        const day = yield* _asAgent({
+          token: agent.token,
+          effect: Effect.gen(function* () {
+            yield* _refusal({
+              name: "undo",
+              arguments: {
+                activityId: set.activityId,
+                idempotencyKey: "undo-guard-undo",
+              },
+              expect: /entries logged in the meals of a plan it put on a day/,
+            });
+            return yield* _getDay(undefined);
+          }),
+        });
+        expect(day.planName).toBe("Rest day");
+        expect(
+          day.meals.flatMap((meal) =>
+            meal.entries.map((entry) => entry.entryId)
+          )
+        ).toContain(later.id);
+        const ownerUndo = yield* undo(set.activityId).pipe(
+          Effect.provide(remote),
+          Effect.flip
+        );
+        expect(ownerUndo).toMatchObject({
+          _tag: "UndoRefused",
+          reason: "would-break-references",
+        });
+        expect(ownerUndo.message).toMatch(/Entries logged later/);
       }).pipe(Effect.scoped, Effect.provide(Server))
   );
 
