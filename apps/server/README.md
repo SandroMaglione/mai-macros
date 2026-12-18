@@ -84,26 +84,30 @@ All of them except `/health`, `/auth/*`, `/.well-known/*` and `/oauth/*` need `A
 
 ### Tools
 
-| Tool                    | Scope | What it does                                                                                                                                                                         |
-| ----------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `search_foods`          | read  | Catalog foods by name or brand, diacritic-insensitive, recently used first, with nutrients per 100 g or ml and portions.                                                             |
-| `get_day`               | read  | A day by meal: entries (with whether this connection recorded them), totals, targets and what remains, weight, water, events.                                                        |
-| `get_period_summary`    | read  | This or last week or month, the last 7 or 30 days, or a range up to 366 days: averages, days on target, weight trend, maintenance estimate or the reasons there is none.             |
-| `list_repeatable_meals` | read  | For each meal, the previous day's and the usual entries, ready for `repeat_meal`.                                                                                                    |
-| `recent_activity`       | read  | This connection's recent writes with their activity ids and whether each can be undone.                                                                                              |
-| `log_meal`              | agent | Logs 1 to 20 entries to one meal of one day in one write. Each is a catalog food (grams or ml, or a named portion and count) or a one-off (name and nutrients for the whole amount). |
-| `repeat_meal`           | agent | Copies a meal of an earlier day to a meal of today or another past day.                                                                                                              |
-| `log_weight`            | agent | Records a weight (20 to 400 kg) for a day that has none from someone else.                                                                                                           |
-| `add_water`             | agent | Adds 0.25 to 5 litres of water, in steps of 0.25 litres (250 ml); it only ever raises the day's water.                                                                               |
-| `record_event`          | agent | Records one of the owner's tracked events, such as a walk.                                                                                                                           |
-| `create_food`           | agent | Creates a catalog food from a nutrition label or reliable nutrition data, per 100 g or ml. Refused, naming the existing food, when a food with the same name and brand exists.       |
-| `edit_entry`            | agent | Changes an entry this connection recorded: its amount, portion and accuracy, or a one-off's name and nutrients.                                                                      |
-| `delete_entry`          | agent | Deletes an entry this connection recorded.                                                                                                                                           |
-| `undo`                  | agent | Reverses a named one of this connection's writes, or steps back over its latest one. Reversing an undo redoes the write.                                                             |
+| Tool                    | Scope | What it does                                                                                                                                                                          |
+| ----------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search_foods`          | read  | Catalog foods by name or brand, diacritic-insensitive, recently used first, with nutrients per 100 g or ml and portions.                                                              |
+| `get_day`               | read  | A day by meal: entries (with whether this connection recorded them), totals, targets and what remains, weight, water, events.                                                         |
+| `get_period_summary`    | read  | This or last week or month, the last 7 or 30 days, or a range up to 366 days: averages, days on target, weight trend, maintenance estimate or the reasons there is none.              |
+| `list_repeatable_meals` | read  | For each meal, the previous day's and the usual entries, ready for `repeat_meal`.                                                                                                     |
+| `recent_activity`       | read  | This connection's recent writes with their activity ids and whether each can be undone.                                                                                               |
+| `list_plans`            | read  | The meal plans: meals in order, daily targets, whether each is the active plan and whether days use it.                                                                               |
+| `log_meal`              | agent | Logs 1 to 20 entries to one meal of one day in one write. Each is a catalog food (grams or ml, or a named portion and count) or a one-off (name and nutrients for the whole amount).  |
+| `repeat_meal`           | agent | Copies a meal of an earlier day to a meal of today or another past day.                                                                                                               |
+| `log_weight`            | agent | Records a weight (20 to 400 kg) for a day that has none from someone else.                                                                                                            |
+| `add_water`             | agent | Adds 0.25 to 5 litres of water, in steps of 0.25 litres (250 ml); it only ever raises the day's water.                                                                                |
+| `record_event`          | agent | Records one of the owner's tracked events, such as a walk.                                                                                                                            |
+| `create_food`           | agent | Creates a catalog food from a nutrition label or reliable nutrition data, per 100 g or ml. Refused, naming the existing food, when a food with the same name and brand exists.        |
+| `edit_entry`            | agent | Changes an entry this connection recorded: its amount, portion and accuracy, or a one-off's name and nutrients.                                                                       |
+| `delete_entry`          | agent | Deletes an entry this connection recorded.                                                                                                                                            |
+| `create_plan`           | agent | Creates a meal plan with its meals and targets. It changes no day and not the active plan.                                                                                            |
+| `edit_plan`             | agent | Changes a plan's name, meals or targets. A plan that days use is saved as a new version under a new name, and those days keep the old one; the edit changes no day.                   |
+| `set_day_plan`          | agent | Puts a plan on a day. The day's entries move unchanged to the meals named in `mealMoves`; a meal with entries and no move is refused. On today, the plan also becomes the active one. |
+| `undo`                  | agent | Reverses a named one of this connection's writes, or steps back over its latest one. Reversing an undo redoes the write.                                                              |
 
 A `read` credential sees only the read tools (`tools/list` omits the others, and calling one fails as an unknown tool). There is one prompt, `daily_review`, which asks the model to review a day without changing anything.
 
-Never offered, under any scope: imports and resets, meal plans and targets, food details, conversions and prices, deleting or rewriting catalog foods, day modes, tokens and connections, and any change to data the connection did not record. `/mcp` holds every caller to the `agent` rules: a `log` or `admin` token used at `/mcp` acts with `agent` rights, so the write seam's [agent policy](./src/services/agent-policy.ts) refuses any change to a row someone else wrote.
+Never offered, under any scope: imports and resets, food details, conversions and prices, deleting or rewriting catalog foods, day modes, tokens and connections, and any change to data the connection did not record, except through the plan tools. `/mcp` holds every caller to the `agent` rules: a `log` or `admin` token used at `/mcp` acts with `agent` rights, so the write seam's [agent policy](./src/services/agent-policy.ts) refuses any change to a row someone else wrote. Its one exception is `planToolAllows`: `edit_plan` may change plans and the active plan, and `set_day_plan` only a day's plan, an entry's meal and the active plan. Amounts, accuracy and every other column of the owner's entries and days stay out of reach.
 
 ### Behaviour
 
@@ -276,7 +280,7 @@ Keep `apps/server/.env` on the machine you deploy from. If it is lost, run `owne
 
 ## Deploying
 
-Nothing has been deployed yet. The stack follows the other Typeonce stacks: Alchemy v2, `Cloudflare.providers()`, the `admin` profile, and deploy state in the Cloudflare account (`Cloudflare.state()`).
+The stack follows the other Typeonce stacks: Alchemy v2, `Cloudflare.providers()`, the `admin` profile, and deploy state in the Cloudflare account (`Cloudflare.state()`).
 
 ```sh
 pnpm --filter @mai/server plan            # what would change in prod
