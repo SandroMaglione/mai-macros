@@ -1765,7 +1765,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   Match.when("would-break-references", () =>
                     refuse({
                       reason: "undo-refused",
-                      message: `Data recorded later depends on what activity ${activityId} added, such as entries that use a food it created, so nothing was undone. If this connection recorded that later data, delete it or undo it first; data the owner recorded can only be changed in the Mai app.`,
+                      message: `Data recorded later depends on what activity ${activityId} did, such as entries that use a food it created, or entries logged in the meals of a plan it put on a day, so nothing was undone. If this connection recorded that later data, delete it or undo it first; data the owner recorded can only be changed in the Mai app.`,
                     })
                   ),
                   Match.when("would-collide", () =>
