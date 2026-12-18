@@ -6,6 +6,8 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 
 const EmptyRequest = Schema.Struct({});
 
+const PlanMealPositionOffset = 1_000_000;
+
 const CountRow = Schema.Struct({
   count: Schema.Number,
 });
@@ -1333,6 +1335,23 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
             ON CONFLICT(id) DO UPDATE SET
               ${sql.update(row, ["id"])}
           `;
+          yield* sql`
+            DELETE FROM plan_meals
+            WHERE plan_id = ${encodedPlan.id}
+              AND id NOT IN ${sql.in(mealRows.map((mealRow) => mealRow.id))}
+          `;
+          yield* Effect.forEach(
+            mealRows,
+            (mealRow) =>
+              sql`
+                UPDATE plan_meals
+                SET position = position + ${PlanMealPositionOffset},
+                  name = char(0) || id
+                WHERE id = ${mealRow.id}
+                  AND (position != ${mealRow.position} OR name != ${mealRow.name})
+              `,
+            { discard: true }
+          );
           yield* Effect.forEach(
             mealRows,
             (mealRow) =>
@@ -1343,11 +1362,6 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
               `,
             { discard: true }
           );
-          yield* sql`
-            DELETE FROM plan_meals
-            WHERE plan_id = ${encodedPlan.id}
-              AND id NOT IN ${sql.in(mealRows.map((mealRow) => mealRow.id))}
-          `;
         });
       })
     );

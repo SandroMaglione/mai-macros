@@ -8,9 +8,12 @@ import {
   FoodMatch,
   LoggedMeal,
   PeriodSummaryView,
+  PlanList,
   RecordedEvent,
   RepeatableMeals,
+  SavedPlan,
   SavedWeight,
+  SetDayPlanResult,
   UndoneWrite,
 } from "@mai/api/mcp/tools";
 import { RecordableEvents } from "@mai/event-tracking/services/recordable-events";
@@ -52,6 +55,7 @@ const ReadToolNames = [
   "get_period_summary",
   "list_repeatable_meals",
   "recent_activity",
+  "list_plans",
 ];
 
 const WriteToolNames = [
@@ -63,6 +67,9 @@ const WriteToolNames = [
   "create_food",
   "edit_entry",
   "delete_entry",
+  "create_plan",
+  "edit_plan",
+  "set_day_plan",
   "undo",
 ];
 
@@ -850,6 +857,280 @@ describe("mcp endpoint", () => {
         expect(byClaude.at(-1)?.summary._tag).toBe("MealLogged");
         expect(flow.deleted.activityId).toBe(byClaude[0]?.id);
       }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect(
+    "creates a plan, moves the owner's logged day onto it, and undoes it",
+    () =>
+      Effect.gen(function* () {
+        const { agent, oats, breakfast, lunch, plan, remote, session } =
+          yield* _setup;
+        const ownerBreakfast = yield* logGrams({
+          dateKey: "2026-12-10",
+          mealId: breakfast.id,
+          foodId: oats.id,
+          grams: 40,
+          estimated: true,
+        }).pipe(Effect.provide(remote));
+        const ownerLunch = yield* logGrams({
+          dateKey: "2026-12-10",
+          mealId: lunch.id,
+          foodId: oats.id,
+          grams: 60,
+        }).pipe(Effect.provide(remote));
+        const flow = yield* _asAgent({
+          token: agent.token,
+          effect: Effect.gen(function* () {
+            const before = yield* callTool({
+              name: "list_plans",
+              arguments: {},
+            }).pipe(Effect.flatMap(decodeStructured(PlanList)));
+            expect(before.plans).toEqual([
+              expect.objectContaining({
+                planId: plan.id,
+                name: "Training",
+                active: true,
+                inUse: true,
+                meals: ["Breakfast", "Lunch", "Dinner"],
+              }),
+            ]);
+
+            const created = yield* callTool({
+              name: "create_plan",
+              arguments: {
+                name: "Rest day",
+                meals: ["Morning", "Midday", "Evening"],
+                proteinTargetGrams: 140,
+                carbsTargetGrams: 160,
+                fatTargetGrams: 80,
+                saltTargetGrams: 5,
+                idempotencyKey: "create-plan-1",
+              },
+            }).pipe(Effect.flatMap(decodeStructured(SavedPlan)));
+            expect(created.plan).toMatchObject({
+              name: "Rest day",
+              active: false,
+              inUse: false,
+              meals: ["Morning", "Midday", "Evening"],
+            });
+            expect(created.plan.targets).toContainEqual({
+              nutrient: "saltGrams",
+              target: 5,
+              semantics: "maximum",
+            });
+            yield* _refusal({
+              name: "create_plan",
+              arguments: {
+                name: "rest DAY",
+                meals: ["Morning"],
+                proteinTargetGrams: 140,
+                carbsTargetGrams: 160,
+                fatTargetGrams: 80,
+                idempotencyKey: "create-plan-2",
+              },
+              expect: /already a plan called Rest day/,
+            });
+
+            yield* _refusal({
+              name: "set_day_plan",
+              arguments: { plan: "rest day", idempotencyKey: "set-plan-0" },
+              expect: /Breakfast \(1 entry\), Lunch \(1 entry\)/,
+            });
+            const unchanged = yield* _getDay(undefined);
+            expect(unchanged.planName).toBe("Training");
+
+            const set = yield* callTool({
+              name: "set_day_plan",
+              arguments: {
+                plan: "rest day",
+                mealMoves: [
+                  { from: "breakfast", to: "Morning" },
+                  { from: "Lunch", to: "Midday" },
+                ],
+                idempotencyKey: "set-plan-1",
+              },
+            }).pipe(Effect.flatMap(decodeStructured(SetDayPlanResult)));
+            expect(set).toMatchObject({
+              date: "2026-12-10",
+              planName: "Rest day",
+              previousPlanName: "Training",
+              movedEntries: 2,
+              active: true,
+            });
+            expect(
+              set.meals.map((meal) => [
+                meal.meal,
+                meal.entries.map((entry) => [
+                  entry.entryId,
+                  entry.amount,
+                  entry.amountAccuracy,
+                ]),
+              ])
+            ).toEqual([
+              ["Morning", [[ownerBreakfast.id, "40 g", "estimated"]]],
+              ["Midday", [[ownerLunch.id, "60 g", "measured"]]],
+              ["Evening", []],
+            ]);
+            expect(
+              set.targets.find((target) => target.nutrient === "proteinGrams")
+                ?.target
+            ).toBe(140);
+
+            yield* _refusal({
+              name: "edit_entry",
+              arguments: {
+                entryId: ownerLunch.id,
+                grams: 10,
+                amountAccuracy: "measured",
+                idempotencyKey: "moved-edit-1",
+              },
+              expect: /not recorded by this connection/,
+            });
+            yield* _refusal({
+              name: "delete_entry",
+              arguments: {
+                entryId: ownerLunch.id,
+                idempotencyKey: "moved-delete-1",
+              },
+              expect: /not recorded by this connection/,
+            });
+
+            const afterSet = yield* callTool({
+              name: "list_plans",
+              arguments: {},
+            }).pipe(Effect.flatMap(decodeStructured(PlanList)));
+            expect(
+              afterSet.plans.map((item) => [item.name, item.active])
+            ).toEqual(
+              expect.arrayContaining([
+                ["Training", false],
+                ["Rest day", true],
+              ])
+            );
+
+            const undone = yield* callTool({
+              name: "undo",
+              arguments: { idempotencyKey: "undo-set-plan-1" },
+            }).pipe(Effect.flatMap(decodeStructured(UndoneWrite)));
+            expect(undone.undoneActivityId).toBe(set.activityId);
+            const restored = yield* _getDay(undefined);
+            expect(restored.planName).toBe("Training");
+            expect(
+              restored.meals.map((meal) => [
+                meal.meal,
+                meal.entries.map((entry) => entry.entryId),
+              ])
+            ).toEqual([
+              ["Breakfast", [ownerBreakfast.id]],
+              ["Lunch", [ownerLunch.id]],
+              ["Dinner", []],
+            ]);
+            const afterUndo = yield* callTool({
+              name: "list_plans",
+              arguments: {},
+            }).pipe(Effect.flatMap(decodeStructured(PlanList)));
+            expect(
+              afterUndo.plans.find((item) => item.name === "Training")?.active
+            ).toBe(true);
+            return { set };
+          }),
+        });
+
+        const history = yield* Effect.gen(function* () {
+          const activity = yield* ActivityLog;
+          return yield* activity.list({ input: { limit: 10 } });
+        }).pipe(Effect.provide(remoteServicesFor(session)));
+        const setEntry = history.entries.find(
+          (entry) => entry.id === flow.set.activityId
+        );
+        expect(setEntry?.operation).toBe("Mcp.set_day_plan");
+        expect(setEntry?.summary._tag).toBe("DayChanged");
+      }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect("edits plans, saving a plan in use as a new version", () =>
+    Effect.gen(function* () {
+      const { agent, oats, lunch, plan, remote } = yield* _setup;
+      yield* logGrams({
+        dateKey: "2026-12-10",
+        mealId: lunch.id,
+        foodId: oats.id,
+        grams: 60,
+      }).pipe(Effect.provide(remote));
+      yield* _asAgent({
+        token: agent.token,
+        effect: Effect.gen(function* () {
+          yield* _refusal({
+            name: "edit_plan",
+            arguments: {
+              plan: "Training",
+              proteinTargetGrams: 160,
+              idempotencyKey: "edit-plan-0",
+            },
+            expect: /needs a new name, such as "Training 2"/,
+          });
+          yield* _refusal({
+            name: "edit_plan",
+            arguments: {
+              plan: "Training",
+              proteinTargetGrams: 150,
+              idempotencyKey: "edit-plan-same",
+            },
+            expect: /would not change Training/,
+          });
+          const forked = yield* callTool({
+            name: "edit_plan",
+            arguments: {
+              plan: "training",
+              name: "Training 2",
+              proteinTargetGrams: 160,
+              fiberTargetGrams: 30,
+              idempotencyKey: "edit-plan-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(SavedPlan)));
+          expect(forked.previousPlanId).toBe(plan.id);
+          expect(forked.plan).toMatchObject({
+            name: "Training 2",
+            active: true,
+            inUse: false,
+            meals: ["Breakfast", "Lunch", "Dinner"],
+          });
+          const day = yield* _getDay(undefined);
+          expect(day.planName).toBe("Training");
+          expect(
+            day.targets.find((target) => target.nutrient === "proteinGrams")
+              ?.target
+          ).toBe(150);
+
+          const edited = yield* callTool({
+            name: "edit_plan",
+            arguments: {
+              plan: "Training 2",
+              meals: ["Breakfast", "Lunch", "Snack", "Dinner"],
+              fiberTargetGrams: null,
+              targetSemantics: { carbsGrams: "maximum" },
+              idempotencyKey: "edit-plan-2",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(SavedPlan)));
+          expect(edited.previousPlanId).toBeNull();
+          expect(edited.plan.planId).toBe(forked.plan.planId);
+          expect(edited.plan.meals).toEqual([
+            "Breakfast",
+            "Lunch",
+            "Snack",
+            "Dinner",
+          ]);
+          expect(
+            edited.plan.targets.map((target) => target.nutrient)
+          ).not.toContain("fiberGrams");
+          expect(
+            edited.plan.targets.find(
+              (target) => target.nutrient === "carbsGrams"
+            )?.semantics
+          ).toBe("maximum");
+        }),
+      });
+    }).pipe(Effect.scoped, Effect.provide(Server))
   );
 
   it.effect("holds a log token to the agent rules over MCP", () =>

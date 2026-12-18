@@ -2,6 +2,8 @@ import {
   DailyLog,
   DailyLogMode,
   DateKey,
+  MealEntry,
+  MealId,
   PlanId,
   WaterServingCount,
   type ActiveMealPlanSelectionId,
@@ -25,9 +27,23 @@ const _OpenDayInput = Schema.Struct({
   dateKey: DateKey,
 });
 
+const _CreateDayInput = Schema.Struct({
+  dateKey: DateKey,
+  planId: PlanId,
+});
+
+const _MealMove = Schema.Struct({
+  fromMealId: MealId,
+  toMealId: MealId,
+}).annotate({
+  description:
+    "Moves the day's entries in the meal fromMealId to the meal toMealId of the selected plan.",
+});
+
 const _ChangeDayPlanInput = Schema.Struct({
   dateKey: DateKey,
   planId: PlanId,
+  mealMoves: Schema.optional(Schema.Array(_MealMove)),
 });
 
 const _RemoveDayInput = Schema.Struct({
@@ -45,6 +61,10 @@ const _SetWaterServingsInput = Schema.Struct({
 });
 
 export type OpenDayInput = typeof _OpenDayInput.Encoded;
+
+export type CreateDayInput = typeof _CreateDayInput.Encoded;
+
+export type MealMove = typeof _MealMove.Encoded;
 
 export type ChangeDayPlanInput = typeof _ChangeDayPlanInput.Encoded;
 
@@ -97,6 +117,11 @@ export class CannotChangeLoggedDayPlan extends Data.TaggedError(
   "CannotChangeLoggedDayPlan"
 )<{
   readonly dateKey: DateKey;
+}> {}
+
+export class InvalidMealMove extends Data.TaggedError("InvalidMealMove")<{
+  readonly dateKey: DateKey;
+  readonly mealId: MealId;
 }> {}
 
 export class CannotRemoveLoggedDay extends Data.TaggedError(
@@ -242,10 +267,9 @@ export class DailyLogs extends Context.Service<DailyLogs>()("DailyLogs", {
     const create = Effect.fn("DailyLogs.create")(function* ({
       input,
     }: {
-      readonly input: ChangeDayPlanInput;
+      readonly input: CreateDayInput;
     }) {
-      const decodedInput =
-        yield* Schema.decodeEffect(_ChangeDayPlanInput)(input);
+      const decodedInput = yield* Schema.decodeEffect(_CreateDayInput)(input);
       const plans = yield* store.findPlanById(decodedInput.planId);
 
       return yield* Array.head(plans).pipe(
@@ -481,18 +505,63 @@ export class DailyLogs extends Context.Service<DailyLogs>()("DailyLogs", {
                 }
 
                 const dailyLog = existingDailyLog.value;
-                const mealEntryCount = yield* store.countMealEntriesByDate(
+                const changesExistingPlan = dailyLog.planId !== selectedPlan.id;
+                const mealMoves = decodedInput.mealMoves ?? [];
+                const inSelectedPlan = (mealId: MealId) =>
+                  selectedPlan.meals.some((meal) => meal.id === mealId);
+                const invalidMove = mealMoves.find(
+                  (move, index) =>
+                    !inSelectedPlan(move.toMealId) ||
+                    mealMoves.findIndex(
+                      (candidate) => candidate.fromMealId === move.fromMealId
+                    ) !== index
+                );
+
+                if (invalidMove !== undefined) {
+                  return yield* new InvalidMealMove({
+                    dateKey: decodedInput.dateKey,
+                    mealId: invalidMove.toMealId,
+                  });
+                }
+
+                const entries = yield* store.findMealEntriesByDate(
                   decodedInput.dateKey
                 );
-                const changesExistingPlan = dailyLog.planId !== selectedPlan.id;
+                const placedEntries = entries.map((entry) => ({
+                  entry,
+                  mealId:
+                    mealMoves.find((move) => move.fromMealId === entry.mealId)
+                      ?.toMealId ?? entry.mealId,
+                }));
+                const checksPlacement =
+                  changesExistingPlan ||
+                  Array.isReadonlyArrayNonEmpty(mealMoves);
 
-                if (mealEntryCount > 0 && changesExistingPlan) {
+                if (
+                  checksPlacement &&
+                  placedEntries.some(({ mealId }) => !inSelectedPlan(mealId))
+                ) {
                   return yield* new CannotChangeLoggedDayPlan({
                     dateKey: decodedInput.dateKey,
                   });
                 }
 
                 const now = DateTime.toEpochMillis(yield* DateTime.now);
+                const movedEntries = yield* Effect.forEach(
+                  placedEntries.filter(
+                    ({ entry, mealId }) => entry.mealId !== mealId
+                  ),
+                  ({ entry, mealId }) =>
+                    Schema.encodeEffect(MealEntry)(entry).pipe(
+                      Effect.flatMap((encodedEntry) =>
+                        Schema.decodeEffect(MealEntry)({
+                          ...encodedEntry,
+                          mealId,
+                          updatedAt: now,
+                        })
+                      )
+                    )
+                );
                 const updatedDailyLog = yield* Schema.encodeEffect(DailyLog)(
                   dailyLog
                 ).pipe(
@@ -506,6 +575,9 @@ export class DailyLogs extends Context.Service<DailyLogs>()("DailyLogs", {
                 );
 
                 yield* store.upsertDailyLog(updatedDailyLog);
+                if (Array.isReadonlyArrayNonEmpty(movedEntries)) {
+                  yield* store.upsertMealEntries(movedEntries);
+                }
 
                 return new ChangedDayPlan({
                   dailyLog: updatedDailyLog,
@@ -524,7 +596,7 @@ export class DailyLogs extends Context.Service<DailyLogs>()("DailyLogs", {
 
 export const DailyLogsInputSchemas = {
   open: _OpenDayInput,
-  create: _ChangeDayPlanInput,
+  create: _CreateDayInput,
   remove: _RemoveDayInput,
   openOrCreate: _OpenDayInput,
   setMode: _SetDayModeInput,

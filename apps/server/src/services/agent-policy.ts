@@ -1,5 +1,5 @@
 import type { Caller } from "@mai/api/caller";
-import { Effect, MutableHashMap, Option, Schema } from "effect";
+import { Array, Effect, Match, MutableHashMap, Option, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
@@ -38,13 +38,67 @@ export const raisesWater = (change: RowChange) => {
   );
 };
 
+const _changesOnly = (options: {
+  readonly change: RowChange;
+  readonly columns: readonly string[];
+}) => {
+  if (options.change.after === null) {
+    return false;
+  }
+  const before = decodeRow(options.change.before);
+  const after = decodeRow(options.change.after);
+  if (Option.isNone(before) || Option.isNone(after)) {
+    return false;
+  }
+  const columns = Array.union(
+    Object.keys(before.value),
+    Object.keys(after.value)
+  );
+  return columns.every(
+    (column) =>
+      options.columns.includes(column) ||
+      before.value[column] === after.value[column]
+  );
+};
+
+const PlanSelectionColumns: readonly string[] = ["plan_id", "updated_at"];
+
+export const planToolAllows = (options: {
+  readonly operation: string;
+  readonly change: RowChange;
+}) => {
+  const { change } = options;
+  return Match.value(options.operation).pipe(
+    Match.when(
+      "Mcp.edit_plan",
+      () =>
+        change.table === "plans" ||
+        change.table === "plan_meals" ||
+        (change.table === "active_meal_plan_selections" &&
+          _changesOnly({ change, columns: PlanSelectionColumns }))
+    ),
+    Match.when(
+      "Mcp.set_day_plan",
+      () =>
+        ((change.table === "daily_logs" ||
+          change.table === "active_meal_plan_selections") &&
+          _changesOnly({ change, columns: PlanSelectionColumns })) ||
+        (change.table === "meal_entries" &&
+          _changesOnly({ change, columns: ["meal_id", "updated_at"] }))
+    ),
+    Match.orElse(() => false)
+  );
+};
+
 export const agentWriteViolations = Effect.fn("agentWriteViolations")(
   function* ({
     caller,
     activityId,
+    operation,
   }: {
     readonly caller: Caller;
     readonly activityId: number;
+    readonly operation: string;
   }) {
     const sql = yield* SqlClient.SqlClient;
     const capture = yield* RowCapture;
@@ -94,7 +148,7 @@ export const agentWriteViolations = Effect.fn("agentWriteViolations")(
     const violations = yield* Effect.filter(
       changes.filter((change) => change.before !== null),
       (change) =>
-        raisesWater(change)
+        raisesWater(change) || planToolAllows({ operation, change })
           ? Effect.succeed(false)
           : Effect.map(isOwn(change), (own) => !own)
     );
