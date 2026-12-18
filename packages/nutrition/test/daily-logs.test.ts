@@ -374,6 +374,124 @@ describe("DailyLogs", () => {
     assert.equal(result.stores.mealEntries.length, 1);
   });
 
+  it("changes the plan of a logged day only when every entry has a meal to go to", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const plan = yield* Schema.decodeEffect(Domain.Plan)(planInput);
+        const restPlan = yield* Schema.decodeEffect(Domain.Plan)(
+          secondaryPlanInput
+        );
+        const dailyLog = yield* Schema.decodeEffect(Domain.DailyLog)({
+          dateKey: "2026-06-20",
+          planId: plan.id,
+          createdAt: 0,
+          updatedAt: 0,
+        });
+        const mealEntry = yield* Schema.decodeEffect(Domain.MealEntry)({
+          id: "9535a059-a61f-42e1-a2e0-35ec87203c45",
+          dateKey: dailyLog.dateKey,
+          mealId: "9535a059-a61f-42e1-a2e0-35ec87203c25:breakfast",
+          foodId: "9535a059-a61f-42e1-a2e0-35ec87203c55",
+          quantity: {
+            _tag: "MeasuredFoodQuantity",
+            amount: 100,
+            unit: "g",
+          },
+          nutritionMultiplier: 1,
+          quantityAccuracy: "estimated",
+          createdAt: 0,
+          updatedAt: 0,
+        });
+
+        return yield* Effect.gen(function* () {
+          const dailyLogs = yield* DailyLogs.DailyLogs;
+          const store = yield* Store.NutritionStore;
+          const refusedTag = <A, E extends { readonly _tag: string }, R>(
+            effect: Effect.Effect<A, E, R>
+          ) =>
+            effect.pipe(
+              Effect.map(() => "changed"),
+              Effect.catch((error) => Effect.succeed(error._tag))
+            );
+          const withoutMoves = yield* refusedTag(
+            dailyLogs.changePlan({
+              input: { dateKey: dailyLog.dateKey, planId: restPlan.id },
+            })
+          );
+          const toUnknownMeal = yield* refusedTag(
+            dailyLogs.changePlan({
+              input: {
+                dateKey: dailyLog.dateKey,
+                planId: restPlan.id,
+                mealMoves: [
+                  {
+                    fromMealId: mealEntry.mealId,
+                    toMealId: mealEntry.mealId,
+                  },
+                ],
+              },
+            })
+          );
+          const unchanged = yield* store.readStores;
+          const changed = yield* dailyLogs.changePlan({
+            input: {
+              dateKey: dailyLog.dateKey,
+              planId: restPlan.id,
+              mealMoves: [
+                {
+                  fromMealId: mealEntry.mealId,
+                  toMealId: "9535a059-a61f-42e1-a2e0-35ec87203c35:breakfast",
+                },
+              ],
+            },
+          });
+          const stores = yield* store.readStores;
+
+          return { withoutMoves, toUnknownMeal, unchanged, changed, stores };
+        }).pipe(
+          Effect.provide(
+            _dailyLogsTestLayer({
+              stores: {
+                ...emptyStores,
+                dailyLogs: [dailyLog],
+                mealEntries: [mealEntry],
+                plans: [plan, restPlan],
+              },
+            })
+          )
+        );
+      })
+    );
+
+    assert.equal(result.withoutMoves, "CannotChangeLoggedDayPlan");
+    assert.equal(result.toUnknownMeal, "InvalidMealMove");
+    assert.equal(
+      result.unchanged.dailyLogs[0]?.planId,
+      "9535a059-a61f-42e1-a2e0-35ec87203c25"
+    );
+    assert.equal(
+      result.unchanged.mealEntries[0]?.mealId,
+      "9535a059-a61f-42e1-a2e0-35ec87203c25:breakfast"
+    );
+    assert.equal(
+      result.changed.dailyLog.planId,
+      "9535a059-a61f-42e1-a2e0-35ec87203c35"
+    );
+    assert.equal(result.stores.mealEntries.length, 1);
+    const moved = result.stores.mealEntries[0];
+    assert.equal(
+      moved?.mealId,
+      "9535a059-a61f-42e1-a2e0-35ec87203c35:breakfast"
+    );
+    assert.equal(moved?.id, "9535a059-a61f-42e1-a2e0-35ec87203c45");
+    assert.equal(
+      moved !== undefined && moved.kind === "catalog"
+        ? moved.quantityAccuracy
+        : null,
+      "estimated"
+    );
+  });
+
   it("changes the mode of a day without modifying its meal entries", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {

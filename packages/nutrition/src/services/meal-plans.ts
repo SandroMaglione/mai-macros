@@ -48,6 +48,10 @@ const mealPlanInputFields = {
   sugarTargetGrams: Schema.optional(_FormNonNegativeNumber),
   saltTargetGrams: Schema.optional(_FormNonNegativeNumber),
   saturatedFatTargetGrams: Schema.optional(_FormNonNegativeNumber),
+  makeActive: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "Whether the plan becomes the active plan, which new days start with. Default true.",
+  }),
 };
 
 const _CreateMealPlanInput = Schema.Struct(mealPlanInputFields);
@@ -58,7 +62,10 @@ const _GetMealPlanInput = Schema.Struct({
 
 const _ReviseMealPlanInput = Schema.Struct({
   planId: PlanId,
-  dateKey: DateKey,
+  dateKey: Schema.optional(DateKey).annotate({
+    description:
+      "The day being edited from. When the plan was not used yet, that day switches to it. Omit to change no day.",
+  }),
   ...mealPlanInputFields,
 });
 
@@ -243,7 +250,9 @@ export class MealPlans extends Context.Service<MealPlans>()("MealPlans", {
         });
 
         yield* store.insertPlan(plan);
-        yield* store.upsertActiveMealPlanSelection(selection);
+        if (decodedInput.makeActive !== false) {
+          yield* store.upsertActiveMealPlanSelection(selection);
+        }
 
         return new CreatedMealPlan({
           plan,
@@ -339,9 +348,10 @@ export class MealPlans extends Context.Service<MealPlans>()("MealPlans", {
                   planId: plan.id,
                   updatedAt: now,
                 });
-                const dailyLogs = yield* store.findDailyLogByDateKey(
-                  decodedInput.dateKey
-                );
+                const dailyLogs =
+                  decodedInput.dateKey === undefined
+                    ? []
+                    : yield* store.findDailyLogByDateKey(decodedInput.dateKey);
                 const existingDailyLog = Array.head(dailyLogs);
                 const dailyLog = yield* planIsUsed
                   ? existingDailyLog.pipe(
@@ -372,7 +382,9 @@ export class MealPlans extends Context.Service<MealPlans>()("MealPlans", {
                   yield* store.upsertPlans([plan]);
                 }
 
-                yield* store.upsertActiveMealPlanSelection(selection);
+                if (decodedInput.makeActive !== false) {
+                  yield* store.upsertActiveMealPlanSelection(selection);
+                }
                 if (dailyLog !== null) {
                   const shouldWriteDailyLog =
                     !planIsUsed || Option.isNone(existingDailyLog);

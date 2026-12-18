@@ -75,6 +75,7 @@ import { Writes } from "../services/writes.ts";
 import { activityText, actorText, waterLitres } from "./activity-text.ts";
 import { toolAnswer } from "./answers.ts";
 import { OwnerDay, refuse } from "./owner-day.ts";
+import { planReadTools, planWriteTools } from "./plans.ts";
 import {
   describeMaintenance,
   maintenanceRefusalText,
@@ -698,6 +699,8 @@ const _services = Effect.gen(function* () {
   };
 });
 
+export type ToolServices = Effect.Success<typeof _services>;
+
 export const ReadToolsLayer = ReadTools.toLayer(
   Effect.gen(function* () {
     const services = yield* _services;
@@ -711,6 +714,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
     const activities = yield* Activities;
     const sql = yield* SqlClient.SqlClient;
     const { answer } = services;
+    const planTools = yield* planReadTools(services);
 
     const resolveRange = (options: {
       readonly period: string;
@@ -789,6 +793,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
       });
 
     return {
+      ...planTools,
       search_foods: ({ query, limit }) =>
         answer(SearchFoods.successSchema)(
           Effect.gen(function* () {
@@ -1068,8 +1073,10 @@ export const WriteToolsLayer = WriteTools.toLayer(
     const activities = yield* Activities;
     const sql = yield* SqlClient.SqlClient;
     const { answer } = services;
+    const planTools = yield* planWriteTools(services);
 
     return {
+      ...planTools,
       log_meal: (params) =>
         answer(LoggedMeal)(
           Effect.gen(function* () {

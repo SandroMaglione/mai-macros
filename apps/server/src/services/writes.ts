@@ -133,6 +133,7 @@ export class Writes extends Context.Service<
                 const violations = yield* agentWriteViolations({
                   caller,
                   activityId: pending,
+                  operation,
                 });
                 if (Array.isReadonlyArrayNonEmpty(violations)) {
                   return yield* new Forbidden({

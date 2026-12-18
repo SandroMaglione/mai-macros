@@ -1,4 +1,4 @@
-import { DailyLog, DateKey, Plan } from "@mai/nutrition/domain";
+import { DailyLog, DateKey, MealId, Plan } from "@mai/nutrition/domain";
 import {
   CannotChangeLoggedDayPlan,
   CannotRemoveLoggedDay,
@@ -7,6 +7,7 @@ import {
   ChangedWaterServings,
   DailyLogNotFound,
   DailyLogsInputSchemas,
+  InvalidMealMove,
   NoMealPlans,
   OpenedDay,
   RemovedDay,
@@ -37,6 +38,14 @@ const CannotChangeLoggedDayPlanWire = dataClass({
     dateKey: DateKey,
   }),
   self: CannotChangeLoggedDayPlan,
+});
+
+const InvalidMealMoveWire = dataClass({
+  schema: Schema.TaggedStruct("InvalidMealMove", {
+    dateKey: DateKey,
+    mealId: MealId,
+  }),
+  self: InvalidMealMove,
 });
 
 const CannotRemoveLoggedDayWire = dataClass({
@@ -136,6 +145,7 @@ export const DailyLogsRpcs = RpcGroup.make(
     success: ChangedDayPlanWire,
     error: Schema.Union([
       CannotChangeLoggedDayPlanWire,
+      InvalidMealMoveWire,
       Store,
       PlanNotFoundWire,
       Invalid,

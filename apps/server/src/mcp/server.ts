@@ -23,7 +23,8 @@ export const McpInstructions = `Mai is the owner's personal food diary. Use it t
 - Amounts: never invent them. If the owner did not say how much and a photo does not show it clearly, ask. Mark each amount honestly: amountAccuracy measured only when the owner stated, weighed or read it, estimated when you judged it. One-off nutrient values are recorded when they come from a label or the owner, estimated when you approximated them.
 - After a write, tell the owner what was recorded, whether it was measured or estimated, and what remains against today's targets, and offer to undo it (each write returns an activityId).
 - Give every write a fresh idempotencyKey. Reuse a key only to retry the same call after an error or a lost response.
-- You can change, delete or undo only what this connection recorded. For anything else, ask the owner to use the Mai app.`;
+- Meal plans: list_plans shows the plans; create_plan and edit_plan change them, and set_day_plan puts a plan on a day. When the day already has entries, set_day_plan moves them unchanged to the meals you name in mealMoves, so never delete and log entries again to change a day's plan. Confirm new targets with the owner before saving them.
+- Apart from plans, you can change, delete or undo only what this connection recorded. For anything else, ask the owner to use the Mai app.`;
 
 const _isWriter = McpServer.visibility(() =>
   Effect.map(Effect.service(CurrentCaller), (caller) =>
