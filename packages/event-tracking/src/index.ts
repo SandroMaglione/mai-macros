@@ -4,6 +4,7 @@ import * as StoreService from "./services/store.ts";
 import * as TimeZoneService from "./services/time-zone.ts";
 
 export * as Domain from "./domain.ts";
+export * as Trackers from "./trackers.ts";
 export {
   RecordableEventsService as RecordableEvents,
   RecordedEventsService as RecordedEvents,

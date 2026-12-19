@@ -123,7 +123,17 @@ const _plainLine = (
     DayModeSet: (day) => `Day marked ${DayModeLabel[day.mode]}`,
     DayChanged: (day) => DayChangeLabel[day.change],
     EventsRecorded: (recorded) =>
-      recorded.events.map((event) => `${event.emoji} ${event.name}`).join(", "),
+      recorded.events
+        .map((event) =>
+          event.detail === undefined
+            ? `${event.emoji} ${event.name}`
+            : `${event.emoji} ${event.name} ${event.detail}`
+        )
+        .join(", "),
+    EventEdited: (edited) =>
+      edited.event.detail === undefined
+        ? `${edited.event.emoji} ${edited.event.name} changed`
+        : `${edited.event.emoji} ${edited.event.name} ${edited.event.detail}`,
     EventDeleted: (deleted) =>
       `${deleted.event.emoji} ${deleted.event.name} removed`,
     EventTypeChanged: (changed) =>
@@ -173,6 +183,7 @@ export const summaryDetail = (summary: ActivitySummary): string | null =>
       "DayModeSet",
       "DayChanged",
       "EventsRecorded",
+      "EventEdited",
       "EventDeleted",
       (dated) => _dayOf(dated.dateKey)
     ),

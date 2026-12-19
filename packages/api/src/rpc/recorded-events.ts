@@ -10,11 +10,13 @@ import {
   InvalidRecordedEventDateRange,
   RecordableEventArchived,
   RecordedEventDateNotInPast,
+  RecordedEventDoesNotFitTracker,
   RecordedEventNotFound,
   RecordedEventNow,
   RecordedEventOnPastDay,
   RecordedEventsInputSchemas,
   RecordedEventsOnPastDay,
+  UpdatedRecordedEvent,
 } from "@mai/event-tracking/services/recorded-events";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
@@ -36,6 +38,14 @@ const RecordableEventArchivedWire = dataClass({
     recordableEventId: RecordableEventId,
   }),
   self: RecordableEventArchived,
+});
+
+const RecordedEventDoesNotFitTrackerWire = dataClass({
+  schema: Schema.TaggedStruct("RecordedEventDoesNotFitTracker", {
+    recordableEventId: RecordableEventId,
+    reason: Schema.String,
+  }),
+  self: RecordedEventDoesNotFitTracker,
 });
 
 const RecordedEventNotFoundWire = dataClass({
@@ -84,6 +94,15 @@ const RecordedEventsOnPastDayWire = dataClass({
   self: RecordedEventsOnPastDay,
 });
 
+const UpdatedRecordedEventWire = dataClass({
+  schema: Schema.TaggedStruct("UpdatedRecordedEvent", {
+    previousRecordedEvent: RecordedEvent,
+    recordableEvent: RecordableEvent,
+    recordedEvent: RecordedEvent,
+  }),
+  self: UpdatedRecordedEvent,
+});
+
 const DeletedRecordedEventWire = dataClass({
   schema: Schema.TaggedStruct("DeletedRecordedEvent", {
     recordedEvent: RecordedEvent,
@@ -99,6 +118,7 @@ export const RecordedEventsRpcs = RpcGroup.make(
       Store,
       RecordableEventArchivedWire,
       RecordableEventNotFoundWire,
+      RecordedEventDoesNotFitTrackerWire,
       Invalid,
     ]),
   }).annotate(RequiredScope, "agent"),
@@ -110,6 +130,7 @@ export const RecordedEventsRpcs = RpcGroup.make(
       RecordableEventArchivedWire,
       RecordableEventNotFoundWire,
       RecordedEventDateNotInPastWire,
+      RecordedEventDoesNotFitTrackerWire,
       Invalid,
     ]),
   }).annotate(RequiredScope, "agent"),
@@ -121,6 +142,7 @@ export const RecordedEventsRpcs = RpcGroup.make(
       RecordableEventArchivedWire,
       RecordableEventNotFoundWire,
       RecordedEventDateNotInPastWire,
+      RecordedEventDoesNotFitTrackerWire,
       Invalid,
     ]),
   }).annotate(RequiredScope, "agent"),
@@ -134,6 +156,17 @@ export const RecordedEventsRpcs = RpcGroup.make(
     success: Schema.mutable(Schema.Array(RecordedEvent)),
     error: Schema.Union([Store, InvalidRecordedEventDateRangeWire, Invalid]),
   }).annotate(RequiredScope, "read"),
+  Rpc.make("RecordedEvents.update", {
+    payload: payload(RecordedEventsInputSchemas.update),
+    success: UpdatedRecordedEventWire,
+    error: Schema.Union([
+      Store,
+      RecordableEventNotFoundWire,
+      RecordedEventNotFoundWire,
+      RecordedEventDoesNotFitTrackerWire,
+      Invalid,
+    ]),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("RecordedEvents.delete", {
     payload: payload(RecordedEventsInputSchemas.delete),
     success: DeletedRecordedEventWire,

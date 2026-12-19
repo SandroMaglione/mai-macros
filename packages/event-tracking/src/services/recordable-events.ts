@@ -16,6 +16,8 @@ import {
   RecordableEventId,
   RecordableEventName,
   RecordableEventPosition,
+  TrackerKind,
+  TrackerUnit,
 } from "../domain.ts";
 import { EventTrackingStore } from "./store.ts";
 
@@ -23,6 +25,8 @@ const _CreateRecordableEventInput = Schema.Struct({
   name: RecordableEventName,
   emoji: EventEmoji,
   position: Schema.optional(RecordableEventPosition),
+  kind: Schema.optional(TrackerKind),
+  unit: Schema.optional(TrackerUnit),
 });
 
 const _UpdateRecordableEventInput = Schema.Struct({
@@ -30,6 +34,7 @@ const _UpdateRecordableEventInput = Schema.Struct({
   name: RecordableEventName,
   emoji: EventEmoji,
   position: RecordableEventPosition,
+  unit: Schema.optional(TrackerUnit),
 });
 
 const _RecordableEventIdInput = Schema.Struct({
@@ -81,6 +86,12 @@ export class RecordableEventNameAlreadyExists extends Data.TaggedError(
   "RecordableEventNameAlreadyExists"
 )<{
   readonly name: RecordableEventName;
+}> {}
+
+export class TrackerUnitNotAllowed extends Data.TaggedError(
+  "TrackerUnitNotAllowed"
+)<{
+  readonly kind: TrackerKind;
 }> {}
 
 export class RecordableEventAlreadyArchived extends Data.TaggedError(
@@ -169,6 +180,11 @@ export class RecordableEvents extends Context.Service<RecordableEvents>()(
           const decodedInput = yield* Schema.decodeEffect(
             _CreateRecordableEventInput
           )(input);
+          const kind = decodedInput.kind ?? "count";
+
+          if (kind !== "count" && decodedInput.unit !== undefined) {
+            return yield* new TrackerUnitNotAllowed({ kind });
+          }
 
           yield* ensureUniqueName({
             currentRecordableEventId: null,
@@ -192,6 +208,10 @@ export class RecordableEvents extends Context.Service<RecordableEvents>()(
             name: decodedInput.name,
             emoji: decodedInput.emoji,
             position: decodedInput.position ?? nextPosition,
+            kind,
+            ...(decodedInput.unit === undefined
+              ? {}
+              : { unit: decodedInput.unit }),
             createdAt: now,
             updatedAt: now,
           });
@@ -221,6 +241,15 @@ export class RecordableEvents extends Context.Service<RecordableEvents>()(
             decodedInput.recordableEventId
           );
 
+          if (
+            previousRecordableEvent.kind !== "count" &&
+            decodedInput.unit !== undefined
+          ) {
+            return yield* new TrackerUnitNotAllowed({
+              kind: previousRecordableEvent.kind,
+            });
+          }
+
           yield* ensureUniqueName({
             currentRecordableEventId: previousRecordableEvent.id,
             name: decodedInput.name,
@@ -234,6 +263,7 @@ export class RecordableEvents extends Context.Service<RecordableEvents>()(
             name: decodedInput.name,
             emoji: decodedInput.emoji,
             position: decodedInput.position,
+            unit: decodedInput.unit,
             updatedAt: DateTime.toEpochMillis(yield* DateTime.now),
           });
 

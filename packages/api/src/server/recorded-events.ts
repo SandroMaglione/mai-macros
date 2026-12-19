@@ -17,6 +17,7 @@ export const RecordedEventsHandlers = RecordedEventsRpcs.toLayer(
         recordedEvents.listRecent({ input }),
       "RecordedEvents.listRange": (input) =>
         recordedEvents.listRange({ input }),
+      "RecordedEvents.update": (input) => recordedEvents.update({ input }),
       "RecordedEvents.delete": (input) => recordedEvents.delete({ input }),
     });
   })

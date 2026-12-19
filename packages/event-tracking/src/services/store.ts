@@ -90,6 +90,10 @@ export class EventTrackingStore extends Context.Service<
 
     readonly replaceStores: (stores: EventTrackingStores) => StoreMutation;
 
+    readonly updateRecordedEvent: (
+      recordedEvent: RecordedEvent
+    ) => StoreMutation;
+
     readonly upsertRecordableEvent: (
       recordableEvent: RecordableEvent
     ) => RecordableEventStoreMutation;

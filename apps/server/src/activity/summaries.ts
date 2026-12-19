@@ -5,7 +5,12 @@ import type {
   RecordedEventItem,
 } from "@mai/api/activity";
 import { RunReminderActionInput } from "@mai/api/reminders";
-import type { RecordableEventId } from "@mai/event-tracking/domain";
+import type {
+  RecordableEvent,
+  RecordableEventId,
+  RecordedEvent,
+} from "@mai/event-tracking/domain";
+import { formatEntryValue } from "@mai/event-tracking/trackers";
 import {
   ArchivedRecordableEvent,
   CreatedRecordableEvent,
@@ -17,6 +22,7 @@ import {
   RecordedEventNow,
   RecordedEventOnPastDay,
   RecordedEventsOnPastDay,
+  UpdatedRecordedEvent,
 } from "@mai/event-tracking/services/recorded-events";
 import { EventTrackingStore } from "@mai/event-tracking/services/store";
 import { shiftDateKey } from "@mai/nutrition/date-key-arithmetic";
@@ -163,6 +169,28 @@ const _eventItem = (event: {
   name: event.name,
   emoji: event.emoji,
 });
+
+const _entryItem = ({
+  entry,
+  tracker,
+}: {
+  readonly entry: RecordedEvent;
+  readonly tracker: RecordableEvent;
+}): typeof RecordedEventItem.Type => {
+  const note =
+    entry.note === undefined
+      ? ""
+      : entry.note.length > 60
+        ? `${entry.note.slice(0, 59)}…`
+        : entry.note;
+  const detail = [formatEntryValue({ entry, tracker }), note]
+    .filter((part) => part !== "")
+    .join(" · ");
+
+  return detail === ""
+    ? _eventItem(tracker)
+    : { ..._eventItem(tracker), detail };
+};
 
 export const summarize = Effect.fn("summarize")(function* ({
   write,
@@ -409,7 +437,22 @@ export const summarize = Effect.fn("summarize")(function* ({
         return {
           _tag: "EventsRecorded",
           dateKey: result.recordedEvent.dateKey,
-          events: [_eventItem(result.recordableEvent)],
+          events: [
+            _entryItem({
+              entry: result.recordedEvent,
+              tracker: result.recordableEvent,
+            }),
+          ],
+        } satisfies PlainActivitySummary;
+      }
+      if (result instanceof UpdatedRecordedEvent) {
+        return {
+          _tag: "EventEdited",
+          dateKey: result.recordedEvent.dateKey,
+          event: _entryItem({
+            entry: result.recordedEvent,
+            tracker: result.recordableEvent,
+          }),
         } satisfies PlainActivitySummary;
       }
       if (result instanceof RecordedEventsOnPastDay) {
@@ -438,7 +481,10 @@ export const summarize = Effect.fn("summarize")(function* ({
         return {
           _tag: "EventDeleted",
           dateKey: result.recordedEvent.dateKey,
-          event: _eventItem(event.value),
+          event: _entryItem({
+            entry: result.recordedEvent,
+            tracker: event.value,
+          }),
         } satisfies PlainActivitySummary;
       }
       if (result instanceof CreatedRecordableEvent) {

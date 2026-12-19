@@ -11,7 +11,6 @@ import {
   PeriodSummaryView,
   ReadTools,
   RecentActivity,
-  RecordedEvent,
   RepeatableMeals,
   SavedWeight,
   SearchFoods,
@@ -76,6 +75,11 @@ import { activityText, actorText, waterLitres } from "./activity-text.ts";
 import { toolAnswer } from "./answers.ts";
 import { OwnerDay, refuse } from "./owner-day.ts";
 import { planReadTools, planWriteTools } from "./plans.ts";
+import {
+  trackerDayEntries,
+  trackerReadTools,
+  trackerWriteTools,
+} from "./trackers.ts";
 import {
   describeMaintenance,
   maintenanceRefusalText,
@@ -150,14 +154,6 @@ const RefusalByTag: Record<
     reason: "no-meal-plan",
     message:
       "The owner has no meal plan yet, so nothing can be logged. Ask them to create one in the Mai app.",
-  },
-  RecordableEventArchived: {
-    reason: "unknown-event",
-    message: "That event is archived. get_day lists the events in use.",
-  },
-  RecordedEventDateNotInPast: {
-    reason: "invalid-date",
-    message: "That day is not in the past.",
   },
   ActivityNotFound: {
     reason: "unknown-activity",
@@ -272,7 +268,6 @@ const _services = Effect.gen(function* () {
   const dailyLogs = yield* DailyLogs;
   const store = yield* NutritionStore;
   const ownerDay = yield* OwnerDay;
-  const recordableEvents = yield* RecordableEvents;
 
   const answer =
     <A, I>(success: Schema.Codec<A, I>) =>
@@ -314,6 +309,7 @@ const _services = Effect.gen(function* () {
       return caller.kind === "session"
         ? []
         : yield* ownedEntryIds({
+            table: "meal_entries",
             callerId: caller.id,
             entryIds: entries.map((entry) => entry.id),
           });
@@ -656,31 +652,6 @@ const _services = Effect.gen(function* () {
       return entry;
     });
 
-  const recordableByName = (name: string) =>
-    Effect.gen(function* () {
-      const all = yield* recordableEvents.list().pipe(Effect.orDie);
-      const active = all.filter((event) => event.archivedAt === undefined);
-      const wanted = normalizeText(name);
-      return yield* Option.match(
-        Array.findFirst(
-          active,
-          (event) => event.id === name || normalizeText(event.name) === wanted
-        ),
-        {
-          onNone: () =>
-            Effect.fail(
-              refuse({
-                reason: "unknown-event",
-                message: Array.isReadonlyArrayNonEmpty(active)
-                  ? `The owner does not track "${name}". Tracked events: ${active.map((event) => event.name).join(", ")}.`
-                  : "The owner tracks no events yet.",
-              })
-            ),
-          onSome: Effect.succeed,
-        }
-      );
-    });
-
   return {
     answer,
     openPlan,
@@ -694,7 +665,6 @@ const _services = Effect.gen(function* () {
     changedEntry,
     ownEntry,
     catalogQuantity,
-    recordableByName,
     findFood,
   };
 });
@@ -706,8 +676,6 @@ export const ReadToolsLayer = ReadTools.toLayer(
     const services = yield* _services;
     const ownerDay = yield* OwnerDay;
     const bodyWeights = yield* BodyWeights;
-    const recordedEvents = yield* RecordedEvents;
-    const recordableEvents = yield* RecordableEvents;
     const nutritionReports = yield* NutritionReports;
     const bodyWeightReports = yield* BodyWeightReports;
     const mealEntries = yield* MealEntries;
@@ -715,6 +683,8 @@ export const ReadToolsLayer = ReadTools.toLayer(
     const sql = yield* SqlClient.SqlClient;
     const { answer } = services;
     const planTools = yield* planReadTools(services);
+    const trackerTools = yield* trackerReadTools(services);
+    const dayTrackerEntries = yield* trackerDayEntries(services);
 
     const resolveRange = (options: {
       readonly period: string;
@@ -794,6 +764,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
 
     return {
       ...planTools,
+      ...trackerTools,
       search_foods: ({ query, limit }) =>
         answer(SearchFoods.successSchema)(
           Effect.gen(function* () {
@@ -823,10 +794,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
               const weight = yield* bodyWeights.findByDate({
                 input: { dateKey },
               });
-              const recorded = yield* recordedEvents.listRange({
-                input: { startDateKey: dateKey, endDateKey: dateKey },
-              });
-              const eventTypes = yield* recordableEvents.list();
+              const trackerEntries = yield* dayTrackerEntries(dateKey);
               const weekday = yield* dateKeyIsoWeekday({ dateKey });
               return {
                 date: dateKey,
@@ -848,20 +816,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
                   day.dailyLog.waterServings !== null
                     ? waterLitres(day.dailyLog.waterServings)
                     : null,
-                events: recorded.flatMap((event) =>
-                  Option.toArray(
-                    Option.map(
-                      Array.findFirst(
-                        eventTypes,
-                        (type) => type.id === event.recordableEventId
-                      ),
-                      (type) => type.name
-                    )
-                  )
-                ),
-                eventTypes: eventTypes
-                  .filter((type) => type.archivedAt === undefined)
-                  .map((type) => type.name),
+                trackerEntries,
               };
             })
           )
@@ -1067,16 +1022,17 @@ export const WriteToolsLayer = WriteTools.toLayer(
     const mealEntries = yield* MealEntries;
     const dailyLogs = yield* DailyLogs;
     const bodyWeights = yield* BodyWeights;
-    const recordedEvents = yield* RecordedEvents;
     const foods = yield* Foods;
     const activityLog = yield* ActivityLog;
     const activities = yield* Activities;
     const sql = yield* SqlClient.SqlClient;
     const { answer } = services;
     const planTools = yield* planWriteTools(services);
+    const trackerTools = yield* trackerWriteTools(services);
 
     return {
       ...planTools,
+      ...trackerTools,
       log_meal: (params) =>
         answer(LoggedMeal)(
           Effect.gen(function* () {
@@ -1287,42 +1243,6 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   summary: `Added ${waterLitres(servings)} litres of water on ${dateKey}; the day is at ${total} litres. To reverse it, call undo with activityId ${activityId}.`,
                 });
               },
-            });
-          })
-        ),
-      record_event: (params) =>
-        answer(RecordedEvent)(
-          Effect.gen(function* () {
-            const owner = yield* ownerDay.now;
-            const dateKey = yield* ownerDay.resolveDate({
-              date: params.date,
-              allowFuture: false,
-            });
-            const event = yield* services.recordableByName(params.event);
-            return yield* runToolWrite({
-              tool: "record_event",
-              idempotencyKey: params.idempotencyKey,
-              params,
-              success: RecordedEvent,
-              write: _refusals(
-                Effect.gen(function* () {
-                  return dateKey === owner.todayDateKey
-                    ? yield* recordedEvents.recordNow({
-                        input: { recordableEventId: event.id },
-                      })
-                    : yield* recordedEvents.recordOnPastDay({
-                        input: { recordableEventId: event.id, dateKey },
-                      });
-                })
-              ),
-              respond: ({ activityId }) =>
-                Effect.succeed({
-                  date: dateKey,
-                  event: event.name,
-                  activityId,
-                  replayed: false,
-                  summary: `Recorded ${event.name} on ${dateKey}. To reverse it, call undo with activityId ${activityId}.`,
-                }),
             });
           })
         ),

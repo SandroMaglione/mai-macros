@@ -248,6 +248,7 @@ const RowKey = Schema.fromJsonString(Schema.Tuple([Schema.String]));
 export const ownedEntryIds = Effect.fn("ownedEntryIds")(function* (options: {
   readonly callerId: string;
   readonly entryIds: readonly string[];
+  readonly table: "meal_entries" | "recorded_events";
 }) {
   const sql = yield* SqlClient.SqlClient;
   if (!Array.isReadonlyArrayNonEmpty(options.entryIds)) {
@@ -263,11 +264,11 @@ export const ownedEntryIds = Effect.fn("ownedEntryIds")(function* (options: {
       SELECT change.row_key AS rowKey
       FROM mai_server_row_changes AS change
       JOIN mai_server_activity AS activity ON activity.id = change.activity_id
-      WHERE change.table_name = 'meal_entries'
+      WHERE change.table_name = ${options.table}
         AND ${sql.in("change.row_key", keys)}
         AND change.seq >= (
           SELECT MAX(created.seq) FROM mai_server_row_changes AS created
-          WHERE created.table_name = 'meal_entries'
+          WHERE created.table_name = ${options.table}
             AND created.row_key = change.row_key
             AND created.before_row IS NULL
         )

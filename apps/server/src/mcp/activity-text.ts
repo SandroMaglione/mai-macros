@@ -86,14 +86,39 @@ export const summaryText = (summary: PlainActivitySummary): ActivityText =>
     }),
     Match.tag("EventsRecorded", (recorded) => {
       const names = recorded.events
-        .map((event) => `${event.emoji} ${event.name}`)
+        .map((event) =>
+          event.detail === undefined
+            ? `${event.emoji} ${event.name}`
+            : `${event.emoji} ${event.name} (${event.detail})`
+        )
         .join(", ");
       return {
-        title: "Event recorded",
+        title: "Tracker entry logged",
         detail: `${names} on ${recorded.dateKey}`,
-        sentence: `Recorded ${names} on ${recorded.dateKey}`,
+        sentence: `Logged ${names} on ${recorded.dateKey}`,
       };
     }),
+    Match.tag("EventEdited", (edited) => {
+      const name =
+        edited.event.detail === undefined
+          ? `${edited.event.emoji} ${edited.event.name}`
+          : `${edited.event.emoji} ${edited.event.name} (${edited.event.detail})`;
+      return {
+        title: "Tracker entry edited",
+        detail: `${name} on ${edited.dateKey}`,
+        sentence: `Changed the ${edited.event.name} entry of ${edited.dateKey} to ${edited.event.detail ?? "no value"}`,
+      };
+    }),
+    Match.tag("EventDeleted", (deleted) => ({
+      title: "Tracker entry deleted",
+      detail: `${deleted.event.emoji} ${deleted.event.name} on ${deleted.dateKey}`,
+      sentence: `Deleted the ${deleted.event.name} entry of ${deleted.dateKey}`,
+    })),
+    Match.tag("EventTypeChanged", (changed) => ({
+      title: `Tracker ${changed.change}`,
+      detail: `${changed.event.emoji} ${changed.event.name}`,
+      sentence: `Tracker ${changed.event.name} ${changed.change}`,
+    })),
     Match.tag("FoodCreated", (food) => {
       const name =
         food.brand === null ? food.name : `${food.name} (${food.brand})`;

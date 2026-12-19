@@ -63,6 +63,27 @@ const _changesOnly = (options: {
 
 const PlanSelectionColumns: readonly string[] = ["plan_id", "updated_at"];
 
+const PeriodEndColumns: readonly string[] = [
+  "ongoing",
+  "end_date_key",
+  "updated_at",
+];
+
+export const endsPeriod = (change: RowChange) => {
+  if (change.table !== "recorded_events" || change.after === null) {
+    return false;
+  }
+  const before = decodeRow(change.before);
+  const after = decodeRow(change.after);
+  return (
+    Option.isSome(before) &&
+    Option.isSome(after) &&
+    before.value["ongoing"] === 1 &&
+    after.value["ongoing"] === 0 &&
+    _changesOnly({ change, columns: PeriodEndColumns })
+  );
+};
+
 export const planToolAllows = (options: {
   readonly operation: string;
   readonly change: RowChange;
@@ -148,7 +169,9 @@ export const agentWriteViolations = Effect.fn("agentWriteViolations")(
     const violations = yield* Effect.filter(
       changes.filter((change) => change.before !== null),
       (change) =>
-        raisesWater(change) || planToolAllows({ operation, change })
+        raisesWater(change) ||
+        endsPeriod(change) ||
+        planToolAllows({ operation, change })
           ? Effect.succeed(false)
           : Effect.map(isOwn(change), (own) => !own)
     );

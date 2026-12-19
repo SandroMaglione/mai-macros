@@ -315,6 +315,7 @@ describe("food measurement SQLite migration", () => {
       { id: 10, name: "one-off-meal-entries" },
       { id: 11, name: "plan-target-rules" },
       { id: 12, name: "ordinary-foods" },
+      { id: 13, name: "trackers" },
     ]);
     assert.deepStrictEqual(result.firstStartup.food, {
       brand: "Legacy brand",
