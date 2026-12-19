@@ -228,7 +228,7 @@ describe("SqliteEventTrackingStore", () => {
     assert.isFalse(espresso?.ongoing);
     assert.equal(cold?.endDateKey, "2020-01-02");
     assert.isFalse(cold?.ongoing);
-    assert.deepStrictEqual(
+    assert.deepStrictEqual<readonly (string | undefined)[]>(
       result.overlapping.map(({ note }) => note),
       ["Cold"]
     );

@@ -3,6 +3,7 @@ import { ConnectionHint } from "@/components/home/connection-hint";
 import { HomeScreen } from "@/components/home/home-screen";
 import { PeriodNavigator } from "@/components/home/period-navigator";
 import { DaySummary } from "@/components/nutrition/day-summary";
+import { DayTrackers } from "@/components/trackers/day-trackers";
 import { DeviceDataOfferBanner } from "@/components/session/device-data-offer-banner";
 import { Button } from "@/components/ui/button";
 import { LoadingView } from "@/components/ui/loading-view";
@@ -318,6 +319,17 @@ function DailyLogView({
           );
         })}
       </View>
+
+      {Option.match(Schema.decodeOption(Domain.DateKey)(todayDateKey()), {
+        onNone: () => null,
+        onSome: (today) => (
+          <DayTrackers
+            dateKey={data.dateKey}
+            key={data.dateKey}
+            todayDateKey={today}
+          />
+        ),
+      })}
     </HomeScreen>
   );
 }

@@ -264,9 +264,7 @@ const _trackerTools = (services: ToolServices) =>
 
     const ownEntry = (entryId: string) =>
       Effect.gen(function* () {
-        const id = yield* Schema.decodeUnknownEffect(RecordedEventId)(
-          entryId
-        ).pipe(
+        const id = yield* Schema.decodeEffect(RecordedEventId)(entryId).pipe(
           Effect.mapError(() =>
             refuse({
               reason: "unknown-entry",
@@ -564,7 +562,7 @@ const _trackerTools = (services: ToolServices) =>
                 message: `Give a name of 1 to ${MaxTrackerNameLength} characters.`,
               });
             }
-            const emoji = yield* Schema.decodeUnknownEffect(EventEmoji)(
+            const emoji = yield* Schema.decodeEffect(EventEmoji)(
               params.emoji.trim()
             ).pipe(
               Effect.mapError(() =>
@@ -577,9 +575,7 @@ const _trackerTools = (services: ToolServices) =>
             const unit =
               params.unit === undefined || params.unit.trim() === ""
                 ? undefined
-                : yield* Schema.decodeUnknownEffect(TrackerUnit)(
-                    params.unit
-                  ).pipe(
+                : yield* Schema.decodeEffect(TrackerUnit)(params.unit).pipe(
                     Effect.mapError(() =>
                       refuse({
                         reason: "invalid-input",
@@ -621,20 +617,19 @@ const _trackerTools = (services: ToolServices) =>
                   },
                 })
               ),
-              respond: ({ result, activityId }) =>
-                Effect.gen(function* () {
-                  const tracker = trackerView({
-                    tracker: result.recordableEvent,
-                    entries: [],
-                    ongoing: [],
-                  });
-                  return {
-                    tracker,
-                    activityId,
-                    replayed: false,
-                    summary: `Created the tracker ${tracker.emoji} ${tracker.name} (${tracker.kind}${tracker.unit === null ? "" : `, ${tracker.unit}`}). It shows in the Mai app now. To reverse it, call undo with activityId ${activityId}.`,
-                  };
-                }),
+              respond: ({ result, activityId }) => {
+                const tracker = trackerView({
+                  tracker: result.recordableEvent,
+                  entries: [],
+                  ongoing: [],
+                });
+                return Effect.succeed({
+                  tracker,
+                  activityId,
+                  replayed: false,
+                  summary: `Created the tracker ${tracker.emoji} ${tracker.name} (${tracker.kind}${tracker.unit === null ? "" : `, ${tracker.unit}`}). It shows in the Mai app now. To reverse it, call undo with activityId ${activityId}.`,
+                });
+              },
             });
           })
         ),

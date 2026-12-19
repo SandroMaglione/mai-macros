@@ -1,6 +1,7 @@
 import * as EventDomain from "@mai/event-tracking/domain";
 import * as RecordableEventsService from "@mai/event-tracking/services/recordable-events";
 import * as RecordedEventsService from "@mai/event-tracking/services/recorded-events";
+import * as Trackers from "@mai/event-tracking/trackers";
 import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import {
@@ -36,6 +37,27 @@ const RecordEventInput = Schema.Struct({
   recordableEventId: EventDomain.RecordableEventId,
 });
 
+const RecordEntryInput = Schema.Struct({
+  recordableEventId: EventDomain.RecordableEventId,
+  value: Schema.NullOr(Schema.Number),
+  note: Schema.NullOr(Schema.String),
+  ongoing: Schema.Boolean,
+});
+
+const EndPeriodInput = Schema.Struct({
+  recordedEvent: EventDomain.RecordedEvent,
+});
+
+const EntryDraft = Schema.Struct({
+  recordableEventId: EventDomain.RecordableEventId,
+  amountInput: Schema.String,
+  noteInput: Schema.String,
+  ongoing: Schema.Boolean,
+  score: Schema.NullOr(Schema.Int),
+});
+
+export type EntryDraft = typeof EntryDraft.Type;
+
 const RecordPastEventsInput = Schema.Struct({
   dateKey: EventDomain.DateKey,
   recordableEventIds: Schema.Array(EventDomain.RecordableEventId).check(
@@ -51,12 +73,15 @@ const SaveRecordableEventInput = Schema.Union([
   Schema.TaggedStruct("Create", {
     emoji: Schema.String,
     name: Schema.String,
+    kind: EventDomain.TrackerKind,
+    unit: Schema.NullOr(Schema.String),
   }),
   Schema.TaggedStruct("Update", {
     emoji: Schema.String,
     name: Schema.String,
     position: EventDomain.RecordableEventPosition,
     recordableEventId: EventDomain.RecordableEventId,
+    unit: Schema.NullOr(Schema.String),
   }),
 ]);
 
@@ -192,6 +217,68 @@ const _upsertRecordableEvent = ({
   }),
 });
 
+export const parseEntryAmount = (input: string): Option.Option<number> => {
+  const trimmed = input.trim().replace(",", ".");
+
+  if (trimmed === "") {
+    return Option.none();
+  }
+
+  const value = Number(trimmed);
+
+  return Number.isFinite(value) && value > 0 && value <= 100_000
+    ? Option.some(value)
+    : Option.none();
+};
+
+export const draftEntryInput = ({
+  draft,
+  recordableEvent,
+  todayDateKey,
+}: {
+  readonly draft: EntryDraft;
+  readonly recordableEvent: EventDomain.RecordableEvent;
+  readonly todayDateKey: EventDomain.DateKey;
+}): Option.Option<typeof RecordEntryInput.Type> => {
+  const amountText = draft.amountInput.trim();
+  const amount = parseEntryAmount(amountText);
+
+  if (
+    recordableEvent.kind === "count" &&
+    amountText !== "" &&
+    Option.isNone(amount)
+  ) {
+    return Option.none();
+  }
+
+  const value =
+    recordableEvent.kind === "score"
+      ? draft.score
+      : recordableEvent.kind === "count"
+        ? Option.getOrNull(amount)
+        : null;
+  const note = draft.noteInput.trim() === "" ? null : draft.noteInput.trim();
+  const ongoing = recordableEvent.kind === "note" && draft.ongoing;
+  const misfit = Trackers.entryMisfit({
+    kind: recordableEvent.kind,
+    details: {
+      dateKey: todayDateKey,
+      ...(value === null ? {} : { value }),
+      ...(note === null ? {} : { note }),
+      ongoing,
+    },
+  });
+
+  return Option.isSome(misfit) || (note !== null && note.length > 500)
+    ? Option.none()
+    : Option.some({
+        recordableEventId: recordableEvent.id,
+        value,
+        note,
+        ongoing,
+      });
+};
+
 const _danger = (message: string) => ({
   message,
   tone: "danger" as const,
@@ -218,7 +305,10 @@ const _loadRecordedEventRange = ({
   });
 
 export const EventTrackerStates = Machine.state({
-  fields: { todayDateKey: EventDomain.DateKey },
+  fields: {
+    todayDateKey: EventDomain.DateKey,
+    openRecordableEventId: Schema.NullOr(EventDomain.RecordableEventId),
+  },
   states: {
     Loading: {},
     Failure: { fields: { message: Schema.String } },
@@ -231,13 +321,18 @@ export const EventTrackerStates = Machine.state({
         editingRecordableEventId: Schema.NullOr(EventDomain.RecordableEventId),
         emojiInput: Schema.String,
         nameInput: Schema.String,
+        kindInput: EventDomain.TrackerKind,
+        unitInput: Schema.String,
+        entryDraft: Schema.NullOr(EntryDraft),
+        focusRecordableEventId: Schema.NullOr(EventDomain.RecordableEventId),
         notice: Schema.NullOr(TrackerNotice),
         pastEventSelections: Schema.Array(PastEventSelection),
       },
       states: {
         Ready: {},
         LoadingOlder: {},
-        RecordingNow: { fields: RecordEventInput.fields },
+        RecordingNow: { fields: RecordEntryInput.fields },
+        EndingPeriod: { fields: EndPeriodInput.fields },
         RecordingPastEvents: { fields: RecordPastEventsInput.fields },
         DeletingRecordedEvent: { fields: DeleteRecordedEventInput.fields },
         SavingRecordableEvent: { fields: { input: SaveRecordableEventInput } },
@@ -253,6 +348,18 @@ export const EventTrackerEvents = Machine.events({
   CancelEdit: {},
   ChangeEmoji: { value: Schema.String },
   ChangeName: { value: Schema.String },
+  ChangeKind: { value: EventDomain.TrackerKind },
+  ChangeUnit: { value: Schema.String },
+  OpenEntry: RecordEventInput.fields,
+  ChangeEntryAmount: { value: Schema.String },
+  ChangeEntryNote: { value: Schema.String },
+  ChangeEntryScore: { value: Schema.Int },
+  ToggleEntryOngoing: {},
+  CloseEntry: {},
+  SaveEntry: {},
+  EndPeriod: EndPeriodInput.fields,
+  OpenTracker: RecordEventInput.fields,
+  CloseTracker: {},
   CloseDayEditor: {},
   CloseEventDetails: {},
   DecrementPastEvent: RecordEventInput.fields,
@@ -276,7 +383,10 @@ export const EventTrackerMachine = Machine.make({
   id: "EventTracker",
   root: EventTrackerStates,
   events: EventTrackerEvents,
-  input: Schema.Struct({ todayDateKey: EventDomain.DateKey }),
+  input: Schema.Struct({
+    todayDateKey: EventDomain.DateKey,
+    openRecordableEventId: Schema.NullOr(EventDomain.RecordableEventId),
+  }),
   effects: {
     loadEventTracker: (todayDateKey: EventDomain.DateKey) =>
       Effect.gen(function* () {
@@ -329,10 +439,17 @@ export const EventTrackerMachine = Machine.make({
           })
         )
       ),
-    recordNow: (input: typeof RecordEventInput.Type) =>
+    recordNow: (input: typeof RecordEntryInput.Type) =>
       Effect.gen(function* () {
         const recordedEvents = yield* RecordedEventsService.RecordedEvents;
-        const recorded = yield* recordedEvents.recordNow({ input });
+        const recorded = yield* recordedEvents.recordNow({
+          input: {
+            recordableEventId: input.recordableEventId,
+            ...(input.value === null ? {} : { value: input.value }),
+            ...(input.note === null ? {} : { note: input.note }),
+            ...(input.ongoing ? { ongoing: true } : {}),
+          },
+        });
 
         return {
           _tag: "Recorded" as const,
@@ -351,6 +468,11 @@ export const EventTrackerMachine = Machine.make({
               _tag: "Failed" as const,
               message: "This event no longer exists.",
             }),
+          RecordedEventDoesNotFitTracker: (error) =>
+            Effect.succeed({
+              _tag: "Failed" as const,
+              message: error.reason,
+            }),
           SchemaError: () =>
             Effect.succeed({
               _tag: "Failed" as const,
@@ -366,6 +488,46 @@ export const EventTrackerMachine = Machine.make({
             message: remoteFailureMessage({
               error,
               fallback: "Could not record the event. Please try again.",
+            }),
+          })
+        )
+      ),
+    endPeriod: ({
+      recordedEvent,
+      todayDateKey,
+    }: {
+      readonly recordedEvent: EventDomain.RecordedEvent;
+      readonly todayDateKey: EventDomain.DateKey;
+    }) =>
+      Effect.gen(function* () {
+        const recordedEvents = yield* RecordedEventsService.RecordedEvents;
+        const updated = yield* recordedEvents.update({
+          input: {
+            recordedEventId: recordedEvent.id,
+            ...(recordedEvent.value === undefined
+              ? {}
+              : { value: recordedEvent.value }),
+            ...(recordedEvent.note === undefined
+              ? {}
+              : { note: recordedEvent.note }),
+            ...(todayDateKey > recordedEvent.dateKey
+              ? { endDateKey: todayDateKey }
+              : {}),
+            ongoing: false,
+          },
+        });
+
+        return {
+          _tag: "Ended" as const,
+          recordedEvent: updated.recordedEvent,
+        };
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.succeed({
+            _tag: "Failed" as const,
+            message: remoteFailureMessage({
+              error,
+              fallback: "Could not end this period. Please try again.",
             }),
           })
         )
@@ -424,6 +586,10 @@ export const EventTrackerMachine = Machine.make({
             input: {
               emoji: input.emoji,
               name: input.name,
+              kind: input.kind,
+              ...(input.unit === null || input.kind !== "count"
+                ? {}
+                : { unit: input.unit }),
             },
           });
 
@@ -440,6 +606,7 @@ export const EventTrackerMachine = Machine.make({
             name: input.name,
             position: input.position,
             recordableEventId: input.recordableEventId,
+            ...(input.unit === null ? {} : { unit: input.unit }),
           },
         });
 
@@ -460,10 +627,15 @@ export const EventTrackerMachine = Machine.make({
               _tag: "Failed" as const,
               message: "This event no longer exists.",
             }),
+          TrackerUnitNotAllowed: () =>
+            Effect.succeed({
+              _tag: "Failed" as const,
+              message: "Only a count has a unit.",
+            }),
           SchemaError: () =>
             Effect.succeed({
               _tag: "Failed" as const,
-              message: "Enter a name and exactly one emoji.",
+              message: "Enter a name, exactly one emoji and a short unit.",
             }),
         }),
         Effect.catch((error) =>
@@ -552,7 +724,10 @@ export const EventTrackerMachine = Machine.make({
     ),
   },
 }).handle({
-  root: ({ input }) => ({ todayDateKey: input.todayDateKey }),
+  root: ({ input }) => ({
+    todayDateKey: input.todayDateKey,
+    openRecordableEventId: input.openRecordableEventId,
+  }),
   initial: { target: "Loading" },
   states: {
     Loading: {
@@ -561,7 +736,7 @@ export const EventTrackerMachine = Machine.make({
         input: ({ root }) => root.todayDateKey,
         onDone: {
           target: "Loaded",
-          data: ({ output }) => ({
+          data: ({ output, root }) => ({
             data: output,
             detailDateKey: null,
             detailRecordableEventId: null,
@@ -569,6 +744,10 @@ export const EventTrackerMachine = Machine.make({
             editingRecordableEventId: null,
             emojiInput: "",
             nameInput: "",
+            kindInput: "count" as const,
+            unitInput: "",
+            entryDraft: null,
+            focusRecordableEventId: root.openRecordableEventId,
             notice: null,
             pastEventSelections: [],
           }),
@@ -589,7 +768,12 @@ export const EventTrackerMachine = Machine.make({
           invoke: {
             src: "trackToday",
             onElement: {
-              update: { root: ({ element }) => ({ todayDateKey: element }) },
+              update: {
+                root: ({ element, root }) => ({
+                  ...root,
+                  todayDateKey: element,
+                }),
+              },
             },
             onDone: { stay: true },
           },
@@ -614,6 +798,8 @@ export const EventTrackerMachine = Machine.make({
                   editingRecordableEventId: null,
                   emojiInput: "",
                   nameInput: "",
+                  kindInput: "count" as const,
+                  unitInput: "",
                   notice: null,
                 }),
               },
@@ -625,6 +811,167 @@ export const EventTrackerMachine = Machine.make({
                   editingRecordableEventId: null,
                   emojiInput: "",
                   nameInput: "",
+                  kindInput: "count" as const,
+                  unitInput: "",
+                }),
+              },
+            },
+            ChangeKind: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  kindInput: event.value,
+                  unitInput:
+                    event.value === "count" ? ancestors.Loaded.unitInput : "",
+                }),
+              },
+              guard: ({ ancestors }) =>
+                ancestors.Loaded.editingRecordableEventId === null,
+            },
+            ChangeUnit: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  unitInput: event.value,
+                }),
+              },
+            },
+            OpenEntry: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  entryDraft: {
+                    recordableEventId: event.recordableEventId,
+                    amountInput: "",
+                    noteInput: "",
+                    ongoing: false,
+                    score: null,
+                  },
+                  notice: null,
+                }),
+              },
+            },
+            ChangeEntryAmount: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  entryDraft:
+                    ancestors.Loaded.entryDraft === null
+                      ? null
+                      : {
+                          ...ancestors.Loaded.entryDraft,
+                          amountInput: event.value,
+                        },
+                }),
+              },
+            },
+            ChangeEntryNote: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  entryDraft:
+                    ancestors.Loaded.entryDraft === null
+                      ? null
+                      : {
+                          ...ancestors.Loaded.entryDraft,
+                          noteInput: event.value,
+                        },
+                }),
+              },
+            },
+            ChangeEntryScore: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  entryDraft:
+                    ancestors.Loaded.entryDraft === null
+                      ? null
+                      : { ...ancestors.Loaded.entryDraft, score: event.value },
+                }),
+              },
+            },
+            ToggleEntryOngoing: {
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  entryDraft:
+                    ancestors.Loaded.entryDraft === null
+                      ? null
+                      : {
+                          ...ancestors.Loaded.entryDraft,
+                          ongoing: !ancestors.Loaded.entryDraft.ongoing,
+                        },
+                }),
+              },
+            },
+            CloseEntry: {
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  entryDraft: null,
+                }),
+              },
+            },
+            SaveEntry: {
+              branches: [
+                { target: "Loaded.RecordingNow", update: "Loaded" },
+                { decline: true },
+              ],
+              resolve: ({ ancestors, root, select }) => {
+                const loaded = ancestors.Loaded;
+                const draft = loaded.entryDraft;
+
+                if (draft === null) {
+                  return select.decline();
+                }
+
+                return Array.findFirst(
+                  loaded.data.recordableEvents,
+                  (candidate) => candidate.id === draft.recordableEventId
+                ).pipe(
+                  Option.flatMap((recordableEvent) =>
+                    draftEntryInput({
+                      draft,
+                      recordableEvent,
+                      todayDateKey: root.todayDateKey,
+                    })
+                  ),
+                  Option.match({
+                    onNone: () => select.decline(),
+                    onSome: (input) =>
+                      select.target("Loaded.RecordingNow", {
+                        data: input,
+                        update: {
+                          Loaded: { ...loaded, entryDraft: null, notice: null },
+                        },
+                      }),
+                  })
+                );
+              },
+            },
+            EndPeriod: {
+              target: "Loaded.EndingPeriod",
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  notice: null,
+                }),
+              },
+              data: ({ event }) => ({ recordedEvent: event.recordedEvent }),
+            },
+            OpenTracker: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  focusRecordableEventId: event.recordableEventId,
+                }),
+              },
+            },
+            CloseTracker: {
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  focusRecordableEventId: null,
                 }),
               },
             },
@@ -704,6 +1051,8 @@ export const EventTrackerMachine = Machine.make({
                         editingRecordableEventId: recordableEvent.id,
                         emojiInput: recordableEvent.emoji,
                         nameInput: recordableEvent.name,
+                        kindInput: recordableEvent.kind,
+                        unitInput: recordableEvent.unit ?? "",
                         notice: null,
                       }),
                     })
@@ -765,6 +1114,9 @@ export const EventTrackerMachine = Machine.make({
               },
               data: ({ event }) => ({
                 recordableEventId: event.recordableEventId,
+                value: null,
+                note: null,
+                ongoing: false,
               }),
             },
             RecordPastEvents: {
@@ -798,6 +1150,11 @@ export const EventTrackerMachine = Machine.make({
                         _tag: "Create",
                         emoji: loaded.emojiInput,
                         name: loaded.nameInput,
+                        kind: loaded.kindInput,
+                        unit:
+                          loaded.unitInput.trim() === ""
+                            ? null
+                            : loaded.unitInput.trim(),
                       },
                     },
                     update,
@@ -820,6 +1177,10 @@ export const EventTrackerMachine = Machine.make({
                             name: loaded.nameInput,
                             position: recordableEvent.position,
                             recordableEventId: recordableEvent.id,
+                            unit:
+                              loaded.unitInput.trim() === ""
+                                ? null
+                                : loaded.unitInput.trim(),
                           },
                         },
                         update,
@@ -881,6 +1242,37 @@ export const EventTrackerMachine = Machine.make({
             src: "recordNow",
             input: ({ state }) => ({
               recordableEventId: state.recordableEventId,
+              value: state.value,
+              note: state.note,
+              ongoing: state.ongoing,
+            }),
+            onDone: {
+              target: "Loaded.Ready",
+              update: {
+                Loaded: ({ ancestors, output }) =>
+                  output._tag === "Failed"
+                    ? { ...ancestors.Loaded, notice: _danger(output.message) }
+                    : {
+                        ...ancestors.Loaded,
+                        data: {
+                          ...ancestors.Loaded.data,
+                          recordedEvents: _mergeRecordedEvents({
+                            current: ancestors.Loaded.data.recordedEvents,
+                            incoming: [output.recordedEvent],
+                          }),
+                        },
+                        notice: null,
+                      },
+              },
+            },
+          },
+        },
+        EndingPeriod: {
+          invoke: {
+            src: "endPeriod",
+            input: ({ root, state }) => ({
+              recordedEvent: state.recordedEvent,
+              todayDateKey: root.todayDateKey,
             }),
             onDone: {
               target: "Loaded.Ready",
@@ -976,6 +1368,8 @@ export const EventTrackerMachine = Machine.make({
                         editingRecordableEventId: null,
                         emojiInput: "",
                         nameInput: "",
+                        kindInput: "count" as const,
+                        unitInput: "",
                         notice: null,
                       },
               },
@@ -1004,6 +1398,8 @@ export const EventTrackerMachine = Machine.make({
                         editingRecordableEventId: null,
                         emojiInput: "",
                         nameInput: "",
+                        kindInput: "count" as const,
+                        unitInput: "",
                         notice: null,
                       },
               },

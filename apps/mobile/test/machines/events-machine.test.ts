@@ -147,6 +147,7 @@ const _isReady = (snapshot: EventTrackerSnapshot) =>
 const _startLoaded = Effect.gen(function* () {
   const machine = yield* LocalMachine.start(EventTrackerMachine, {
     todayDateKey: _todayDateKey,
+    openRecordableEventId: null,
   });
 
   yield* Machine.waitFor(machine, ({ state }) => _isReady(state));
@@ -166,7 +167,7 @@ describe("EventTrackerMachine planner", () => {
   it.effect("starts by loading today's page and ignores early events", () =>
     Effect.gen(function* () {
       const trace = yield* MachineTest.run(EventTrackerMachine, {
-        input: { todayDateKey: _todayDateKey },
+        input: { todayDateKey: _todayDateKey, openRecordableEventId: null },
         events: [EventTrackerEvents.Reload(), EventTrackerEvents.LoadOlder()],
       });
 
@@ -316,6 +317,7 @@ describe("EventTrackerMachine loading", () => {
       const attempts = yield* Ref.make(0);
       const machine = yield* LocalMachine.start(EventTrackerMachine, {
         todayDateKey: _todayDateKey,
+        openRecordableEventId: null,
       }).pipe(
         Effect.provide(
           Layer.mergeAll(

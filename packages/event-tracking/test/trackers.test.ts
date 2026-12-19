@@ -82,6 +82,9 @@ describe("Trackers", () => {
       Trackers.formatDayValue({ tracker: result.tracker, value: 100 }),
       "1h 40"
     );
+    assert.equal(Trackers.formatMinutes(65), "1h 05");
+    assert.equal(Trackers.formatMinutes(120), "2h");
+    assert.equal(Trackers.formatMinutes(15), "15 min");
     assert.equal(result.entries[1]?.note, "Hips and shoulders");
   });
 
@@ -180,6 +183,40 @@ describe("Trackers", () => {
       }),
       ["2026-12-16", "2026-12-17", "2026-12-18"]
     );
+  });
+
+  it("sums only the entries inside a range", async () => {
+    const result = await _run(
+      Effect.gen(function* () {
+        const recordableEvents = yield* RecordableEvents.RecordableEvents;
+        const recordedEvents = yield* RecordedEvents.RecordedEvents;
+        const created = yield* recordableEvents.create({
+          input: { emoji: "🏋️", name: "Training", unit: "min" },
+        });
+        const recordableEventId = created.recordableEvent.id;
+        const old = yield* recordedEvents.recordOnPastDay({
+          input: { recordableEventId, dateKey: "2026-12-01", value: 90 },
+        });
+        const recent = yield* recordedEvents.recordOnPastDay({
+          input: { recordableEventId, dateKey: "2026-12-15", value: 60 },
+        });
+
+        return {
+          tracker: created.recordableEvent,
+          entries: [old.recordedEvent, recent.recordedEvent],
+        };
+      })
+    );
+    const summary = Trackers.summarizeTrackerRange({
+      ...result,
+      startDateKey: "2026-12-13",
+      endDateKey: "2026-12-19",
+      todayDateKey: Domain.DateKey.make("2026-12-19"),
+    });
+
+    assert.equal(summary.days, 1);
+    assert.equal(summary.entries, 1);
+    assert.deepStrictEqual(summary.value, Option.some(60));
   });
 
   it("allows several days only on note trackers", () => {

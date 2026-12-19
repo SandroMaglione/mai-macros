@@ -18,24 +18,6 @@ export type EntryDetails = {
   readonly ongoing?: boolean | undefined;
 };
 
-const _scoreMisfit = (value: number | undefined): Option.Option<string> =>
-  value !== undefined &&
-  Number.isInteger(value) &&
-  value >= MinScore &&
-  value <= MaxScore
-    ? Option.none()
-    : Option.some(`A score is a whole number from ${MinScore} to ${MaxScore}.`);
-
-const _noteMisfit = (details: EntryDetails): Option.Option<string> => {
-  if (details.value !== undefined) {
-    return Option.some("A note tracker holds text, not a number.");
-  }
-
-  return details.note === undefined
-    ? Option.some("A note tracker needs the note's text.")
-    : Option.none();
-};
-
 export const entryMisfit = ({
   kind,
   details,
@@ -62,8 +44,23 @@ export const entryMisfit = ({
 
   return Match.value(kind).pipe(
     Match.when("count", () => Option.none<string>()),
-    Match.when("score", () => _scoreMisfit(details.value)),
-    Match.when("note", () => _noteMisfit(details)),
+    Match.when("score", () =>
+      details.value !== undefined &&
+      Number.isInteger(details.value) &&
+      details.value >= MinScore &&
+      details.value <= MaxScore
+        ? Option.none<string>()
+        : Option.some(
+            `A score is a whole number from ${MinScore} to ${MaxScore}.`
+          )
+    ),
+    Match.when("note", () =>
+      details.value !== undefined
+        ? Option.some("A note tracker holds text, not a number.")
+        : details.note === undefined
+          ? Option.some("A note tracker needs the note's text.")
+          : Option.none<string>()
+    ),
     Match.exhaustive
   );
 };
@@ -112,7 +109,9 @@ export const formatMinutes = (minutes: number): string => {
   const hours = Math.floor(rounded / 60);
   const rest = rounded % 60;
 
-  return rest === 0 ? `${hours}h` : `${hours}h ${rest}`;
+  return rest === 0
+    ? `${hours}h`
+    : `${hours}h ${String(rest).padStart(2, "0")}`;
 };
 
 const _formatAmount = ({
@@ -153,13 +152,6 @@ export const formatEntryValue = ({
     Match.exhaustive
   );
 
-const _average = (values: readonly number[]): Option.Option<number> =>
-  Array.isReadonlyArrayNonEmpty(values)
-    ? Option.some(
-        values.reduce((total, value) => total + value, 0) / values.length
-      )
-    : Option.none();
-
 export const dayValue = ({
   entries,
   tracker,
@@ -177,13 +169,16 @@ export const dayValue = ({
         entries.reduce((total, entry) => total + entryAmount(entry), 0)
       )
     ),
-    Match.when("score", () =>
-      _average(
-        entries.flatMap((entry) =>
-          entry.value === undefined ? [] : [entry.value]
-        )
-      )
-    ),
+    Match.when("score", () => {
+      const scores = entries.flatMap((entry) =>
+        entry.value === undefined ? [] : [entry.value]
+      );
+      return Array.isReadonlyArrayNonEmpty(scores)
+        ? Option.some(
+            scores.reduce((total, value) => total + value, 0) / scores.length
+          )
+        : Option.none<number>();
+    }),
     Match.when("note", () => Option.some(entries.length)),
     Match.exhaustive
   );
@@ -258,12 +253,20 @@ export const summarizeTrackerRange = ({
   readonly endDateKey: string;
   readonly todayDateKey: DateKey;
 }): TrackerRangeSummary => {
-  const own = entries.filter((entry) => entry.recordableEventId === tracker.id);
-  const days = Array.dedupe(
-    own.flatMap((entry) =>
-      entryDateKeysInRange({ entry, startDateKey, endDateKey, todayDateKey })
-    )
-  );
+  const inRange = entries.flatMap((entry) => {
+    const dateKeys =
+      entry.recordableEventId === tracker.id
+        ? entryDateKeysInRange({
+            entry,
+            startDateKey,
+            endDateKey,
+            todayDateKey,
+          })
+        : [];
+    return Array.isReadonlyArrayNonEmpty(dateKeys) ? [{ entry, dateKeys }] : [];
+  });
+  const own = inRange.map(({ entry }) => entry);
+  const days = Array.dedupe(inRange.flatMap(({ dateKeys }) => dateKeys));
 
   return {
     days: days.length,
