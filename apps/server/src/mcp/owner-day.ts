@@ -41,6 +41,11 @@ export interface OwnerNow {
   readonly timeZone: string;
 }
 
+export interface EatenTime {
+  readonly minutes: number;
+  readonly millis: number;
+}
+
 export interface ResolvedMeal {
   readonly meal: PlanMeal;
   readonly resolvedFrom: "named" | "time-of-day";
@@ -88,17 +93,22 @@ export class OwnerDay extends Context.Service<
       readonly date: string | undefined;
       readonly allowFuture: boolean;
     }) => Effect.Effect<DateKey, ToolRefused>;
+    readonly resolveTime: (options: {
+      readonly dateKey: DateKey;
+      readonly time: string | undefined;
+    }) => Effect.Effect<Option.Option<EatenTime>, ToolRefused>;
     readonly resolveMeal: (options: {
       readonly plan: Plan;
       readonly dateKey: DateKey;
       readonly meal: string | undefined;
-      readonly time: string | undefined;
+      readonly minutes: number | undefined;
     }) => Effect.Effect<ResolvedMeal, ToolRefused>;
     readonly findMeal: (options: {
       readonly plan: Plan;
       readonly meal: string;
     }) => Effect.Effect<PlanMeal, ToolRefused>;
     readonly localDateTime: (millis: number) => Effect.Effect<string>;
+    readonly localTime: Effect.Effect<(millis: number) => string>;
   }
 >()("@mai/server/mcp/OwnerDay") {
   static readonly layer = Layer.effect(
@@ -199,12 +209,65 @@ export class OwnerDay extends Context.Service<
         );
       };
 
+      const resolveTime = Effect.fn("OwnerDay.resolveTime")(
+        function* (options: {
+          readonly dateKey: DateKey;
+          readonly time: string | undefined;
+        }) {
+          const input = (options.time ?? "").trim().toLowerCase();
+          if (input === "") {
+            return Option.none<EatenTime>();
+          }
+          const owner = yield* now;
+          if (input === "now") {
+            if (options.dateKey !== owner.todayDateKey) {
+              return yield* refuse({
+                reason: "invalid-input",
+                message: `"now" is only for today, ${owner.todayDateKey}. For ${options.dateKey}, give the time as HH:MM, or leave time out when the owner does not know it.`,
+              });
+            }
+            return Option.some({
+              minutes: owner.minutesOfDay,
+              millis: DateTime.toEpochMillis(yield* DateTime.now),
+            });
+          }
+          const minutes = _minutesOf(input);
+          const [year, month, day] = options.dateKey.split("-").map(Number);
+          const zoned = Option.flatMap(minutes, (value) =>
+            DateTime.makeZoned(
+              {
+                year,
+                month,
+                day,
+                hour: Math.floor(value / 60),
+                minute: value % 60,
+              },
+              {
+                timeZone: owner.timeZone,
+                adjustForTimeZone: true,
+                disambiguation: "compatible",
+              }
+            )
+          );
+          if (Option.isNone(minutes) || Option.isNone(zoned)) {
+            return yield* refuse({
+              reason: "invalid-input",
+              message: `"${options.time ?? ""}" is not a time. Use HH:MM on a 24-hour clock, such as 13:30, or now.`,
+            });
+          }
+          return Option.some({
+            minutes: minutes.value,
+            millis: DateTime.toEpochMillis(zoned.value),
+          });
+        }
+      );
+
       const resolveMeal = Effect.fn("OwnerDay.resolveMeal")(
         function* (options: {
           readonly plan: Plan;
           readonly dateKey: DateKey;
           readonly meal: string | undefined;
-          readonly time: string | undefined;
+          readonly minutes: number | undefined;
         }) {
           if (options.meal !== undefined && options.meal.trim() !== "") {
             const meal = yield* findMeal({
@@ -215,18 +278,15 @@ export class OwnerDay extends Context.Service<
           }
           const owner = yield* now;
           const minutes =
-            options.time === undefined
+            options.minutes === undefined
               ? options.dateKey === owner.todayDateKey
                 ? Option.some(owner.minutesOfDay)
                 : Option.none()
-              : _minutesOf(options.time);
+              : Option.some(options.minutes);
           if (Option.isNone(minutes)) {
             return yield* refuse({
               reason: "unknown-meal",
-              message:
-                options.time === undefined
-                  ? `Say which meal on ${options.dateKey}: ${_mealNames(options.plan)}.`
-                  : `"${options.time}" is not a time. Use HH:MM, or name the meal: ${_mealNames(options.plan)}.`,
+              message: `Say which meal on ${options.dateKey}: ${_mealNames(options.plan)}.`,
             });
           }
           const reminderSettings = yield* engine.settings.pipe(Effect.orDie);
@@ -259,12 +319,23 @@ export class OwnerDay extends Context.Service<
           })
         );
 
+      const localTime = Effect.map(timeZone, (zone) => (millis: number) => {
+        const utc = DateTime.makeUnsafe(millis);
+        const parts = Option.match(DateTime.zoneMakeNamed(zone), {
+          onNone: () => DateTime.toPartsUtc(utc),
+          onSome: (named) => DateTime.toParts(DateTime.setZone(utc, named)),
+        });
+        return `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+      });
+
       return OwnerDay.of({
         now,
         resolveDate,
+        resolveTime,
         resolveMeal,
         findMeal,
         localDateTime,
+        localTime,
       });
     })
   );

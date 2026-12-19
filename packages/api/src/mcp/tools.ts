@@ -23,6 +23,11 @@ const DateInput = Schema.String.check(Schema.isMaxLength(32)).annotate({
     "The diary day: YYYY-MM-DD, or today or yesterday. Omit for today. Today is the owner's day in the time zone stored on the server, not yours. A future day, up to a year ahead, is accepted wherever the tool says so.",
 });
 
+const EatenTimeInput = Schema.optional(InputText).annotate({
+  description:
+    "When the owner ate it: now when they are eating it or just ate it (today only), or HH:MM on a 24-hour clock in the owner's time when they said a time, such as 13:30. Leave it out when they did not say or do not remember; never guess a time. It is saved on every entry of the call.",
+});
+
 const MealInput = InputText.annotate({
   description:
     "The meal by the name the owner's plan uses, such as Lunch, in any letter case. Omit it when the owner did not say: the server then picks the meal the current time belongs to in the owner's time zone, and the result says so.",
@@ -78,6 +83,10 @@ export const RecordedEntry = Schema.Struct({
   amountAccuracy: Schema.Literals(["measured", "estimated", "unspecified"]),
   nutrientsEstimated: Schema.Boolean,
   nutrients: Nutrients,
+  time: Schema.NullOr(Schema.String).annotate({
+    description:
+      "When the owner ate it, HH:MM in the owner's time zone. Null when the time is not known.",
+  }),
   loggedByThisConnection: Schema.Boolean.annotate({
     description: "Only these entries can be edited or deleted with this tool.",
   }),
@@ -699,14 +708,11 @@ export const RecentActivity = Tool.make("recent_activity", {
 
 export const LogMeal = Tool.make("log_meal", {
   description:
-    "Record one or more entries in one meal of one day, in a single write. The day may be a future one when the owner plans ahead, such as a dinner they will eat tomorrow. An entry is a catalog food (a foodId from search_foods with grams, milliliters or a named portion) or a one-off with its own name and nutrients for the whole amount. Mark each amount honestly: measured only when the owner stated, weighed or read it; estimated when you judged it from a photo or a description. Never record a guessed amount as measured. When a photo does not show the amount clearly, ask the owner instead of inventing one. The result has what was recorded, the meal's and the day's new totals, what remains against the targets, and the activityId to undo it.",
+    "Record one or more entries in one meal of one day, in a single write. The day may be a future one when the owner plans ahead, such as a dinner they will eat tomorrow. An entry is a catalog food (a foodId from search_foods with grams, milliliters or a named portion) or a one-off with its own name and nutrients for the whole amount. Mark each amount honestly: measured only when the owner stated, weighed or read it; estimated when you judged it from a photo or a description. Never record a guessed amount as measured. When a photo does not show the amount clearly, ask the owner instead of inventing one. Save when it was eaten with time when the owner says so, or now when they tell you right as they eat; leave it out otherwise. Without meal, the meal is chosen from time, or from the current time for today. The result has what was recorded, the meal's and the day's new totals, what remains against the targets, and the activityId to undo it.",
   parameters: Schema.Struct({
     date: Schema.optional(DateInput),
     meal: Schema.optional(MealInput),
-    time: Schema.optional(InputText).annotate({
-      description:
-        "HH:MM in the owner's local time, when the owner said when they ate but not which meal.",
-    }),
+    time: EatenTimeInput,
     entries: Schema.Array(EntryInput).annotate({
       description: "1 to 20 entries.",
     }),
@@ -721,7 +727,7 @@ export const LogMeal = Tool.make("log_meal", {
 
 export const RepeatMeal = Tool.make("repeat_meal", {
   description:
-    "Copy every entry of a meal on today or an earlier day into a meal of another day (today by default, or a future day to plan ahead), with the same amounts and accuracy. Use list_repeatable_meals to find one.",
+    "Copy every entry of a meal on today or an earlier day into a meal of another day (today by default, or a future day to plan ahead), with the same amounts and accuracy. The time eaten is not copied: give time for the new entries when the owner said it. Use list_repeatable_meals to find one.",
   parameters: Schema.Struct({
     fromDate: DateInput,
     fromMeal: InputText.annotate({
@@ -729,6 +735,7 @@ export const RepeatMeal = Tool.make("repeat_meal", {
     }),
     date: Schema.optional(DateInput),
     meal: Schema.optional(MealInput),
+    time: EatenTimeInput,
     idempotencyKey: IdempotencyKey,
   }),
   success: LoggedMeal,
@@ -948,9 +955,13 @@ export const CreateFood = Tool.make("create_food", {
 
 export const EditEntry = Tool.make("edit_entry", {
   description:
-    "Change the amount of an entry this connection recorded (loggedByThisConnection in get_day), or a one-off's description and values. Entries the owner recorded cannot be changed here.",
+    "Change the amount of an entry this connection recorded (loggedByThisConnection in get_day), a one-off's description and values, or when it was eaten. Give only what changes. Entries the owner recorded cannot be changed here.",
   parameters: Schema.Struct({
     entryId: InputText,
+    time: Schema.optional(InputText).annotate({
+      description:
+        "The new time eaten: now (today only), HH:MM on a 24-hour clock in the owner's time, or unknown to remove the time.",
+    }),
     grams: Schema.optional(Amount),
     milliliters: Schema.optional(Amount),
     portion: Schema.optional(InputText),

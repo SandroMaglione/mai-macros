@@ -21,7 +21,7 @@ const SqlStub = Schema.Struct({
 
 const Server = TestServer.layer({ stage: "test", devLogin: true });
 
-describe("water migration on the Durable Object", () => {
+describe("migrations 14 and 15 on the Durable Object", () => {
   it.effect(
     "moves water servings into Water tracker entries and keeps the old column",
     () =>
@@ -55,7 +55,13 @@ describe("water migration on the Durable Object", () => {
             );
             return yield* Effect.promise(() => stub.runSql(statement));
           });
-        yield* run("DELETE FROM mai_migrations WHERE migration_id = 14");
+        yield* run("DELETE FROM mai_migrations WHERE migration_id >= 14");
+        yield* Effect.forEach(["insert", "update", "delete"], (change) =>
+          run(
+            `DROP TRIGGER IF EXISTS mai_server_capture_meal_entries_${change}`
+          )
+        );
+        yield* run("ALTER TABLE meal_entries DROP COLUMN eaten_at");
         yield* run(
           "UPDATE daily_logs SET water_servings = 6 WHERE date_key = '2026-06-20'"
         );
@@ -75,7 +81,17 @@ describe("water migration on the Durable Object", () => {
         ]);
         expect(
           yield* run("SELECT max(migration_id) AS id FROM mai_migrations")
-        ).toEqual([{ id: 14 }]);
+        ).toEqual([{ id: 15 }]);
+        expect(
+          yield* run(
+            "SELECT name FROM sqlite_master WHERE name LIKE 'mai_server_capture_meal_entries_%' ORDER BY name"
+          )
+        ).toHaveLength(3);
+        expect(
+          yield* run(
+            "SELECT count(*) AS timed FROM meal_entries WHERE eaten_at IS NULL"
+          )
+        ).toEqual([{ timed: 0 }]);
         expect(
           yield* run(
             "SELECT date_key, water_servings FROM daily_logs ORDER BY date_key"

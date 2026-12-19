@@ -129,7 +129,7 @@ describe("one-off entry migration", () => {
     ]);
     assert.deepEqual(result.after.foreignKeys, []);
     assert.deepEqual(result.after.integrity, [{ quick_check: "ok" }]);
-    assert.equal(result.after.migrations.length, 14);
+    assert.equal(result.after.migrations.length, 15);
     assert.equal(result.after.schema.length, 7);
   });
 
@@ -150,7 +150,7 @@ describe("one-off entry migration", () => {
     assert.isTrue(Exit.isFailure(result.failed));
     assert.deepEqual(result.before, result.after);
     assert.deepEqual(result.before.entries, result.retry.entries);
-    assert.equal(result.retry.migrations.length, 14);
+    assert.equal(result.retry.migrations.length, 15);
   });
 
   it("retains the migrated data after closing and reopening the physical database", async () => {

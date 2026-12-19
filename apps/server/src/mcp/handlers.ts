@@ -45,6 +45,7 @@ import { Foods } from "@mai/nutrition/services/foods";
 import {
   CopiedMealEntries,
   CreatedMealEntry,
+  RevisedMealEntry,
   MealEntries,
 } from "@mai/nutrition/services/meal-entries";
 import { NutritionReports } from "@mai/nutrition/services/nutrition-reports";
@@ -503,6 +504,7 @@ const _services = Effect.gen(function* () {
     readonly prepared: PreparedEntry;
     readonly dateKey: DateKey;
     readonly mealId: string;
+    readonly eatenAt: number | undefined;
   }) =>
     _refusals(
       Effect.gen(function* (): Effect.fn.Return<MealEntry, unknown> {
@@ -515,6 +517,7 @@ const _services = Effect.gen(function* () {
               foodId: prepared.food.id,
               quantity: prepared.quantity,
               quantityAccuracy: prepared.entry.amountAccuracy,
+              eatenAt: options.eatenAt,
             },
           });
           return created.mealEntry;
@@ -527,6 +530,7 @@ const _services = Effect.gen(function* () {
             amountDescription: prepared.amountDescription,
             note: prepared.note,
             nutrients: prepared.nutrients,
+            eatenAt: options.eatenAt,
           },
         });
         return created.mealEntry;
@@ -550,9 +554,11 @@ const _services = Effect.gen(function* () {
       );
       const dayBreakdown = totalsOf(day);
       const recordedFoods = yield* foodsFor(options.recorded);
+      const timeOf = yield* ownerDay.localTime;
       const recorded = options.recorded.map((entry) =>
-        entryView({ entry, foods: recordedFoods, own: true })
+        entryView({ entry, foods: recordedFoods, own: true, timeOf })
       );
+      const eatenAt = recorded.find((entry) => entry.time !== null)?.time;
       const recordedTotals = nutrientsOf(
         totalsOf({ entries: options.recorded, foods: recordedFoods })
       );
@@ -571,7 +577,7 @@ const _services = Effect.gen(function* () {
         targets: targetsOf({ plan: options.plan, breakdown: dayBreakdown }),
         activityId: options.activityId,
         replayed: false,
-        summary: `${options.verb} ${recorded.length} ${recorded.length === 1 ? "item" : "items"} (${_kcal(recordedTotals.energyKcal)}) in ${options.mealName} on ${options.dateKey}${options.resolvedFrom === "time-of-day" ? `, chosen from the time of day` : ""}${estimatedCount > 0 ? `; ${estimatedCount} marked estimated` : ""}. To reverse it, call undo with activityId ${options.activityId}.`,
+        summary: `${options.verb} ${recorded.length} ${recorded.length === 1 ? "item" : "items"} (${_kcal(recordedTotals.energyKcal)}) in ${options.mealName} on ${options.dateKey}${eatenAt === undefined ? "" : `, eaten at ${eatenAt}`}${options.resolvedFrom === "time-of-day" ? `, the meal chosen from the time of day` : ""}${estimatedCount > 0 ? `; ${estimatedCount} marked estimated` : ""}. To reverse it, call undo with activityId ${options.activityId}.`,
       };
     });
 
@@ -594,10 +600,12 @@ const _services = Effect.gen(function* () {
       const mealName =
         plan.meals.find((meal) => meal.id === options.entry.mealId)?.name ??
         options.entry.mealId;
+      const timeOf = yield* ownerDay.localTime;
       const view = entryView({
         entry: options.entry,
         foods: involvedFoods,
         own: true,
+        timeOf,
       });
       return {
         date: dateKey,
@@ -610,12 +618,13 @@ const _services = Effect.gen(function* () {
                 entry: options.previous,
                 foods: involvedFoods,
                 own: true,
+                timeOf,
               }),
         dayTotals: nutrientsOf(breakdown),
         targets: targetsOf({ plan, breakdown }),
         activityId: options.activityId,
         replayed: false,
-        summary: `${options.verb} ${view.name} (${view.amount}) in ${mealName} on ${dateKey}. The day is now at ${_kcal(nutrientsOf(breakdown).energyKcal)}. To reverse it, call undo with activityId ${options.activityId}.`,
+        summary: `${options.verb} ${view.name} (${view.amount}${view.time === null ? "" : `, eaten at ${view.time}`}) in ${mealName} on ${dateKey}. The day is now at ${_kcal(nutrientsOf(breakdown).energyKcal)}. To reverse it, call undo with activityId ${options.activityId}.`,
       };
     });
 
@@ -800,7 +809,13 @@ export const ReadToolsLayer = ReadTools.toLayer(
                     ? day.dailyLog.mode
                     : ("not-recorded" as const),
                 planName: plan.name,
-                meals: mealViews({ plan, entries, foods, owned }),
+                meals: mealViews({
+                  plan,
+                  entries,
+                  foods,
+                  owned,
+                  timeOf: yield* ownerDay.localTime,
+                }),
                 totals: nutrientsOf(breakdown),
                 estimatedEnergyKcal: Math.round(breakdown.estimated.energyKcal),
                 targets: targetsOf({ plan, breakdown }),
@@ -921,12 +936,18 @@ export const ReadToolsLayer = ReadTools.toLayer(
               const suggestions = yield* mealEntries.listRepeatSuggestions({
                 input: { dateKey, planId: plan.id },
               });
+              const timeOf = yield* ownerDay.localTime;
               const describe = (entries: readonly MealEntry[]) =>
                 Effect.gen(function* () {
                   const foods = yield* services.foodsFor(entries);
                   return {
                     items: entries.map((entry) => {
-                      const view = entryView({ entry, foods, own: false });
+                      const view = entryView({
+                        entry,
+                        foods,
+                        own: false,
+                        timeOf,
+                      });
                       return `${view.name}, ${view.amount}`;
                     }),
                     energyKcal: nutrientsOf(totalsOf({ entries, foods }))
@@ -1039,11 +1060,15 @@ export const WriteToolsLayer = WriteTools.toLayer(
               allowFuture: true,
             });
             const { plan } = yield* services.openPlan(dateKey);
+            const eaten = yield* ownerDay.resolveTime({
+              dateKey,
+              time: params.time,
+            });
             const resolved = yield* ownerDay.resolveMeal({
               plan,
               dateKey,
               meal: params.meal,
-              time: params.time,
+              minutes: Option.getOrUndefined(eaten)?.minutes,
             });
             const prepared = yield* Effect.forEach(
               params.entries,
@@ -1059,6 +1084,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   prepared: entry,
                   dateKey,
                   mealId: resolved.meal.id,
+                  eatenAt: Option.getOrUndefined(eaten)?.millis,
                 })
               ).pipe(
                 Effect.map((created) =>
@@ -1110,11 +1136,15 @@ export const WriteToolsLayer = WriteTools.toLayer(
               allowFuture: true,
             });
             const { plan } = yield* services.openPlan(dateKey);
+            const eaten = yield* ownerDay.resolveTime({
+              dateKey,
+              time: params.time,
+            });
             const resolved = yield* ownerDay.resolveMeal({
               plan,
               dateKey,
               meal: params.meal ?? fromMeal.name,
-              time: undefined,
+              minutes: undefined,
             });
             const mealEntryIds = sourceEntries.map((entry) => entry.id);
             return yield* runToolWrite({
@@ -1125,7 +1155,12 @@ export const WriteToolsLayer = WriteTools.toLayer(
               success: LoggedMeal,
               write: _refusals(
                 mealEntries.copyToMeal({
-                  input: { dateKey, mealId: resolved.meal.id, mealEntryIds },
+                  input: {
+                    dateKey,
+                    mealId: resolved.meal.id,
+                    mealEntryIds,
+                    eatenAt: Option.getOrUndefined(eaten)?.millis,
+                  },
                 })
               ),
               respond: ({ result, activityId }) =>
@@ -1330,103 +1365,147 @@ export const WriteToolsLayer = WriteTools.toLayer(
         answer(ChangedEntry)(
           Effect.gen(function* () {
             const entry = yield* services.ownEntry(params.entryId);
+            const timeInput = (params.time ?? "").trim().toLowerCase();
+            const newTime =
+              timeInput === ""
+                ? undefined
+                : timeInput === "unknown"
+                  ? null
+                  : Option.getOrNull(
+                      Option.map(
+                        yield* ownerDay.resolveTime({
+                          dateKey: entry.dateKey,
+                          time: timeInput,
+                        }),
+                        (eaten) => eaten.millis
+                      )
+                    );
             const amountGiven =
               params.grams !== undefined ||
               params.milliliters !== undefined ||
               params.portion !== undefined;
-            if (entry.kind === "catalog") {
-              if (!amountGiven) {
-                return yield* refuse({
-                  reason: "invalid-input",
-                  message:
-                    "Give the new amount as grams, milliliters or portion (with count), and amountAccuracy.",
-                });
-              }
-              if (params.amountAccuracy === undefined) {
-                return yield* refuse({
-                  reason: "invalid-input",
-                  message:
-                    "Say whether the new amount is measured or estimated with amountAccuracy.",
-                });
-              }
-              const food = yield* services.findFood(entry.foodId);
-              const quantity = yield* services.catalogQuantity({
-                food,
-                input: params,
-              });
-              return yield* runToolWrite({
-                tool: "edit_entry",
-                idempotencyKey: params.idempotencyKey,
-                params,
-                success: ChangedEntry,
-                write: _refusals(
-                  mealEntries.revise({
-                    input: {
-                      mealEntryId: entry.id,
-                      quantity,
-                      quantityAccuracy: params.amountAccuracy,
-                    },
-                  })
-                ),
-                respond: ({ result, activityId }) =>
-                  services.changedEntry({
-                    entry: result.mealEntry,
-                    previous: result.previousMealEntry,
-                    activityId,
-                    verb: "Changed",
-                  }),
-              });
-            }
-            const nutrientGiven = NutrientNames.some(
-              (name) => params[name] !== undefined
-            );
-            if (nutrientGiven && params.nutrientAccuracy === undefined) {
+            const oneOffGiven =
+              params.name !== undefined ||
+              params.amountDescription !== undefined ||
+              NutrientNames.some((name) => params[name] !== undefined);
+            const changesEntry =
+              entry.kind === "catalog" ? amountGiven : oneOffGiven;
+            if (!changesEntry && newTime === undefined) {
               return yield* refuse({
                 reason: "invalid-input",
                 message:
-                  "Say whether the new values are recorded or estimated with nutrientAccuracy.",
+                  entry.kind === "catalog"
+                    ? "Give the new amount as grams, milliliters or portion (with count), and amountAccuracy, or the new time."
+                    : "Give the new name, amountDescription or values, or the new time.",
               });
             }
-            const given = yield* _oneOffValues(params);
-            const estimated = params.nutrientAccuracy === "estimated";
-            const nutrient = (field: NutrientName) => {
-              const value = given[field];
-              return value === undefined
-                ? entry.nutrients[field]
-                : nutrientValue({ value, estimated });
-            };
-            const name = (params.name ?? entry.name).trim();
-            if (name === "" || name.length > 120) {
-              return yield* refuse({
-                reason: "invalid-input",
-                message: "The name must have 1 to 120 characters.",
-              });
-            }
+            const revise = yield* !changesEntry
+              ? Effect.succeed<Effect.Effect<MealEntry, unknown>>(
+                  Effect.succeed(entry)
+                )
+              : entry.kind === "catalog"
+                ? Effect.gen(function* (): Effect.fn.Return<
+                    Effect.Effect<MealEntry, unknown>,
+                    ToolRefused
+                  > {
+                    if (params.amountAccuracy === undefined) {
+                      return yield* refuse({
+                        reason: "invalid-input",
+                        message:
+                          "Say whether the new amount is measured or estimated with amountAccuracy.",
+                      });
+                    }
+                    const food = yield* services.findFood(entry.foodId);
+                    const quantity = yield* services.catalogQuantity({
+                      food,
+                      input: params,
+                    });
+                    const accuracy = params.amountAccuracy;
+                    return Effect.map(
+                      mealEntries.revise({
+                        input: {
+                          mealEntryId: entry.id,
+                          quantity,
+                          quantityAccuracy: accuracy,
+                        },
+                      }),
+                      (result): MealEntry => result.mealEntry
+                    );
+                  })
+                : Effect.gen(function* (): Effect.fn.Return<
+                    Effect.Effect<MealEntry, unknown>,
+                    ToolRefused
+                  > {
+                    const nutrientGiven = NutrientNames.some(
+                      (name) => params[name] !== undefined
+                    );
+                    if (
+                      nutrientGiven &&
+                      params.nutrientAccuracy === undefined
+                    ) {
+                      return yield* refuse({
+                        reason: "invalid-input",
+                        message:
+                          "Say whether the new values are recorded or estimated with nutrientAccuracy.",
+                      });
+                    }
+                    const given = yield* _oneOffValues(params);
+                    const estimated = params.nutrientAccuracy === "estimated";
+                    const nutrient = (field: NutrientName) => {
+                      const value = given[field];
+                      return value === undefined
+                        ? entry.nutrients[field]
+                        : nutrientValue({ value, estimated });
+                    };
+                    const name = (params.name ?? entry.name).trim();
+                    if (name === "" || name.length > 120) {
+                      return yield* refuse({
+                        reason: "invalid-input",
+                        message: "The name must have 1 to 120 characters.",
+                      });
+                    }
+                    return Effect.map(
+                      mealEntries.reviseOneOff({
+                        input: {
+                          mealEntryId: entry.id,
+                          name,
+                          amountDescription: (
+                            params.amountDescription ?? entry.amountDescription
+                          ).slice(0, 120),
+                          note: entry.note,
+                          nutrients: {
+                            energyKcal: nutrient("energyKcal"),
+                            proteinGrams: nutrient("proteinGrams"),
+                            carbsGrams: nutrient("carbsGrams"),
+                            fatGrams: nutrient("fatGrams"),
+                            fiberGrams: nutrient("fiberGrams"),
+                            sugarGrams: nutrient("sugarGrams"),
+                            saturatedFatGrams: nutrient("saturatedFatGrams"),
+                            saltGrams: nutrient("saltGrams"),
+                          },
+                        },
+                      }),
+                      (result): MealEntry => result.mealEntry
+                    );
+                  });
             return yield* runToolWrite({
               tool: "edit_entry",
               idempotencyKey: params.idempotencyKey,
               params,
               success: ChangedEntry,
               write: _refusals(
-                mealEntries.reviseOneOff({
-                  input: {
-                    mealEntryId: entry.id,
-                    name,
-                    amountDescription: (
-                      params.amountDescription ?? entry.amountDescription
-                    ).slice(0, 120),
-                    note: entry.note,
-                    nutrients: {
-                      energyKcal: nutrient("energyKcal"),
-                      proteinGrams: nutrient("proteinGrams"),
-                      carbsGrams: nutrient("carbsGrams"),
-                      fatGrams: nutrient("fatGrams"),
-                      fiberGrams: nutrient("fiberGrams"),
-                      sugarGrams: nutrient("sugarGrams"),
-                      saturatedFatGrams: nutrient("saturatedFatGrams"),
-                      saltGrams: nutrient("saltGrams"),
-                    },
-                  },
+                Effect.gen(function* () {
+                  const revised = yield* revise;
+                  const mealEntry =
+                    newTime === undefined
+                      ? revised
+                      : (yield* mealEntries.setEatenAt({
+                          input: { mealEntryId: entry.id, eatenAt: newTime },
+                        })).mealEntry;
+                  return new RevisedMealEntry({
+                    mealEntry,
+                    previousMealEntry: entry,
+                  });
                 })
               ),
               respond: ({ result, activityId }) =>

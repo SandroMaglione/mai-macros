@@ -364,6 +364,9 @@ const MealEntryFields = {
   id: MealEntryId,
   dateKey: DateKey,
   mealId: MealId,
+  eatenAt: Schema.optional(Schema.DateTimeUtcFromMillis).annotate({
+    description: "When the owner ate it. Absent when the time is not known.",
+  }),
   createdAt: Schema.DateTimeUtcFromMillis,
   updatedAt: Schema.DateTimeUtcFromMillis,
 };

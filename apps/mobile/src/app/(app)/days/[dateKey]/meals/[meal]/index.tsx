@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { NumberField } from "@/components/ui/field";
 import { InputSelect } from "@/components/ui/input-select";
 import { Row } from "@/components/ui/row";
+import { eatenTimeText } from "@/lib/eaten-time";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
 import { PortionStrip } from "@/components/ui/portion-strip";
@@ -512,7 +513,11 @@ function MealHeader({
               mealEntry.kind === "one-off"
                 ? mealEntry.amountDescription
                 : formatLoggedFoodQuantity({ quantity: mealEntry.quantity });
-            const detail = [quantity, accuracy]
+            const detail = [
+              quantity,
+              accuracy,
+              eatenTimeText(mealEntry.eatenAt),
+            ]
               .filter((part): part is string => part !== null && part !== "")
               .join(" · ");
             const name =

@@ -51,18 +51,22 @@ export const MealEntryQuantityInput = Schema.Union([
 
 export type MealEntryQuantityInput = typeof MealEntryQuantityInput.Encoded;
 
+const _EatenAtInput = Schema.optional(Schema.DateTimeUtcFromMillis);
+
 const _CreateMealEntryInputSchema = Schema.Struct({
   dateKey: DateKey,
   mealId: MealId,
   foodId: FoodId,
   quantity: MealEntryQuantityInput,
   quantityAccuracy: Schema.optional(QuantityAccuracy),
+  eatenAt: _EatenAtInput,
 });
 
 export const CreateOneOffEntryInput = Schema.Struct({
   dateKey: DateKey,
   mealId: MealId,
   ...OneOffDetails.fields,
+  eatenAt: _EatenAtInput,
 });
 export type CreateOneOffEntryInput = typeof CreateOneOffEntryInput.Encoded;
 export const ReviseOneOffEntryInput = Schema.Struct({
@@ -89,6 +93,12 @@ const _CopyMealEntriesInput = Schema.Struct({
   dateKey: DateKey,
   mealId: MealId,
   mealEntryIds: Schema.Array(MealEntryId).check(Schema.isNonEmpty()),
+  eatenAt: _EatenAtInput,
+});
+
+const _SetEatenAtInput = Schema.Struct({
+  mealEntryId: MealEntryId,
+  eatenAt: Schema.NullOr(Schema.DateTimeUtcFromMillis),
 });
 
 const _ListRepeatSuggestionsInput = Schema.Struct({
@@ -106,6 +116,8 @@ export type CreateMealEntryInput = typeof _CreateMealEntryInputSchema.Encoded;
 export type DeleteMealEntryInput = typeof _DeleteMealEntryInput.Encoded;
 
 export type CopyMealEntriesInput = typeof _CopyMealEntriesInput.Encoded;
+
+export type SetEatenAtInput = typeof _SetEatenAtInput.Encoded;
 
 export type ListRepeatSuggestionsInput =
   typeof _ListRepeatSuggestionsInput.Encoded;
@@ -199,11 +211,15 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
         if (!plan?.meals.some((meal) => meal.id === decoded.mealId))
           return yield* new MealNotFound({ mealId: decoded.mealId });
         const now = DateTime.toEpochMillis(yield* DateTime.now);
+        const { eatenAt, ...fields } = decoded;
         const entry = yield* Schema.decodeEffect(OneOffMealEntry)({
-          ...decoded,
+          ...fields,
           name: decoded.name.trim(),
           kind: "one-off",
           id: yield* crypto.uuidV4(),
+          ...(eatenAt === undefined
+            ? {}
+            : { eatenAt: DateTime.toEpochMillis(eatenAt) }),
           createdAt: now,
           updatedAt: now,
         });
@@ -406,6 +422,11 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
                     decodedInput.quantityAccuracy ?? "unspecified",
                   quantity,
                   nutritionMultiplier,
+                  ...(decodedInput.eatenAt === undefined
+                    ? {}
+                    : {
+                        eatenAt: DateTime.toEpochMillis(decodedInput.eatenAt),
+                      }),
                   createdAt: now,
                   updatedAt: now,
                 });
@@ -526,6 +547,10 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
         }
 
         const now = DateTime.toEpochMillis(yield* DateTime.now);
+        const eatenAt =
+          decodedInput.eatenAt === undefined
+            ? {}
+            : { eatenAt: DateTime.toEpochMillis(decodedInput.eatenAt) };
         const mealEntries = yield* Effect.forEach(
           sourceEntries,
           (sourceEntry) =>
@@ -534,12 +559,13 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
                 id: yield* crypto.uuidV4(),
                 dateKey: decodedInput.dateKey,
                 mealId: decodedInput.mealId,
+                ...eatenAt,
                 createdAt: now,
                 updatedAt: now,
               };
 
               if (sourceEntry.kind === "one-off") {
-                const encoded =
+                const { eatenAt: _sourceEatenAt, ...encoded } =
                   yield* Schema.encodeEffect(OneOffMealEntry)(sourceEntry);
 
                 return yield* Schema.decodeEffect(OneOffMealEntry)({
@@ -548,7 +574,7 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
                 });
               }
 
-              const encoded =
+              const { eatenAt: _sourceEatenAt, ...encoded } =
                 yield* Schema.encodeEffect(CatalogMealEntry)(sourceEntry);
 
               return yield* Schema.decodeEffect(CatalogMealEntry)({
@@ -616,6 +642,53 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
           );
         }
       ),
+
+      setEatenAt: Effect.fn("MealEntries.setEatenAt")(function* ({
+        input,
+      }: {
+        readonly input: SetEatenAtInput;
+      }) {
+        const decodedInput =
+          yield* Schema.decodeEffect(_SetEatenAtInput)(input);
+        const previousMealEntry = (yield* store.findMealEntryById(
+          decodedInput.mealEntryId
+        ))[0];
+        if (previousMealEntry === undefined) {
+          return yield* new MealEntryNotFound({
+            mealEntryId: decodedInput.mealEntryId,
+          });
+        }
+        const changes = {
+          ...(decodedInput.eatenAt === null
+            ? {}
+            : { eatenAt: DateTime.toEpochMillis(decodedInput.eatenAt) }),
+          updatedAt: DateTime.toEpochMillis(yield* DateTime.now),
+        };
+        const mealEntry: MealEntry =
+          previousMealEntry.kind === "one-off"
+            ? yield* Effect.gen(function* () {
+                const { eatenAt: _previous, ...encoded } =
+                  yield* Schema.encodeEffect(OneOffMealEntry)(
+                    previousMealEntry
+                  );
+                return yield* Schema.decodeEffect(OneOffMealEntry)({
+                  ...encoded,
+                  ...changes,
+                });
+              })
+            : yield* Effect.gen(function* () {
+                const { eatenAt: _previous, ...encoded } =
+                  yield* Schema.encodeEffect(CatalogMealEntry)(
+                    previousMealEntry
+                  );
+                return yield* Schema.decodeEffect(CatalogMealEntry)({
+                  ...encoded,
+                  ...changes,
+                });
+              });
+        yield* store.upsertMealEntry(mealEntry);
+        return new RevisedMealEntry({ mealEntry, previousMealEntry });
+      }),
 
       delete: Effect.fn("MealEntries.delete")(function* ({
         input,
@@ -693,5 +766,6 @@ export const MealEntriesInputSchemas = {
   revise: _ReviseMealEntryInput,
   copyToMeal: _CopyMealEntriesInput,
   listRepeatSuggestions: _ListRepeatSuggestionsInput,
+  setEatenAt: _SetEatenAtInput,
   delete: _DeleteMealEntryInput,
 };

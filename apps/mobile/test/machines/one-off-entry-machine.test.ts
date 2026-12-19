@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { DailyLogs, Domain, MealEntries, Store } from "@mai/nutrition";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import { Effect, Layer, Ref } from "effect";
+import { DateTime, Effect, Layer, Ref } from "effect";
 import type { Href } from "expo-router";
 
 import {
@@ -397,6 +397,68 @@ describe("OneOffEntryMachine", () => {
           params: { dateKey: pastDateKey, meal: breakfastMealId },
         },
       ]);
+    }).pipe(Effect.scoped)
+  );
+  it.live("shows an entry's time eaten and clears it on save", () =>
+    Effect.gen(function* () {
+      const [listed] = yield* _history;
+      const eatenAt = new Date(
+        Number(pastDateKey.slice(0, 4)),
+        Number(pastDateKey.slice(5, 7)) - 1,
+        Number(pastDateKey.slice(8, 10)),
+        19,
+        40
+      ).getTime();
+      const entry = new Domain.OneOffMealEntry({
+        ...listed,
+        eatenAt: DateTime.makeUnsafe(eatenAt),
+      });
+      const day = yield* _openedDay;
+      const timed: MealEntries.SetEatenAtInput[] = [];
+      const machine = yield* LocalMachine.start(OneOffEntryMachine, {
+        ...newRoute,
+        mealEntryId: noodlesId,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            _navigation().layer,
+            Layer.mock(DailyLogs.DailyLogs, {
+              open: () => Effect.succeed(day),
+            }),
+            Layer.mock(MealEntries.MealEntries, {
+              listForDay: () => Effect.succeed([entry]),
+              reviseOneOff: () =>
+                Effect.succeed(
+                  new MealEntries.RevisedMealEntry({
+                    mealEntry: entry,
+                    previousMealEntry: entry,
+                  })
+                ),
+              setEatenAt: ({ input }) =>
+                Effect.sync(() => {
+                  timed.push(input);
+                  return new MealEntries.RevisedMealEntry({
+                    mealEntry: entry,
+                    previousMealEntry: entry,
+                  });
+                }),
+            })
+          )
+        )
+      );
+
+      const ready = yield* Machine.waitFor(machine, ({ state }) =>
+        OneOffEntryStates.matches(state, "Ready")
+      );
+      expect(ready.state.value.timeInput).toBe("19:40");
+
+      yield* machine.send(OneOffEntryEvents.ChangeTime({ time: "" }));
+      yield* machine.send(OneOffEntryEvents.Save());
+      yield* Machine.waitFor(machine, ({ state }) =>
+        OneOffEntryStates.matches(state, "Done")
+      );
+
+      expect(timed).toEqual([{ mealEntryId: noodlesId, eatenAt: null }]);
     }).pipe(Effect.scoped)
   );
 });

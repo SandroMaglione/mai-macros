@@ -19,6 +19,7 @@ export const MealEntriesHandlers = MealEntriesRpcs.toLayer(
       "MealEntries.copyToMeal": (input) => mealEntries.copyToMeal({ input }),
       "MealEntries.listRepeatSuggestions": (input) =>
         mealEntries.listRepeatSuggestions({ input }),
+      "MealEntries.setEatenAt": (input) => mealEntries.setEatenAt({ input }),
       "MealEntries.delete": (input) => mealEntries.delete({ input }),
     });
   })

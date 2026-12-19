@@ -13,6 +13,12 @@ import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
 import { Array, Effect, Schema } from "effect";
 
+import {
+  InvalidEatenTime,
+  InvalidEatenTimeMessage,
+  eatenTimeText,
+  parseEatenTime,
+} from "../lib/eaten-time.ts";
 import { Navigation } from "./services/navigation.ts";
 
 export const OneOffRoute = Schema.Struct({
@@ -65,6 +71,8 @@ export const OneOffEntryStates = Machine.state({
     quickInput: Schema.String,
     quickInputIssues: Schema.Array(Schema.String),
     route: OneOffRoute,
+    savedTimeInput: Schema.String,
+    timeInput: Schema.String,
     values: OneOffFormValues,
   },
   states: {
@@ -85,6 +93,7 @@ const NutrientName = Schema.Literals(Reporting.NutrientNames);
 export const OneOffEntryEvents = Machine.events({
   AllSources: { source: OneOffNutrientField.fields.source },
   ChangeQuickInput: { input: Schema.String },
+  ChangeTime: { time: Schema.String },
   Delete: {},
   Nutrient: { field: NutrientName, value: Schema.String },
   Retry: {},
@@ -137,13 +146,21 @@ export const OneOffEntryMachine = Machine.make({
     }),
     save: ({
       route,
+      savedTimeInput,
+      timeInput,
       values,
     }: {
       readonly route: OneOffRoute;
+      readonly savedTimeInput: string;
+      readonly timeInput: string;
       readonly values: typeof OneOffFormValues.Type;
     }) =>
       Effect.gen(function* () {
         const details = yield* decodeOneOffEntryForm(values);
+        const eatenAt = yield* parseEatenTime({
+          dateKey: route.dateKey,
+          text: timeInput,
+        });
         const service = yield* MealEntries.MealEntries;
         if (route.mealEntryId === null)
           yield* service.createOneOff({
@@ -153,10 +170,16 @@ export const OneOffEntryMachine = Machine.make({
               mealId: route.meal,
             },
           });
-        else
+        else {
           yield* service.reviseOneOff({
             input: { ...details, mealEntryId: route.mealEntryId },
           });
+          if (timeInput.trim() !== savedTimeInput) {
+            yield* service.setEatenAt({
+              input: { mealEntryId: route.mealEntryId, eatenAt },
+            });
+          }
+        }
       }),
     delete: (mealEntryId: Domain.MealEntryId) =>
       Effect.gen(function* () {
@@ -189,6 +212,8 @@ export const OneOffEntryMachine = Machine.make({
     history: null,
     historyQuery: "",
     matchingHistory: [],
+    savedTimeInput: "",
+    timeInput: "",
   }),
   initial: { target: "Loading" },
   states: {
@@ -209,6 +234,8 @@ export const OneOffEntryMachine = Machine.make({
                 history: output.history,
                 query: root.historyQuery,
               }),
+              savedTimeInput: eatenTimeText(output.entry?.eatenAt),
+              timeInput: eatenTimeText(output.entry?.eatenAt),
             }),
           },
         },
@@ -324,6 +351,11 @@ export const OneOffEntryMachine = Machine.make({
           update: { root: ({ root }) => ({ ...root, notice: null }) },
           guard: ({ root }) => root.route.mealEntryId === null,
         },
+        ChangeTime: {
+          update: {
+            root: ({ root, event }) => ({ ...root, timeInput: event.time }),
+          },
+        },
         ChangeQuickInput: {
           update: {
             root: ({ root, event }) => ({
@@ -415,17 +447,28 @@ export const OneOffEntryMachine = Machine.make({
     Saving: {
       invoke: {
         src: "save",
-        input: ({ root }) => ({ route: root.route, values: root.values }),
+        input: ({ root }) => ({
+          route: root.route,
+          savedTimeInput: root.savedTimeInput,
+          timeInput: root.timeInput,
+          values: root.values,
+        }),
         onDone: { target: "Done" },
         onFailure: {
           target: "Ready",
           update: {
             root: ({ root, error }) => ({
               ...root,
-              notice: remoteFailureMessage({
-                error,
-                fallback: oneOffEntryErrorMessage({ error, action: "save" }),
-              }),
+              notice:
+                error instanceof InvalidEatenTime
+                  ? InvalidEatenTimeMessage
+                  : remoteFailureMessage({
+                      error,
+                      fallback: oneOffEntryErrorMessage({
+                        error,
+                        action: "save",
+                      }),
+                    }),
             }),
           },
         },
