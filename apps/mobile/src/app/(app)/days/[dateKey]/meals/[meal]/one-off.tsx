@@ -296,6 +296,20 @@ function OneOffForm({ route }: { readonly route: OneOffRoute }) {
               }
             />
           </DisclosureCard>
+          {route.mealEntryId === null ? null : (
+            <Field
+              accessibilityLabel="Time eaten"
+              editable={!disabled}
+              helperText="Leave it empty when you don't know."
+              keyboardType="numbers-and-punctuation"
+              label="Time eaten"
+              onChangeText={(time) =>
+                send(OneOffEntryEvents.ChangeTime({ time }))
+              }
+              placeholder="13:30"
+              value={snapshot.value.timeInput}
+            />
+          )}
           {notice === null ? null : <Notice message={notice} tone="danger" />}
         </>
       )}

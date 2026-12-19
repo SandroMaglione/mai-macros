@@ -1,22 +1,25 @@
 import { describe, expect, it } from "@effect/vitest";
 import { ActivityLog } from "@mai/api/services/activity-log";
 import {
-  AddedWater,
   ChangedEntry,
   CreatedFood,
   DayView,
   FoodMatch,
   LoggedMeal,
   PeriodSummaryView,
+  CreatedTracker,
+  LoggedTrackerEntry,
   PlanList,
-  RecordedEvent,
   RepeatableMeals,
   SavedPlan,
   SavedWeight,
   SetDayPlanResult,
+  Timeline,
+  TrackerList,
   UndoneWrite,
 } from "@mai/api/mcp/tools";
 import { RecordableEvents } from "@mai/event-tracking/services/recordable-events";
+import { RecordedEvents } from "@mai/event-tracking/services/recorded-events";
 import { BodyWeights } from "@mai/nutrition/services/body-weights";
 import { Foods } from "@mai/nutrition/services/foods";
 import { Effect, Queue, Schema } from "effect";
@@ -62,14 +65,19 @@ const ReadToolNames = [
   "list_repeatable_meals",
   "recent_activity",
   "list_plans",
+  "list_trackers",
+  "get_timeline",
 ];
 
 const WriteToolNames = [
   "log_meal",
   "repeat_meal",
   "log_weight",
-  "add_water",
-  "record_event",
+  "create_tracker",
+  "log_tracker",
+  "end_tracker_period",
+  "edit_tracker_entry",
+  "delete_tracker_entry",
   "create_food",
   "edit_entry",
   "delete_entry",
@@ -515,18 +523,10 @@ describe("mcp endpoint", () => {
             ),
           });
           yield* _refusal({
-            name: "log_meal",
+            name: "log_weight",
             arguments: {
-              meal: "Lunch",
+              kilograms: 72,
               date: "2026-12-11",
-              entries: [
-                {
-                  kind: "catalog",
-                  foodId: oats.id,
-                  grams: 30,
-                  amountAccuracy: "measured",
-                },
-              ],
               idempotencyKey: "future-date-1",
             },
             expect: /2026-12-11 is in the future: today is 2026-12-10/,
@@ -603,7 +603,7 @@ describe("mcp endpoint", () => {
     }).pipe(Effect.scoped, Effect.provide(Server))
   );
 
-  it.effect("records weight, water, events, foods and repeats", () =>
+  it.effect("records weight, events, foods and repeats", () =>
     Effect.gen(function* () {
       const { agent, oats, remote } = yield* _setup;
       yield* Effect.gen(function* () {
@@ -627,36 +627,21 @@ describe("mcp endpoint", () => {
             expect: /at most 400 kg/,
           });
 
-          yield* callTool({
-            name: "add_water",
-            arguments: { litres: 0.5, idempotencyKey: "water-key-0001" },
-          });
-          const water = yield* callTool({
-            name: "add_water",
-            arguments: { litres: 0.25, idempotencyKey: "water-key-0002" },
-          }).pipe(Effect.flatMap(decodeStructured(AddedWater)));
-          expect(water.waterLitres).toBe(0.75);
-          yield* _refusal({
-            name: "add_water",
-            arguments: { litres: 0, idempotencyKey: "water-key-0003" },
-            expect: /from 0.25 to 5, in steps of 0.25 litres/,
-          });
-
           const walked = yield* callTool({
-            name: "record_event",
-            arguments: { event: "walk", idempotencyKey: "event-key-0001" },
-          }).pipe(Effect.flatMap(decodeStructured(RecordedEvent)));
-          expect(walked.event).toBe("Walk");
+            name: "log_tracker",
+            arguments: { tracker: "walk", idempotencyKey: "event-key-0001" },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
+          expect(walked.entry.tracker).toBe("Walk");
           const walkActivity = yield* callTool({
             name: "recent_activity",
             arguments: { limit: 1 },
           });
-          expect(walkActivity.text).toMatch(/Event recorded/);
+          expect(walkActivity.text).toMatch(/Tracker entry logged/);
           expect(walkActivity.text).toMatch(/🚶 Walk/);
           yield* _refusal({
-            name: "record_event",
-            arguments: { event: "Swim", idempotencyKey: "event-key-0002" },
-            expect: /does not track "Swim". Tracked events: Walk/,
+            name: "log_tracker",
+            arguments: { tracker: "Swim", idempotencyKey: "event-key-0002" },
+            expect: /no tracker named "Swim". Trackers: Walk/,
           });
 
           const created = yield* callTool({
@@ -738,10 +723,229 @@ describe("mcp endpoint", () => {
           const day = yield* _getDay(undefined);
           expect(day).toMatchObject({
             weightKilograms: 72.4,
-            waterLitres: 0.75,
-            events: ["Walk"],
-            eventTypes: ["Walk"],
+            trackerEntries: [{ tracker: "Walk", loggedByThisConnection: true }],
           });
+        }),
+      });
+    }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect("creates trackers and logs counts, scores and periods", () =>
+    Effect.gen(function* () {
+      const { agent, remote } = yield* _setup;
+      const ownerSick = yield* Effect.gen(function* () {
+        const trackers = yield* RecordableEvents;
+        const entries = yield* RecordedEvents;
+        const sick = yield* trackers.create({
+          input: { emoji: "🤒", name: "Sick", kind: "note" },
+        });
+        return yield* entries.recordOnPastDay({
+          input: {
+            recordableEventId: sick.recordableEvent.id,
+            dateKey: "2026-12-08",
+            note: "Cold",
+            ongoing: true,
+          },
+        });
+      }).pipe(Effect.provide(remote));
+      yield* _asAgent({
+        token: agent.token,
+        effect: Effect.gen(function* () {
+          const coffee = yield* callTool({
+            name: "create_tracker",
+            arguments: {
+              name: "Coffee",
+              emoji: "☕",
+              kind: "count",
+              unit: "cups",
+              idempotencyKey: "tracker-key-0001",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(CreatedTracker)));
+          expect(coffee.tracker).toMatchObject({
+            name: "Coffee",
+            kind: "count",
+            unit: "cups",
+          });
+          yield* _refusal({
+            name: "create_tracker",
+            arguments: {
+              name: "coffee",
+              emoji: "☕",
+              kind: "count",
+              idempotencyKey: "tracker-key-0002",
+            },
+            expect: /already has the tracker Coffee/,
+          });
+          yield* callTool({
+            name: "create_tracker",
+            arguments: {
+              name: "Hunger",
+              emoji: "😋",
+              kind: "score",
+              idempotencyKey: "tracker-key-0003",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(CreatedTracker)));
+          yield* callTool({
+            name: "create_tracker",
+            arguments: {
+              name: "Stretching",
+              emoji: "🧘",
+              kind: "count",
+              unit: "min",
+              idempotencyKey: "tracker-key-0004",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(CreatedTracker)));
+
+          yield* callTool({
+            name: "log_tracker",
+            arguments: {
+              tracker: "coffee",
+              amount: 2,
+              idempotencyKey: "log-key-0001",
+            },
+          });
+          const more = yield* callTool({
+            name: "log_tracker",
+            arguments: {
+              tracker: "Coffee",
+              idempotencyKey: "log-key-0002",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
+          expect(more.dayText).toBe("Coffee on 2026-12-10: 3 cups");
+          const stretch = yield* callTool({
+            name: "log_tracker",
+            arguments: {
+              tracker: "Stretching",
+              amount: 100,
+              note: "Hips",
+              date: "yesterday",
+              idempotencyKey: "log-key-0003",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
+          expect(stretch.entry).toMatchObject({
+            date: "2026-12-09",
+            valueText: "1h 40",
+            note: "Hips",
+          });
+          yield* _refusal({
+            name: "log_tracker",
+            arguments: {
+              tracker: "Hunger",
+              idempotencyKey: "log-key-0004",
+            },
+            expect: /whole number from 1 to 5/,
+          });
+          yield* _refusal({
+            name: "log_tracker",
+            arguments: {
+              tracker: "Hunger",
+              amount: 2,
+              idempotencyKey: "log-key-0005",
+            },
+            expect: /Hunger is a score: give score/,
+          });
+          const hunger = yield* callTool({
+            name: "log_tracker",
+            arguments: {
+              tracker: "Hunger",
+              score: 2,
+              idempotencyKey: "log-key-0006",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
+          expect(hunger.entry.valueText).toBe("2/5");
+          yield* _refusal({
+            name: "log_tracker",
+            arguments: {
+              tracker: "Coffee",
+              ongoing: true,
+              idempotencyKey: "log-key-0007",
+            },
+            expect: /only note trackers cover several days/,
+          });
+
+          const corrected = yield* callTool({
+            name: "edit_tracker_entry",
+            arguments: {
+              entryId: hunger.entry.entryId,
+              score: 3,
+              note: "After a long walk",
+              idempotencyKey: "edit-key-0001",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
+          expect(corrected.entry).toMatchObject({
+            value: 3,
+            note: "After a long walk",
+          });
+          expect(corrected.previous?.value).toBe(2);
+
+          yield* _refusal({
+            name: "delete_tracker_entry",
+            arguments: {
+              entryId: ownerSick.recordedEvent.id,
+              idempotencyKey: "delete-key-0001",
+            },
+            expect: /was not recorded by this connection/,
+          });
+
+          const trackers = yield* callTool({
+            name: "list_trackers",
+            arguments: {},
+          }).pipe(Effect.flatMap(decodeStructured(TrackerList)));
+          expect(
+            trackers.trackers.find((tracker) => tracker.name === "Sick")
+              ?.ongoing
+          ).toMatchObject([
+            { note: "Cold", date: "2026-12-08", ongoing: true },
+          ]);
+
+          const ended = yield* callTool({
+            name: "end_tracker_period",
+            arguments: {
+              tracker: "sick",
+              endDate: "yesterday",
+              idempotencyKey: "end-key-0001",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
+          expect(ended.entry).toMatchObject({
+            ongoing: false,
+            endDate: "2026-12-09",
+          });
+          expect(ended.summary).toMatch(/from 2026-12-08 to 2026-12-09/);
+
+          const timeline = yield* callTool({
+            name: "get_timeline",
+            arguments: { startDate: "2026-12-04" },
+          }).pipe(Effect.flatMap(decodeStructured(Timeline)));
+          expect(timeline).toMatchObject({
+            startDate: "2026-12-04",
+            endDate: "2026-12-10",
+          });
+          expect(
+            timeline.trackers.find((tracker) => tracker.tracker === "Coffee")
+          ).toMatchObject({
+            days: 1,
+            total: 3,
+            text: expect.stringMatching(/Coffee on 1 of 7 days, 3 cups in all/),
+          });
+          expect(
+            timeline.trackers.find((tracker) => tracker.tracker === "Sick")
+          ).toMatchObject({ days: 2 });
+          expect(timeline.periods.map((period) => period.tracker)).toEqual([
+            "Sick",
+          ]);
+          expect(timeline.days.map((day) => day.date)).toEqual([
+            "2026-12-10",
+            "2026-12-09",
+          ]);
+
+          const deleted = yield* callTool({
+            name: "delete_tracker_entry",
+            arguments: {
+              entryId: more.entry.entryId,
+              idempotencyKey: "delete-key-0002",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
+          expect(deleted.dayText).toBe("Coffee on 2026-12-10: 2 cups");
         }),
       });
     }).pipe(Effect.scoped, Effect.provide(Server))
@@ -1378,18 +1582,10 @@ describe("mcp endpoint", () => {
             mealResolvedFrom: "time-of-day",
           });
           yield* _refusal({
-            name: "log_meal",
+            name: "log_weight",
             arguments: {
+              kilograms: 72,
               date: "2026-12-14",
-              meal: "Breakfast",
-              entries: [
-                {
-                  kind: "catalog",
-                  foodId: oats.id,
-                  grams: 30,
-                  amountAccuracy: "measured",
-                },
-              ],
               idempotencyKey: "tomorrow-in-auckland",
             },
             expect:

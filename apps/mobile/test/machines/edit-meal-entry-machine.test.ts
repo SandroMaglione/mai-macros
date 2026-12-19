@@ -140,6 +140,7 @@ describe("EditMealEntryMachine", () => {
             ),
           }),
           EditMealEntryEvents.SelectMeasurementUnit({ unit: "ml" }),
+          EditMealEntryEvents.ChangeTime({ time: "08:15" }),
           EditMealEntryEvents.Submit(),
           EditMealEntryEvents.ChangeQuantity({ quantityAmount: "9" }),
         ],
@@ -156,12 +157,14 @@ describe("EditMealEntryMachine", () => {
         quantityAccuracy: "measured",
         quantityAmount: "120",
         quantityUnit: "g",
+        timeInput: "",
       });
       expect(save.final.value).toMatchObject({
         portionId: null,
         quantityAccuracy: "estimated",
         quantityAmount: "2",
         quantityUnit: "ml",
+        timeInput: "08:15",
       });
       expect(EditMealEntryStates.matches(save.final, "Saving")).toBe(true);
       expect(EditMealEntryStates.matches(remove.final, "Deleting")).toBe(true);
@@ -235,6 +238,78 @@ describe("EditMealEntryMachine", () => {
         },
       ]);
     }).pipe(Effect.scoped)
+  );
+
+  it.live(
+    "saves the time eaten only when it changed, and refuses a bad time",
+    () =>
+      Effect.gen(function* () {
+        const { data, mealEntry } = yield* _fixtures;
+        const navigation = _navigation();
+        const revised: MealEntries.ReviseMealEntryInput[] = [];
+        const timed: MealEntries.SetEatenAtInput[] = [];
+        const machine = yield* LocalMachine.start(
+          EditMealEntryMachine,
+          data
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              navigation.layer,
+              Layer.mock(MealEntries.MealEntries, {
+                revise: ({ input }) =>
+                  Effect.sync(() => {
+                    revised.push(input);
+                    return new MealEntries.RevisedMealEntry({
+                      mealEntry,
+                      previousMealEntry: mealEntry,
+                    });
+                  }),
+                setEatenAt: ({ input }) =>
+                  Effect.sync(() => {
+                    timed.push(input);
+                    return new MealEntries.RevisedMealEntry({
+                      mealEntry,
+                      previousMealEntry: mealEntry,
+                    });
+                  }),
+              })
+            )
+          )
+        );
+
+        yield* machine.send(EditMealEntryEvents.ChangeTime({ time: "8h" }));
+        yield* machine.send(EditMealEntryEvents.Submit());
+        const refused = yield* Machine.waitFor(
+          machine,
+          ({ state }) =>
+            state.value.notice !== null &&
+            EditMealEntryStates.matches(state, "Ready")
+        );
+        expect(refused.state.value.notice).toBe(
+          "Enter the time as HH:MM, such as 13:30, or leave it empty."
+        );
+        expect(revised).toEqual([]);
+
+        yield* machine.send(EditMealEntryEvents.ChangeTime({ time: "8:05" }));
+        yield* machine.send(EditMealEntryEvents.Submit());
+        yield* Machine.waitFor(machine, ({ state }) =>
+          EditMealEntryStates.matches(state, "Saved")
+        );
+
+        expect(revised).toHaveLength(1);
+        expect(timed).toEqual([
+          {
+            mealEntryId,
+            eatenAt: new Date(
+              Number(pastDateKey.slice(0, 4)),
+              Number(pastDateKey.slice(5, 7)) - 1,
+              Number(pastDateKey.slice(8, 10)),
+              8,
+              5
+            ).getTime(),
+          },
+        ]);
+      }).pipe(Effect.scoped)
   );
 
   it.live("deletes the entry and returns to the day", () =>

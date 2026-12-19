@@ -33,6 +33,14 @@ export const RemoteRecordedEventsLayer = Layer.effect(
             send: () => client["RecordedEvents.recordOnPastDay"](input),
           })
         ),
+      recordOnDay: ({ input }) =>
+        remote(
+          sendValid({
+            schema: RecordedEventsInputSchemas.recordOnDay,
+            input,
+            send: () => client["RecordedEvents.recordOnDay"](input),
+          })
+        ),
       recordManyOnPastDay: ({ input }) =>
         remote(
           sendValid({
@@ -55,6 +63,14 @@ export const RemoteRecordedEventsLayer = Layer.effect(
             schema: RecordedEventsInputSchemas.listRange,
             input,
             send: () => client["RecordedEvents.listRange"](input),
+          })
+        ),
+      update: ({ input }) =>
+        remote(
+          sendValid({
+            schema: RecordedEventsInputSchemas.update,
+            input,
+            send: () => client["RecordedEvents.update"](input),
           })
         ),
       delete: ({ input }) =>

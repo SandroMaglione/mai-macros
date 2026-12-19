@@ -130,6 +130,10 @@ export const DayChangedSummary = Schema.TaggedStruct("DayChanged", {
 export const RecordedEventItem = Schema.Struct({
   name: Schema.String,
   emoji: EventEmoji,
+  detail: Schema.optional(Schema.String).annotate({
+    description:
+      "The entry's value and note in words, such as 2 cups or 4/5 · slept badly.",
+  }),
 });
 
 export const EventsRecordedSummary = Schema.TaggedStruct("EventsRecorded", {
@@ -138,6 +142,11 @@ export const EventsRecordedSummary = Schema.TaggedStruct("EventsRecorded", {
 });
 
 export const EventDeletedSummary = Schema.TaggedStruct("EventDeleted", {
+  dateKey: DateKey,
+  event: RecordedEventItem,
+});
+
+export const EventEditedSummary = Schema.TaggedStruct("EventEdited", {
   dateKey: DateKey,
   event: RecordedEventItem,
 });
@@ -219,6 +228,7 @@ const PlainSummaries = [
   DayChangedSummary,
   EventsRecordedSummary,
   EventDeletedSummary,
+  EventEditedSummary,
   EventTypeChangedSummary,
   FoodCreatedSummary,
   FoodChangedSummary,

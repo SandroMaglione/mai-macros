@@ -92,6 +92,14 @@ const RevisedCatalogMealEntryWire = dataClass({
   self: RevisedMealEntry<CatalogMealEntry>,
 });
 
+const RevisedMealEntryWire = dataClass({
+  schema: Schema.TaggedStruct("RevisedMealEntry", {
+    mealEntry: MealEntry,
+    previousMealEntry: MealEntry,
+  }),
+  self: RevisedMealEntry,
+});
+
 const CopiedMealEntriesWire = dataClass({
   schema: Schema.TaggedStruct("CopiedMealEntries", {
     mealEntries: Schema.Array(MealEntry),
@@ -183,6 +191,11 @@ export const MealEntriesRpcs = RpcGroup.make(
     success: Schema.mutable(Schema.Array(MealRepeatSuggestion)),
     error: Schema.Union([Store, Invalid]),
   }).annotate(RequiredScope, "read"),
+  Rpc.make("MealEntries.setEatenAt", {
+    payload: payload(MealEntriesInputSchemas.setEatenAt),
+    success: RevisedMealEntryWire,
+    error: Schema.Union([MealEntryNotFoundWire, Store, Invalid]),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("MealEntries.delete", {
     payload: payload(MealEntriesInputSchemas.delete),
     success: DeletedMealEntryWire,

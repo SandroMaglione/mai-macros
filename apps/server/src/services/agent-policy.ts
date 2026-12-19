@@ -13,31 +13,6 @@ const decodeRow = Schema.decodeUnknownOption(RowObject);
 
 const CallerRow = Schema.Struct({ callerId: Schema.String });
 
-const WaterIgnoredColumns: readonly string[] = ["water_servings", "updated_at"];
-
-export const raisesWater = (change: RowChange) => {
-  if (change.table !== "daily_logs" || change.after === null) {
-    return false;
-  }
-  const before = decodeRow(change.before);
-  const after = decodeRow(change.after);
-  if (Option.isNone(before) || Option.isNone(after)) {
-    return false;
-  }
-  const otherColumnsUnchanged = Object.keys(after.value).every(
-    (column) =>
-      WaterIgnoredColumns.includes(column) ||
-      before.value[column] === after.value[column]
-  );
-  const previous = before.value["water_servings"];
-  const next = after.value["water_servings"];
-  return (
-    otherColumnsUnchanged &&
-    typeof next === "number" &&
-    (previous === null || (typeof previous === "number" && next > previous))
-  );
-};
-
 const _changesOnly = (options: {
   readonly change: RowChange;
   readonly columns: readonly string[];
@@ -62,6 +37,27 @@ const _changesOnly = (options: {
 };
 
 const PlanSelectionColumns: readonly string[] = ["plan_id", "updated_at"];
+
+const PeriodEndColumns: readonly string[] = [
+  "ongoing",
+  "end_date_key",
+  "updated_at",
+];
+
+export const endsPeriod = (change: RowChange) => {
+  if (change.table !== "recorded_events" || change.after === null) {
+    return false;
+  }
+  const before = decodeRow(change.before);
+  const after = decodeRow(change.after);
+  return (
+    Option.isSome(before) &&
+    Option.isSome(after) &&
+    before.value["ongoing"] === 1 &&
+    after.value["ongoing"] === 0 &&
+    _changesOnly({ change, columns: PeriodEndColumns })
+  );
+};
 
 export const planToolAllows = (options: {
   readonly operation: string;
@@ -148,7 +144,7 @@ export const agentWriteViolations = Effect.fn("agentWriteViolations")(
     const violations = yield* Effect.filter(
       changes.filter((change) => change.before !== null),
       (change) =>
-        raisesWater(change) || planToolAllows({ operation, change })
+        endsPeriod(change) || planToolAllows({ operation, change })
           ? Effect.succeed(false)
           : Effect.map(isOwn(change), (own) => !own)
     );

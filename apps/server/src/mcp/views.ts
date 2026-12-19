@@ -25,7 +25,7 @@ import type {
   NutrientName,
 } from "@mai/nutrition/reporting";
 import { foodNutrition } from "@mai/nutrition/utils";
-import { Array, Effect, Option, Order, Schema } from "effect";
+import { Array, DateTime, Effect, Option, Order, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
@@ -64,8 +64,13 @@ export const entryView = (options: {
   readonly entry: MealEntry;
   readonly foods: readonly Food[];
   readonly own: boolean;
+  readonly timeOf: (millis: number) => string;
 }): RecordedEntry => {
   const { entry } = options;
+  const time =
+    entry.eatenAt === undefined
+      ? null
+      : options.timeOf(DateTime.toEpochMillis(entry.eatenAt));
   if (entry.kind === "one-off") {
     const breakdown = calculateNutrientBreakdown([entry.nutrients]);
     return {
@@ -81,6 +86,7 @@ export const entryView = (options: {
         (name) => entry.nutrients[name]._tag === "Estimated"
       ),
       nutrients: nutrientsOf(breakdown),
+      time,
       loggedByThisConnection: options.own,
     };
   }
@@ -104,6 +110,7 @@ export const entryView = (options: {
         resolveMealEntryNutrients({ food, mealEntry: entry }),
       ])
     ),
+    time,
     loggedByThisConnection: options.own,
   };
 };
@@ -178,6 +185,7 @@ export const mealViews = (options: {
   readonly entries: readonly MealEntry[];
   readonly foods: readonly Food[];
   readonly owned: readonly string[];
+  readonly timeOf: (millis: number) => string;
 }): readonly MealView[] =>
   Array.sort(
     options.plan.meals,
@@ -192,6 +200,7 @@ export const mealViews = (options: {
           entry,
           foods: options.foods,
           own: options.owned.includes(entry.id),
+          timeOf: options.timeOf,
         })
       ),
       totals: nutrientsOf(totalsOf({ entries, foods: options.foods })),
@@ -248,6 +257,7 @@ const RowKey = Schema.fromJsonString(Schema.Tuple([Schema.String]));
 export const ownedEntryIds = Effect.fn("ownedEntryIds")(function* (options: {
   readonly callerId: string;
   readonly entryIds: readonly string[];
+  readonly table: "meal_entries" | "recorded_events";
 }) {
   const sql = yield* SqlClient.SqlClient;
   if (!Array.isReadonlyArrayNonEmpty(options.entryIds)) {
@@ -263,11 +273,11 @@ export const ownedEntryIds = Effect.fn("ownedEntryIds")(function* (options: {
       SELECT change.row_key AS rowKey
       FROM mai_server_row_changes AS change
       JOIN mai_server_activity AS activity ON activity.id = change.activity_id
-      WHERE change.table_name = 'meal_entries'
+      WHERE change.table_name = ${options.table}
         AND ${sql.in("change.row_key", keys)}
         AND change.seq >= (
           SELECT MAX(created.seq) FROM mai_server_row_changes AS created
-          WHERE created.table_name = 'meal_entries'
+          WHERE created.table_name = ${options.table}
             AND created.row_key = change.row_key
             AND created.before_row IS NULL
         )

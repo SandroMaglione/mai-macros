@@ -80,7 +80,6 @@ const _seed = Effect.gen(function* () {
       dateKey,
       planId,
       mode: "eating",
-      waterServings: 5,
       createdAt: 103,
       updatedAt: 104,
     })
@@ -186,7 +185,6 @@ describe("one-off entries and local backups", () => {
             dateKey: destinationDate,
             planId: "33333333-3333-4333-8333-333333333333",
             mode: "eating",
-            waterServings: 0,
             createdAt: 202,
             updatedAt: 202,
           })
@@ -428,7 +426,7 @@ describe("one-off entries and local backups", () => {
         yield* backups.importFromJson({ input: { json: before.json } });
         const after = yield* backups.exportToJson();
         assert.deepEqual(after.backup.stores, before.backup.stores);
-        assert.equal(after.backup.source.databaseVersion, 14);
+        assert.equal(after.backup.source.databaseVersion, 15);
         const restored = after.backup.stores.mealEntries.find(
           Domain.isOneOffMealEntry
         );
@@ -515,7 +513,7 @@ describe("one-off entries and local backups", () => {
               ),
             },
           },
-          { ...encoded, source: { ...encoded.source, databaseVersion: 15 } },
+          { ...encoded, source: { ...encoded.source, databaseVersion: 16 } },
           {
             ...encoded,
             integrity: {
@@ -588,6 +586,71 @@ describe("one-off entries and local backups", () => {
         assert.deepEqual(
           (yield* backups.exportToJson()).backup.stores,
           source.backup.stores
+        );
+      }).pipe(Effect.provide(testLayer))
+    );
+  });
+  it("stores when an entry was eaten, clears it, and never copies it", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const catalog = yield* _seed;
+        const service = yield* MealEntries.MealEntries;
+        const sql = yield* SqlClient.SqlClient;
+        const eatenAt = Date.parse("2026-09-01T12:30:00Z");
+        const oneOff = (yield* service.createOneOff({
+          input: { ...details, dateKey, mealId, eatenAt },
+        })).mealEntry;
+        assert.equal(oneOff.eatenAt?.epochMilliseconds, eatenAt);
+        const timed = yield* service.setEatenAt({
+          input: { mealEntryId: catalog.id, eatenAt: eatenAt + 60_000 },
+        });
+        assert.equal(timed.previousMealEntry.eatenAt, undefined);
+        assert.equal(
+          timed.mealEntry.eatenAt?.epochMilliseconds,
+          eatenAt + 60_000
+        );
+        const read = yield* service.listForDay({ input: { dateKey } });
+        assert.deepEqual(
+          read.map((entry) => entry.eatenAt?.epochMilliseconds),
+          [eatenAt + 60_000, eatenAt]
+        );
+        const copied = yield* service.copyToMeal({
+          input: { dateKey, mealId, mealEntryIds: [catalog.id, oneOff.id] },
+        });
+        assert.deepEqual(
+          copied.mealEntries.map((entry) => entry.eatenAt),
+          [undefined, undefined]
+        );
+        const copiedAt = yield* service.copyToMeal({
+          input: {
+            dateKey,
+            mealId,
+            mealEntryIds: [oneOff.id],
+            eatenAt: eatenAt + 120_000,
+          },
+        });
+        assert.equal(
+          copiedAt.mealEntries[0]?.eatenAt?.epochMilliseconds,
+          eatenAt + 120_000
+        );
+        const cleared = yield* service.setEatenAt({
+          input: { mealEntryId: oneOff.id, eatenAt: null },
+        });
+        assert.equal(cleared.mealEntry.eatenAt, undefined);
+        assert.equal(cleared.mealEntry.kind, "one-off");
+        const rows = yield* Schema.decodeUnknownEffect(
+          Schema.Array(
+            Schema.Struct({
+              id: Schema.String,
+              eaten_at: Schema.NullOr(Schema.Number),
+            })
+          )
+        )(
+          yield* sql`SELECT id, eaten_at FROM meal_entries WHERE id IN (${catalog.id}, ${oneOff.id})`
+        );
+        assert.deepEqual(
+          Object.fromEntries(rows.map((row) => [row.id, row.eaten_at])),
+          { [catalog.id]: eatenAt + 60_000, [oneOff.id]: null }
         );
       }).pipe(Effect.provide(testLayer))
     );

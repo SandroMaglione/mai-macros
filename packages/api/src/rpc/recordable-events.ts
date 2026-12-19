@@ -2,6 +2,7 @@ import {
   RecordableEvent,
   RecordableEventId,
   RecordableEventName,
+  TrackerKind,
 } from "@mai/event-tracking/domain";
 import {
   ArchivedRecordableEvent,
@@ -11,6 +12,7 @@ import {
   RecordableEventNotArchived,
   RecordableEventNotFound,
   RecordableEventsInputSchemas,
+  TrackerUnitNotAllowed,
   UnarchivedRecordableEvent,
   UpdatedRecordableEvent,
 } from "@mai/event-tracking/services/recordable-events";
@@ -57,6 +59,13 @@ const RecordableEventNotArchivedWire = dataClass({
   self: RecordableEventNotArchived,
 });
 
+const TrackerUnitNotAllowedWire = dataClass({
+  schema: Schema.TaggedStruct("TrackerUnitNotAllowed", {
+    kind: TrackerKind,
+  }),
+  self: TrackerUnitNotAllowed,
+});
+
 const CreatedRecordableEventWire = dataClass({
   schema: Schema.TaggedStruct("CreatedRecordableEvent", {
     recordableEvent: RecordableEvent,
@@ -96,7 +105,12 @@ export const RecordableEventsRpcs = RpcGroup.make(
   Rpc.make("RecordableEvents.create", {
     payload: payload(RecordableEventsInputSchemas.create),
     success: CreatedRecordableEventWire,
-    error: Schema.Union([Store, RecordableEventNameAlreadyExistsWire, Invalid]),
+    error: Schema.Union([
+      Store,
+      RecordableEventNameAlreadyExistsWire,
+      TrackerUnitNotAllowedWire,
+      Invalid,
+    ]),
   }).annotate(RequiredScope, "agent"),
   Rpc.make("RecordableEvents.update", {
     payload: payload(RecordableEventsInputSchemas.update),
@@ -105,6 +119,7 @@ export const RecordableEventsRpcs = RpcGroup.make(
       Store,
       RecordableEventNameAlreadyExistsWire,
       RecordableEventNotFoundWire,
+      TrackerUnitNotAllowedWire,
       Invalid,
     ]),
   }).annotate(RequiredScope, "agent"),

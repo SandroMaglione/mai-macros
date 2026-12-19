@@ -12,8 +12,6 @@ export const DailyLogsHandlers = DailyLogsRpcs.toLayer(
       "DailyLogs.remove": (input) => dailyLogs.remove({ input }),
       "DailyLogs.openOrCreate": (input) => dailyLogs.openOrCreate({ input }),
       "DailyLogs.setMode": (input) => dailyLogs.setMode({ input }),
-      "DailyLogs.setWaterServings": (input) =>
-        dailyLogs.setWaterServings({ input }),
       "DailyLogs.changePlan": (input) => dailyLogs.changePlan({ input }),
     });
   })

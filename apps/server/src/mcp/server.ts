@@ -16,14 +16,16 @@ import { mcpChallenge } from "./challenge.ts";
 import { McpToolsLayer } from "./handlers.ts";
 import { OwnerDay } from "./owner-day.ts";
 
-export const McpInstructions = `Mai is the owner's personal food diary. Use it to log what they eat and to answer questions about their intake, targets and weight.
+export const McpInstructions = `Mai is the owner's personal diary: what they eat, their weight, and trackers for everything else they want to look back on. Use it to log what they tell you and to answer questions about it.
 
-- Dates: "today" is the owner's day in their own time zone, which the server knows. Every result names the date it resolved; repeat it when you confirm.
+- Dates: "today" is the owner's day in their own time zone, which the server knows. Every result names the date it resolved; repeat it when you confirm. Meals and tracker entries may go on a future day, up to a year ahead, when the owner plans ahead; weight only on today or an earlier day.
 - The catalog holds only foods the owner or an agent added; it starts empty. Before logging a food, search it with search_foods and prefer a match over a one-off entry; if a similar food exists, use it. When nothing matches, create the food with create_food from its nutrition label, or from reliable nutrition data for a food without one, then log it. Use a one-off entry for something eaten once, such as a restaurant dish.
 - Amounts: never invent them. If the owner did not say how much and a photo does not show it clearly, ask. Mark each amount honestly: amountAccuracy measured only when the owner stated, weighed or read it, estimated when you judged it. One-off nutrient values are recorded when they come from a label or the owner, estimated when you approximated them.
+- Time eaten: when the owner tells you about food as they eat it or just after, log it with time now; when they say when they ate, pass that time as HH:MM. When they do not say or do not remember, leave time out: an entry without a time is normal, so never guess one. edit_entry can set or remove a time later.
 - After a write, tell the owner what was recorded, whether it was measured or estimated, and what remains against today's targets, and offer to undo it (each write returns an activityId).
 - Give every write a fresh idempotencyKey. Reuse a key only to retry the same call after an error or a lost response.
 - Meal plans: list_plans shows the plans; create_plan and edit_plan change them, and set_day_plan puts a plan on a day. When the day already has entries, set_day_plan moves them unchanged to the meals you name in mealMoves, so never delete and log entries again to change a day's plan. Confirm new targets with the owner before saving them.
+- Trackers: everything that is not food or weight goes in a tracker, water too: log it on the Water tracker in litres. Call list_trackers first and log to an existing tracker with log_tracker; a count takes an optional amount in the tracker's unit (minutes for durations), a score takes a whole number from 1 to 5, a note takes text and can be ongoing over several days until end_tracker_period ends it. Any entry can carry a short note with what the owner said. Never turn words into a score: ask for the number. Create a tracker with create_tracker only after the owner agrees to it, and never one that duplicates an existing tracker. get_timeline shows trackers, ongoing periods and weight over a range, for questions such as "how did I sleep after training?".
 - Apart from plans, you can change, delete or undo only what this connection recorded. For anything else, ask the owner to use the Mai app.`;
 
 const _isWriter = McpServer.visibility(() =>
@@ -83,7 +85,7 @@ const DailyReview = McpServer.prompt({
   },
   content: ({ date }) =>
     Effect.succeed(
-      `Review my Mai diary for ${date ?? "today"}. Call get_day, then tell me in a few sentences: what I ate by meal, my totals against each target and what remains, which entries are estimated, and anything that looks missing, such as a meal with no entries, water or weight. If something seems wrong, ask me before changing it; do not log anything unless I say so.`
+      `Review my Mai diary for ${date ?? "today"}. Call get_day, then tell me in a few sentences: what I ate by meal, my totals against each target and what remains, which entries are estimated, and anything that looks missing, such as a meal with no entries, no Water entry or no weight. If something seems wrong, ask me before changing it; do not log anything unless I say so.`
     ),
 });
 

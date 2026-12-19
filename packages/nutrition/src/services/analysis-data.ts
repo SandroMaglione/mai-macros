@@ -134,10 +134,6 @@ export const buildAnalysisData = Effect.fn("buildAnalysisData")(function* (
         date,
         loggingStatus: day?.mode ?? "absent",
         planId: day?.planId ?? null,
-        waterMl:
-          day?.waterServings === null || day?.waterServings === undefined
-            ? null
-            : day.waterServings * 250,
         entryCount: resolved.length,
       });
       for (const nutrient of NutrientNames) {
@@ -206,6 +202,8 @@ export const buildAnalysisData = Effect.fn("buildAnalysisData")(function* (
       id: event.id,
       name: event.name,
       emoji: event.emoji,
+      kind: event.kind,
+      unit: event.unit ?? null,
       archivedAt:
         event.archivedAt === undefined
           ? null
@@ -219,6 +217,10 @@ export const buildAnalysisData = Effect.fn("buildAnalysisData")(function* (
         event.occurredAt === undefined
           ? null
           : DateTime.toEpochMillis(event.occurredAt),
+      value: event.value ?? null,
+      note: event.note ?? null,
+      endDate: event.endDateKey ?? null,
+      ongoing: event.ongoing ? 1 : 0,
       createdAt: DateTime.toEpochMillis(event.createdAt),
       updatedAt: DateTime.toEpochMillis(event.updatedAt),
     })),

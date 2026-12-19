@@ -12,7 +12,7 @@ export const scopeLabel: Record<ApiScope, string> = {
 export const scopeDescription: Record<ApiScope, string> = {
   read: "Can view your data, change nothing.",
   agent: "Can read and add data. Can edit or undo only its own additions.",
-  log: "Can read and record entries, weight, water, events and foods.",
+  log: "Can read and record entries, weight, trackers and foods.",
   admin: "Can do everything, including plans, imports and tokens.",
 };
 

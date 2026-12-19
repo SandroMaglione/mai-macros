@@ -142,6 +142,99 @@ describe("SqliteEventTrackingStore", () => {
     );
   });
 
+  it("round-trips tracker kinds, values, notes and periods", async () => {
+    let nextByte = 1;
+    const cryptoLayer = Layer.succeed(
+      SecureRandom.SecureRandom,
+      SecureRandom.make((size) => {
+        const bytes = new Uint8Array(size);
+
+        bytes.fill(nextByte);
+        nextByte += 1;
+
+        return bytes;
+      })
+    );
+    const serviceLayer = Layer.mergeAll(
+      RecordableEvents.RecordableEvents.layer,
+      RecordedEvents.RecordedEvents.layer
+    ).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          TestSqliteEventTrackingStoreLayer,
+          cryptoLayer,
+          TimeZone.EventTrackingTimeZone.layerLocal
+        )
+      )
+    );
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const recordableEvents = yield* RecordableEvents.RecordableEvents;
+        const recordedEvents = yield* RecordedEvents.RecordedEvents;
+        const store = yield* Store.EventTrackingStore;
+        const coffee = yield* recordableEvents.create({
+          input: { emoji: "☕", name: "Coffee", unit: "cups" },
+        });
+        const sick = yield* recordableEvents.create({
+          input: { emoji: "🤒", name: "Sick", kind: "note" },
+        });
+        yield* recordedEvents.recordOnPastDay({
+          input: {
+            recordableEventId: coffee.recordableEvent.id,
+            dateKey: "2020-01-05",
+            value: 2,
+            note: "Espresso",
+          },
+        });
+        const period = yield* recordedEvents.recordOnPastDay({
+          input: {
+            recordableEventId: sick.recordableEvent.id,
+            dateKey: "2020-01-01",
+            note: "Cold",
+            ongoing: true,
+          },
+        });
+        const overlapping = yield* recordedEvents.listRange({
+          input: { startDateKey: "2020-01-03", endDateKey: "2020-01-04" },
+        });
+        yield* recordedEvents.update({
+          input: {
+            recordedEventId: period.recordedEvent.id,
+            note: "Cold",
+            endDateKey: "2020-01-02",
+          },
+        });
+        const afterEnd = yield* recordedEvents.listRange({
+          input: { startDateKey: "2020-01-03", endDateKey: "2020-01-04" },
+        });
+
+        return {
+          trackers: yield* store.listRecordableEvents,
+          entries: yield* store.listRecordedEvents,
+          overlapping,
+          afterEnd,
+        };
+      }).pipe(Effect.provide(serviceLayer))
+    );
+    const coffee = result.trackers.find(({ name }) => name === "Coffee");
+    const sick = result.trackers.find(({ name }) => name === "Sick");
+    const espresso = result.entries.find(({ note }) => note === "Espresso");
+    const cold = result.entries.find(({ note }) => note === "Cold");
+
+    assert.equal(coffee?.kind, "count");
+    assert.equal(coffee?.unit, "cups");
+    assert.equal(sick?.kind, "note");
+    assert.equal(espresso?.value, 2);
+    assert.isFalse(espresso?.ongoing);
+    assert.equal(cold?.endDateKey, "2020-01-02");
+    assert.isFalse(cold?.ongoing);
+    assert.deepStrictEqual<readonly (string | undefined)[]>(
+      result.overlapping.map(({ note }) => note),
+      ["Cold"]
+    );
+    assert.equal(result.afterEnd.length, 0);
+  });
+
   it("rolls back every occurrence when a batch insert fails", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {

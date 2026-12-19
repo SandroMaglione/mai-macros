@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./domain": "./src/domain.ts",
-    "./services/*": "./src/services/*.ts"
+    "./services/*": "./src/services/*.ts",
+    "./trackers": "./src/trackers.ts"
   },
   "scripts": {
     "test": "vitest run",

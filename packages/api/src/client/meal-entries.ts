@@ -74,6 +74,14 @@ export const RemoteMealEntriesLayer = Layer.effect(
             send: () => client["MealEntries.listRepeatSuggestions"](input),
           })
         ),
+      setEatenAt: ({ input }) =>
+        remote(
+          sendValid({
+            schema: MealEntriesInputSchemas.setEatenAt,
+            input,
+            send: () => client["MealEntries.setEatenAt"](input),
+          })
+        ),
       delete: ({ input }) =>
         remote(
           sendValid({

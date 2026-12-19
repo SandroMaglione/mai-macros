@@ -1,13 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  AddedWater,
+  ChangedEntry,
   DayView,
   LoggedMeal,
+  LoggedTrackerEntry,
   PeriodSummaryView,
   SavedWeight,
   UndoneWrite,
   WriteToolNames,
 } from "@mai/api/mcp/tools";
+import { RecordableEvents } from "@mai/event-tracking/services/recordable-events";
 import { BodyWeights } from "@mai/nutrition/services/body-weights";
 import { MealEntries } from "@mai/nutrition/services/meal-entries";
 import { MealPlans } from "@mai/nutrition/services/meal-plans";
@@ -21,6 +23,7 @@ import {
   issueToken,
   ownerObject,
   remoteServicesFor,
+  requestJson,
 } from "./harness.ts";
 import { callTool, decodeStructured, mcpClientFor } from "./mcp-client.ts";
 import type { ToolCall } from "./mcp-client.ts";
@@ -69,6 +72,18 @@ const _setup = Effect.gen(function* () {
   const lentils = yield* createFood({
     name: "Red lentils",
     energyKcal: "333",
+  }).pipe(Effect.provide(remote));
+  yield* Effect.gen(function* () {
+    const recordableEvents = yield* RecordableEvents;
+    yield* recordableEvents.create({
+      input: {
+        emoji: "💧",
+        name: "Water",
+        kind: "count",
+        unit: "L",
+        tapAmount: 0.25,
+      },
+    });
   }).pipe(Effect.provide(remote));
   const agent = yield* issueToken({ session, name: "Claude", scope: "agent" });
   return { session, remote, plan, lunch, lentils, agent };
@@ -255,8 +270,12 @@ describe("mcp tool answers", () => {
             });
             expect(refused.text).not.toMatch(/body_weight_entries/);
             const water = yield* _call({
-              name: "add_water",
-              arguments: { litres: 0.25, idempotencyKey: `water-${token}` },
+              name: "log_tracker",
+              arguments: {
+                tracker: "Water",
+                amount: 0.25,
+                idempotencyKey: `water-${token}`,
+              },
             });
             expect(water.isError).toBe(false);
             yield* _call({
@@ -293,9 +312,13 @@ describe("mcp tool answers", () => {
               arguments: { kilograms: 70.2, idempotencyKey: "step-back-w1" },
             }).pipe(Effect.flatMap(decodeStructured(SavedWeight)));
             const water = yield* _call({
-              name: "add_water",
-              arguments: { litres: 0.5, idempotencyKey: "step-back-w2" },
-            }).pipe(Effect.flatMap(decodeStructured(AddedWater)));
+              name: "log_tracker",
+              arguments: {
+                tracker: "Water",
+                amount: 0.5,
+                idempotencyKey: "step-back-w2",
+              },
+            }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
 
             const first = yield* _call({
               name: "undo",
@@ -303,7 +326,7 @@ describe("mcp tool answers", () => {
             }).pipe(Effect.flatMap(decodeStructured(UndoneWrite)));
             expect(first.undoneActivityId).toBe(water.activityId);
             expect(first.redid).toBe(false);
-            expect(first.summary).toMatch(/0\.5 litres of water/);
+            expect(first.summary).toMatch(/Water \(0\.5 L\)/);
             expect(first.summary).toMatch(
               new RegExp(`undo with activityId ${first.activityId}`)
             );
@@ -324,12 +347,17 @@ describe("mcp tool answers", () => {
             }).pipe(Effect.flatMap(decodeStructured(UndoneWrite)));
             expect(redo.redid).toBe(true);
             expect(redo.summary).toMatch(/^Redid /);
-            expect(redo.summary).toMatch(/0\.5 litres of water/);
+            expect(redo.summary).toMatch(/Water \(0\.5 L\)/);
             const day = yield* callTool({
               name: "get_day",
               arguments: {},
             }).pipe(Effect.flatMap(decodeStructured(DayView)));
-            expect(day.waterLitres).toBe(0.5);
+            expect(
+              day.trackerEntries.map(({ tracker, valueText }) => [
+                tracker,
+                valueText,
+              ])
+            ).toEqual([["Water", "0.5 L"]]);
             expect(day.weightKilograms).toBeNull();
           }),
         });
@@ -426,7 +454,7 @@ describe("mcp tool answers", () => {
     }).pipe(Effect.scoped, Effect.provide(Server))
   );
 
-  it.effect("names water in litres everywhere", () =>
+  it.effect("logs water on the Water tracker in litres", () =>
     Effect.gen(function* () {
       const { agent } = yield* _setup;
       yield* _asAgent({
@@ -434,27 +462,24 @@ describe("mcp tool answers", () => {
         effect: Effect.gen(function* () {
           const client = yield* McpClient.McpClient;
           const tools = yield* client.listTools();
-          const waterTools = yield* Schema.encodeUnknownEffect(
+          expect(tools.map((tool) => tool.name)).not.toContain("add_water");
+          const described = yield* Schema.encodeUnknownEffect(
             Schema.fromJsonString(Schema.Unknown)
-          )(
-            tools.filter((tool) =>
-              ["add_water", "get_day", "recent_activity", "undo"].includes(
-                tool.name
-              )
-            )
-          );
-          expect(waterTools).toMatch(/litres/);
-          expect(waterTools).not.toMatch(/serving|glass/i);
-          const added = yield* _call({
-            name: "add_water",
-            arguments: { litres: 0.75, idempotencyKey: "litres-1" },
-          }).pipe(Effect.flatMap(decodeStructured(AddedWater)));
-          expect(added).toMatchObject({ addedLitres: 0.75, waterLitres: 0.75 });
-          expect(added.summary).toMatch(/0\.75 litres/);
-          yield* _refused({
-            name: "add_water",
-            arguments: { litres: 0.3, idempotencyKey: "litres-2" },
-            expect: /steps of 0\.25 litres/,
+          )(tools.filter((tool) => tool.name === "log_tracker"));
+          expect(described).toMatch(/Water, give litres/);
+          expect(described).not.toMatch(/serving|glass/i);
+          const logged = yield* _call({
+            name: "log_tracker",
+            arguments: {
+              tracker: "water",
+              amount: 0.75,
+              idempotencyKey: "litres-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
+          expect(logged.entry).toMatchObject({
+            tracker: "Water",
+            value: 0.75,
+            valueText: "0.75 L",
           });
           const day = yield* _call({ name: "get_day", arguments: {} });
           expect(day.text).not.toMatch(/serving|glass/i);
@@ -462,10 +487,225 @@ describe("mcp tool answers", () => {
             name: "recent_activity",
             arguments: {},
           });
-          expect(activity.text).toMatch(/0\.75 litres/);
-          expect(activity.text).not.toMatch(/serving|glass/i);
+          expect(activity.text).toMatch(/Water \(0\.75 L\)/);
         }),
       });
+    }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect("plans meals and tracker entries on future days, not weight", () =>
+    Effect.gen(function* () {
+      const { agent, lentils } = yield* _setup;
+      yield* _asAgent({
+        token: agent.token,
+        effect: Effect.gen(function* () {
+          const meal = yield* _call({
+            name: "log_meal",
+            arguments: {
+              date: "2026-12-12",
+              meal: "Dinner",
+              entries: [
+                {
+                  kind: "catalog",
+                  foodId: lentils.id,
+                  grams: 80,
+                  amountAccuracy: "estimated",
+                },
+              ],
+              idempotencyKey: "future-meal-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedMeal)));
+          expect(meal.date).toBe("2026-12-12");
+          const water = yield* _call({
+            name: "log_tracker",
+            arguments: {
+              tracker: "Water",
+              date: "2026-12-12",
+              amount: 2,
+              idempotencyKey: "future-water-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
+          expect(water.entry.date).toBe("2026-12-12");
+          const day = yield* _call({
+            name: "get_day",
+            arguments: { date: "2026-12-12" },
+          }).pipe(Effect.flatMap(decodeStructured(DayView)));
+          expect(day.trackerEntries.map(({ tracker }) => tracker)).toEqual([
+            "Water",
+          ]);
+          expect(
+            day.meals.flatMap(({ entries }) => entries).map(({ name }) => name)
+          ).toEqual(["Red lentils"]);
+          yield* _refused({
+            name: "log_weight",
+            arguments: {
+              kilograms: 70,
+              date: "2026-12-12",
+              idempotencyKey: "future-weight-1",
+            },
+            expect: /only today or an earlier day/,
+          });
+          yield* _refused({
+            name: "log_tracker",
+            arguments: {
+              tracker: "Water",
+              date: "2028-01-01",
+              amount: 1,
+              idempotencyKey: "future-water-2",
+            },
+            expect: /more than a year ahead/,
+          });
+        }),
+      });
+    }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect("saves when a meal was eaten, in the owner's time zone", () =>
+    Effect.gen(function* () {
+      const { agent, lentils, session, remote } = yield* _setup;
+      const zone = yield* requestJson({
+        path: "/owner/time-zone",
+        method: "PUT",
+        token: session,
+        body: { timeZone: "Europe/Rome" },
+      });
+      expect(zone.status).toBe(200);
+      const lentilsEntry = {
+        kind: "catalog",
+        foodId: lentils.id,
+        grams: 80,
+        amountAccuracy: "measured",
+      };
+      yield* _asAgent({
+        token: agent.token,
+        effect: Effect.gen(function* () {
+          const now = yield* _call({
+            name: "log_meal",
+            arguments: {
+              time: "now",
+              entries: [lentilsEntry],
+              idempotencyKey: "time-now-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedMeal)));
+          expect(now.recorded.map(({ time }) => time)).toEqual(["13:00"]);
+          expect(now.summary).toMatch(/eaten at 13:00/);
+          const breakfast = yield* _call({
+            name: "log_meal",
+            arguments: {
+              meal: "Breakfast",
+              time: "08:15",
+              entries: [lentilsEntry],
+              idempotencyKey: "time-breakfast-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedMeal)));
+          expect(breakfast.recorded[0]?.time).toBe("08:15");
+          const untimed = yield* _call({
+            name: "log_meal",
+            arguments: {
+              meal: "Dinner",
+              entries: [lentilsEntry],
+              idempotencyKey: "time-none-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedMeal)));
+          expect(untimed.recorded[0]?.time).toBeNull();
+          expect(untimed.summary).not.toMatch(/eaten at/);
+
+          const untimedId = untimed.recorded[0]?.entryId ?? "";
+          const timed = yield* _call({
+            name: "edit_entry",
+            arguments: {
+              entryId: untimedId,
+              time: "19:40",
+              idempotencyKey: "time-edit-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(ChangedEntry)));
+          expect(timed.previous?.time).toBeNull();
+          expect(timed.entry.time).toBe("19:40");
+          expect(timed.entry.amount).toBe("80 g");
+          const cleared = yield* _call({
+            name: "edit_entry",
+            arguments: {
+              entryId: breakfast.recorded[0]?.entryId ?? "",
+              time: "unknown",
+              idempotencyKey: "time-edit-2",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(ChangedEntry)));
+          expect(cleared.entry.time).toBeNull();
+
+          const day = yield* _call({
+            name: "get_day",
+            arguments: {},
+          }).pipe(Effect.flatMap(decodeStructured(DayView)));
+          expect(
+            day.meals.map(({ meal, entries }) => [
+              meal,
+              entries.map(({ time }) => time),
+            ])
+          ).toEqual([
+            ["Breakfast", [null]],
+            ["Lunch", ["13:00"]],
+            ["Dinner", ["19:40"]],
+          ]);
+
+          const repeated = yield* _call({
+            name: "repeat_meal",
+            arguments: {
+              fromDate: "today",
+              fromMeal: "Lunch",
+              date: "2026-12-11",
+              idempotencyKey: "time-repeat-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedMeal)));
+          expect(repeated.recorded[0]?.time).toBeNull();
+          const repeatedAt = yield* _call({
+            name: "repeat_meal",
+            arguments: {
+              fromDate: "today",
+              fromMeal: "Lunch",
+              date: "2026-12-11",
+              meal: "Dinner",
+              time: "20:30",
+              idempotencyKey: "time-repeat-2",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedMeal)));
+          expect(repeatedAt.recorded[0]?.time).toBe("20:30");
+
+          yield* _refused({
+            name: "log_meal",
+            arguments: {
+              date: "2026-12-11",
+              meal: "Lunch",
+              time: "now",
+              entries: [lentilsEntry],
+              idempotencyKey: "time-refused-1",
+            },
+            expect: /"now" is only for today/,
+          });
+          yield* _refused({
+            name: "log_meal",
+            arguments: {
+              meal: "Lunch",
+              time: "25:00",
+              entries: [lentilsEntry],
+              idempotencyKey: "time-refused-2",
+            },
+            expect: /is not a time/,
+          });
+        }),
+      });
+      const stored = yield* Effect.gen(function* () {
+        const mealEntries = yield* MealEntries;
+        return yield* mealEntries.listForDay({
+          input: { dateKey: "2026-12-10" },
+        });
+      }).pipe(Effect.provide(remote));
+      expect(
+        stored.map((entry) =>
+          entry.eatenAt === undefined
+            ? null
+            : new Date(entry.eatenAt.epochMilliseconds).toISOString()
+        )
+      ).toEqual(["2026-12-10T12:00:00.000Z", null, "2026-12-10T18:40:00.000Z"]);
     }).pipe(Effect.scoped, Effect.provide(Server))
   );
 

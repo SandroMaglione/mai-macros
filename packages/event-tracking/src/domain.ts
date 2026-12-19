@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 const _dateKeyPattern = /^\d{4}-\d{2}-\d{2}$/;
 const _emojiPattern =
@@ -84,6 +84,48 @@ export const DateKey = Schema.String.check(
 
 export type DateKey = typeof DateKey.Type;
 
+export const TrackerKind = Schema.Literals(["count", "score", "note"]);
+
+export type TrackerKind = typeof TrackerKind.Type;
+
+export const TrackerUnit = Schema.Trim.check(
+  Schema.isNonEmpty(),
+  Schema.isMaxLength(16)
+).pipe(Schema.brand("TrackerUnit"));
+
+export type TrackerUnit = typeof TrackerUnit.Type;
+
+export const MinutesUnit = "min";
+
+export const EntryValue = Schema.Number.check(
+  Schema.isFinite(),
+  Schema.isGreaterThan(0),
+  Schema.isLessThanOrEqualTo(100_000)
+).pipe(Schema.brand("EntryValue"));
+
+export type EntryValue = typeof EntryValue.Type;
+
+export const EntryNote = Schema.Trim.check(
+  Schema.isNonEmpty(),
+  Schema.isMaxLength(500)
+).pipe(Schema.brand("EntryNote"));
+
+export type EntryNote = typeof EntryNote.Type;
+
+export const WaterTracker = {
+  id: "8f1c2b7a-3d4e-4f60-9a1b-2c3d4e5f6a7b",
+  name: "Water",
+  emoji: "💧",
+  unit: "L",
+  tapAmount: 0.25,
+  litresPerLegacyServing: 0.25,
+  entryIdPrefix: "8f1c2b7a-3d4e-4f61-9a1b-",
+} as const;
+
+export const MinScore = 1;
+
+export const MaxScore = 5;
+
 export class RecordableEvent extends Schema.Class<RecordableEvent>(
   "RecordableEvent"
 )({
@@ -91,6 +133,11 @@ export class RecordableEvent extends Schema.Class<RecordableEvent>(
   name: RecordableEventName,
   emoji: EventEmoji,
   position: RecordableEventPosition,
+  kind: TrackerKind.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed<TrackerKind>("count"))
+  ),
+  unit: Schema.optional(TrackerUnit),
+  tapAmount: Schema.optional(EntryValue),
   archivedAt: Schema.optional(Schema.DateTimeUtcFromMillis),
   createdAt: Schema.DateTimeUtcFromMillis,
   updatedAt: Schema.DateTimeUtcFromMillis,
@@ -102,6 +149,12 @@ export class RecordedEvent extends Schema.Class<RecordedEvent>("RecordedEvent")(
     recordableEventId: RecordableEventId,
     dateKey: DateKey,
     occurredAt: Schema.optional(Schema.DateTimeUtcFromMillis),
+    value: Schema.optional(EntryValue),
+    note: Schema.optional(EntryNote),
+    endDateKey: Schema.optional(DateKey),
+    ongoing: Schema.Boolean.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed(false))
+    ),
     createdAt: Schema.DateTimeUtcFromMillis,
     updatedAt: Schema.DateTimeUtcFromMillis,
   }

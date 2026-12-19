@@ -7,7 +7,7 @@ export const ApiScope = Schema.Literals([
   "admin",
 ]).annotate({
   description:
-    "What a caller may do. read: every read. agent: read plus adding entries, weights, water, events and foods, and editing, deleting or undoing only what the same credential wrote. log: read plus recording and editing entries, weight, water, events and foods. admin: everything, including plans, import and tokens.",
+    "What a caller may do. read: every read. agent: read plus adding entries, weights, tracker entries and foods, and editing, deleting or undoing only what the same credential wrote. log: read plus recording and editing entries, weight, tracker entries and foods. admin: everything, including plans, import and tokens.",
 });
 export type ApiScope = typeof ApiScope.Type;
 

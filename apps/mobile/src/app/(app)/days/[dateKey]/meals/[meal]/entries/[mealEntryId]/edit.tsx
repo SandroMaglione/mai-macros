@@ -1,7 +1,7 @@
 import { QuantityAccuracySelect } from "@/components/nutrition/quantity-accuracy-select";
 import { FoodNutrientOverview } from "@/components/nutrition/food-nutrient-overview";
 import { Button } from "@/components/ui/button";
-import { NumberField } from "@/components/ui/field";
+import { Field, NumberField } from "@/components/ui/field";
 import { InputSelect } from "@/components/ui/input-select";
 import { LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
@@ -278,6 +278,18 @@ function ReadyEditMealEntryScreen({
         change={(accuracy) =>
           send(EditMealEntryEvents.ChangeAccuracy({ accuracy }))
         }
+      />
+      <Field
+        accessibilityLabel="Time eaten"
+        editable={!disabled}
+        helperText="Leave it empty when you don't know."
+        keyboardType="numbers-and-punctuation"
+        label="Time eaten"
+        onChangeText={(time) => {
+          send(EditMealEntryEvents.ChangeTime({ time }));
+        }}
+        placeholder="13:30"
+        value={snapshot.value.timeInput}
       />
     </Page>
   );

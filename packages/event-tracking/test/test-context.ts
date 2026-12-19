@@ -96,8 +96,11 @@ export function EventTrackingTestContext({
       Effect.sync(() =>
         currentStores.recordedEvents.filter(
           (recordedEvent) =>
-            recordedEvent.dateKey >= startDateKey &&
-            recordedEvent.dateKey <= endDateKey
+            recordedEvent.dateKey <= endDateKey &&
+            (recordedEvent.dateKey >= startDateKey ||
+              recordedEvent.ongoing ||
+              (recordedEvent.endDateKey !== undefined &&
+                recordedEvent.endDateKey >= startDateKey))
         )
       ),
     insertRecordableEvent: (recordableEvent) =>
@@ -140,6 +143,15 @@ export function EventTrackingTestContext({
     replaceStores: (nextStores) =>
       Effect.sync(() => {
         currentStores = nextStores;
+      }),
+    updateRecordedEvent: (recordedEvent) =>
+      Effect.sync(() => {
+        currentStores = {
+          ...currentStores,
+          recordedEvents: currentStores.recordedEvents.map((current) =>
+            current.id === recordedEvent.id ? recordedEvent : current
+          ),
+        };
       }),
     upsertRecordableEvent: (recordableEvent) =>
       Effect.gen(function* () {

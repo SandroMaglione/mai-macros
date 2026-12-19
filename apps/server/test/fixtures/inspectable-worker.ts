@@ -49,6 +49,10 @@ export class InspectableMaiData extends MaiData {
       .toArray();
   }
 
+  runSql(statement: string): readonly Record<string, SqlStorageValue>[] {
+    return this.ctx.storage.sql.exec(statement).toArray();
+  }
+
   expireCredential(id: string): void {
     this.ctx.storage.sql.exec(
       "UPDATE mai_server_credentials SET expires_at = 1 WHERE id = ?",

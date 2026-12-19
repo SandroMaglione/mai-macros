@@ -11,12 +11,15 @@ export const RecordedEventsHandlers = RecordedEventsRpcs.toLayer(
         recordedEvents.recordNow({ input }),
       "RecordedEvents.recordOnPastDay": (input) =>
         recordedEvents.recordOnPastDay({ input }),
+      "RecordedEvents.recordOnDay": (input) =>
+        recordedEvents.recordOnDay({ input }),
       "RecordedEvents.recordManyOnPastDay": (input) =>
         recordedEvents.recordManyOnPastDay({ input }),
       "RecordedEvents.listRecent": (input) =>
         recordedEvents.listRecent({ input }),
       "RecordedEvents.listRange": (input) =>
         recordedEvents.listRange({ input }),
+      "RecordedEvents.update": (input) => recordedEvents.update({ input }),
       "RecordedEvents.delete": (input) => recordedEvents.delete({ input }),
     });
   })

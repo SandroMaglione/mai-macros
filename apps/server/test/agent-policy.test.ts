@@ -25,11 +25,11 @@ const MovedAndChangedEntry =
   '{"id":"entry","date_key":"2026-12-10","meal_id":"morning","quantity_amount":400,"updated_at":2}';
 
 const Day =
-  '{"date_key":"2026-12-10","plan_id":"training","mode":"eating","water_servings":2,"updated_at":1}';
+  '{"date_key":"2026-12-10","plan_id":"training","mode":"eating","updated_at":1}';
 const SwitchedDay =
-  '{"date_key":"2026-12-10","plan_id":"rest","mode":"eating","water_servings":2,"updated_at":2}';
-const SwitchedAndDriedDay =
-  '{"date_key":"2026-12-10","plan_id":"rest","mode":"eating","water_servings":0,"updated_at":2}';
+  '{"date_key":"2026-12-10","plan_id":"rest","mode":"eating","updated_at":2}';
+const SwitchedAndFastedDay =
+  '{"date_key":"2026-12-10","plan_id":"rest","mode":"fasting","updated_at":2}';
 
 describe("planToolAllows", () => {
   it("lets set_day_plan move an entry and switch a day's plan, and nothing else", () => {
@@ -59,7 +59,7 @@ describe("planToolAllows", () => {
       allows({ table: "daily_logs", before: Day, after: SwitchedDay })
     ).toBe(true);
     expect(
-      allows({ table: "daily_logs", before: Day, after: SwitchedAndDriedDay })
+      allows({ table: "daily_logs", before: Day, after: SwitchedAndFastedDay })
     ).toBe(false);
     expect(
       allows({

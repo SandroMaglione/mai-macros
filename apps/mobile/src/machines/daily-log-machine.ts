@@ -4,15 +4,7 @@ import * as DailyLogs from "@mai/nutrition/services/daily-logs";
 import * as NutritionViews from "@mai/nutrition/services/nutrition-views";
 import { remoteFailureMessage } from "@mai/api/client/failure";
 import { Machine } from "@typeonce/effect-machine";
-import {
-  Array,
-  DateTime,
-  Duration,
-  Effect,
-  Match,
-  Option,
-  Schema,
-} from "effect";
+import { Array, DateTime, Duration, Effect, Match, Schema } from "effect";
 
 import { loadDayWeight } from "./daily-body-weight-machine.ts";
 import { reloadOnDataChange } from "./services/data-changes.ts";
@@ -43,12 +35,6 @@ export const DailyLogRouteStates = Machine.state({
         Idle: {},
         Deleting: {},
         UpdatingMode: { fields: { mode: Domain.DailyLogMode } },
-        SavingWater: {
-          fields: {
-            sending: Schema.NullOr(Domain.WaterServingCount),
-            waterServings: Schema.NullOr(Domain.WaterServingCount),
-          },
-        },
       },
     },
   },
@@ -58,35 +44,7 @@ export const DailyLogRouteEvents = Machine.events({
   DeleteDay: {},
   Reload: {},
   SetDayMode: { mode: Domain.DailyLogMode },
-  SetWaterServings: {
-    waterServings: Schema.NullOr(Domain.WaterServingCount),
-  },
 });
-
-const _newerDailyLog = ({
-  current,
-  next,
-}: {
-  readonly current: Domain.DailyLog | null;
-  readonly next: Domain.DailyLog | null;
-}) =>
-  current !== null &&
-  next !== null &&
-  DateTime.isLessThan(next.updatedAt, current.updatedAt)
-    ? current
-    : next;
-
-export const shownWaterServings = (
-  snapshot: Machine.Snapshot<typeof DailyLogRouteStates>
-) =>
-  Option.match(DailyLogRouteStates.get(snapshot, "Ready.SavingWater"), {
-    onNone: () =>
-      Option.match(DailyLogRouteStates.get(snapshot, "Ready"), {
-        onNone: () => null,
-        onSome: ({ data }) => data.dailyLog?.waterServings ?? null,
-      }),
-    onSome: ({ waterServings }) => waterServings,
-  });
 
 const _loadDay = ({ dateKey }: { readonly dateKey: Domain.DateKey }) =>
   Effect.gen(function* () {
@@ -145,16 +103,6 @@ export const DailyLogRouteMachine = Machine.make({
       Effect.gen(function* () {
         const dailyLogs = yield* DailyLogs.DailyLogs;
         const changedDay = yield* dailyLogs.setMode({ input });
-
-        return changedDay.dailyLog;
-      }),
-    setWaterServings: (input: {
-      readonly dateKey: Domain.DateKey;
-      readonly waterServings: Domain.WaterServingCount | null;
-    }) =>
-      Effect.gen(function* () {
-        const dailyLogs = yield* DailyLogs.DailyLogs;
-        const changedDay = yield* dailyLogs.setWaterServings({ input });
 
         return changedDay.dailyLog;
       }),
@@ -221,10 +169,15 @@ export const DailyLogRouteMachine = Machine.make({
               ...state,
               data: {
                 ...element,
-                dailyLog: _newerDailyLog({
-                  current: state.data.dailyLog,
-                  next: element.dailyLog,
-                }),
+                dailyLog:
+                  state.data.dailyLog !== null &&
+                  element.dailyLog !== null &&
+                  DateTime.isLessThan(
+                    element.dailyLog.updatedAt,
+                    state.data.dailyLog.updatedAt
+                  )
+                    ? state.data.dailyLog
+                    : element.dailyLog,
               },
             }),
           },
@@ -237,7 +190,6 @@ export const DailyLogRouteMachine = Machine.make({
             DeleteDay: {
               guard: ({ ancestors }) =>
                 ancestors.Ready.data.dailyLog !== null &&
-                ancestors.Ready.data.dailyLog.waterServings === null &&
                 !Array.isReadonlyArrayNonEmpty(
                   ancestors.Ready.data.mealEntries
                 ),
@@ -259,19 +211,6 @@ export const DailyLogRouteMachine = Machine.make({
                 }),
               },
               data: ({ event }) => ({ mode: event.mode }),
-            },
-            SetWaterServings: {
-              target: "Ready.SavingWater",
-              update: {
-                Ready: ({ ancestors }) => ({
-                  ...ancestors.Ready,
-                  message: null,
-                }),
-              },
-              data: ({ event }) => ({
-                sending: event.waterServings,
-                waterServings: event.waterServings,
-              }),
             },
           },
         },
@@ -327,66 +266,6 @@ export const DailyLogRouteMachine = Machine.make({
                     error,
                     fallback:
                       "Could not change this day mode. Please try again.",
-                  }),
-                }),
-              },
-            },
-          },
-        },
-        SavingWater: {
-          on: {
-            SetWaterServings: {
-              update: {
-                "Ready.SavingWater": ({ event, state }) => ({
-                  ...state,
-                  waterServings: event.waterServings,
-                }),
-              },
-            },
-          },
-          invoke: {
-            src: "setWaterServings",
-            input: ({ ancestors, state }) => ({
-              dateKey: ancestors.Ready.data.dateKey,
-              waterServings: state.sending,
-            }),
-            onDone: {
-              reenter: true,
-              branches: [
-                { target: "Ready.Idle", update: "Ready" },
-                { target: "Ready.SavingWater", update: "Ready" },
-              ],
-              resolve: ({ ancestors, output, select, state }) => {
-                const ready = {
-                  data: {
-                    ...ancestors.Ready.data,
-                    dailyLog: _newerDailyLog({
-                      current: ancestors.Ready.data.dailyLog,
-                      next: output,
-                    }),
-                  },
-                  message: null,
-                };
-
-                return state.waterServings === state.sending
-                  ? select.target("Ready.Idle", { update: { Ready: ready } })
-                  : select.target("Ready.SavingWater", {
-                      data: {
-                        sending: state.waterServings,
-                        waterServings: state.waterServings,
-                      },
-                      update: { Ready: ready },
-                    });
-              },
-            },
-            onFailure: {
-              target: "Ready.Idle",
-              update: {
-                Ready: ({ ancestors, error }) => ({
-                  ...ancestors.Ready,
-                  message: remoteFailureMessage({
-                    error,
-                    fallback: "Could not update daily water. Please try again.",
                   }),
                 }),
               },

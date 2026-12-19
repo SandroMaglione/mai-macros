@@ -76,7 +76,6 @@ const trendMetrics = [
   "saturatedFatGrams",
   "saltGrams",
   "costEur",
-  "waterLiters",
 ] as const satisfies readonly NutritionTrendMetric[];
 
 const metricLabels = {
@@ -89,7 +88,6 @@ const metricLabels = {
   saturatedFatGrams: "Saturated fat",
   sugarGrams: "Sugar",
   costEur: "Food cost",
-  waterLiters: "Water",
 } satisfies Record<NutritionTrendMetric, string>;
 
 const metricChipLabels = {
@@ -102,13 +100,11 @@ const metricChipLabels = {
   saturatedFatGrams: "Sat fat",
   sugarGrams: "Sugar",
   costEur: "Cost",
-  waterLiters: "Water",
 } satisfies Record<NutritionTrendMetric, string>;
 
 const metricColors = {
   ...trendNutrientColors,
   costEur: color.cool,
-  waterLiters: color.water,
 } satisfies Record<NutritionTrendMetric, string>;
 
 const metricParentColors: Partial<Record<NutritionTrendMetric, string>> =
@@ -176,7 +172,6 @@ function NutritionTrendChart({
     AtomMachine.make(NutritionTrendMetricMachine)
   );
   const nutrientName = snapshot.value.nutrientName;
-  const isWaterMetric = nutrientName === "waterLiters";
   const chart = useMemo(
     () =>
       NutritionChartDataModel.make({
@@ -191,9 +186,7 @@ function NutritionTrendChart({
       ? "kcal"
       : nutrientName === "costEur"
         ? "€"
-        : isWaterMetric
-          ? "L"
-          : "g";
+        : "g";
   const { state: pressState, isActive: isPressActive } = useChartPressState({
     x: 0,
     y: {
@@ -211,7 +204,7 @@ function NutritionTrendChart({
     (point) =>
       point.actual !== null &&
       point.dateKey !== today &&
-      (isWaterMetric || point.mode === "eating")
+      point.mode === "eating"
   );
   const average = Array.isReadonlyArrayNonEmpty(countedDays)
     ? countedDays.reduce((total, point) => total + (point.actual ?? 0), 0) /
@@ -279,9 +272,7 @@ function NutritionTrendChart({
 
       {!chart.hasRecordedValues ? (
         <Text style={styles.emptyText}>
-          {isWaterMetric
-            ? "No water recorded"
-            : `No ${metricLabels[nutrientName].toLowerCase()} recorded`}
+          {`No ${metricLabels[nutrientName].toLowerCase()} recorded`}
         </Text>
       ) : (
         <>
@@ -307,8 +298,7 @@ function NutritionTrendChart({
                                 value: average,
                               })
                             : formatNumber({
-                                maximumFractionDigits:
-                                  unit === "kcal" ? 0 : unit === "L" ? 2 : 1,
+                                maximumFractionDigits: unit === "kcal" ? 0 : 1,
                                 value: average,
                               })
                         }
@@ -340,15 +330,15 @@ function NutritionTrendChart({
                       tone={point.actual === null ? "muted" : "default"}
                       unit={
                         point.actual === null ||
-                        (!isWaterMetric && point.mode !== "eating") ||
+                        point.mode !== "eating" ||
                         unit === "€"
                           ? ""
                           : unit
                       }
                       value={
-                        !isWaterMetric && point.mode === "fasting"
+                        point.mode === "fasting"
                           ? "Fasting"
-                          : !isWaterMetric && point.mode === "not-recorded"
+                          : point.mode === "not-recorded"
                             ? "Not recorded"
                             : point.actual === null
                               ? "–"
@@ -359,11 +349,7 @@ function NutritionTrendChart({
                                   })
                                 : formatNumber({
                                     maximumFractionDigits:
-                                      unit === "kcal"
-                                        ? 0
-                                        : unit === "L"
-                                          ? 2
-                                          : 1,
+                                      unit === "kcal" ? 0 : 1,
                                     value: point.actual,
                                   })
                       }
@@ -464,11 +450,9 @@ function NutritionTrendChart({
                       points={[points.recordedActual, points.estimatedActual]}
                       barOptions={({ seriesIndex, datumIndex, isTop }) => ({
                         color:
-                          !isWaterMetric &&
                           chart.data[datumIndex]?.mode === "fasting"
                             ? dayStatusColor.fasting
-                            : !isWaterMetric &&
-                                chart.data[datumIndex]?.mode === "not-recorded"
+                            : chart.data[datumIndex]?.mode === "not-recorded"
                               ? dayStatusColor.notRecorded
                               : metricColors[nutrientName],
                         opacity:
@@ -546,12 +530,10 @@ function NutritionTrendChart({
             {target === null ? null : (
               <ChartLegendItem color={color.text} dashed label={target.label} />
             )}
-            {isWaterMetric ||
-            !chart.data.some((point) => point.mode === "fasting") ? null : (
+            {!chart.data.some((point) => point.mode === "fasting") ? null : (
               <ChartLegendItem color={dayStatusColor.fasting} label="Fasting" />
             )}
-            {isWaterMetric ||
-            !chart.data.some(
+            {!chart.data.some(
               (point) => point.mode === "not-recorded"
             ) ? null : (
               <ChartLegendItem
@@ -936,9 +918,7 @@ const NutritionChartDataModel = {
         ? "kcal"
         : nutrientName === "costEur"
           ? "€"
-          : nutrientName === "waterLiters"
-            ? "L"
-            : "g";
+          : "g";
     const dayValues = report.days.map((day) => {
       const [yearString, monthString, dayString] = day.dateKey.split("-");
 
@@ -946,16 +926,12 @@ const NutritionChartDataModel = {
         rawActual:
           nutrientName === "costEur"
             ? day.costTotals.costMinorByCurrency.EUR / 100
-            : nutrientName === "waterLiters"
-              ? day.dailyLog.waterServings === null
-                ? null
-                : day.dailyLog.waterServings / 4
-              : day.nutrition.coverage[nutrientName] === 0 &&
-                  Array.isReadonlyArrayNonEmpty(day.entries)
-                ? null
-                : includeEstimates
-                  ? day.nutrition.totals[nutrientName]
-                  : day.nutrition.recorded[nutrientName],
+            : day.nutrition.coverage[nutrientName] === 0 &&
+                Array.isReadonlyArrayNonEmpty(day.entries)
+              ? null
+              : includeEstimates
+                ? day.nutrition.totals[nutrientName]
+                : day.nutrition.recorded[nutrientName],
         day,
         dayIndex: Math.floor(
           Date.UTC(
@@ -972,9 +948,7 @@ const NutritionChartDataModel = {
     let windowDayCount = 0;
     const data = dayValues.map(({ rawActual, day, dayIndex }) => {
       const mode = day.dailyLog.mode;
-      const isWaterMetric = nutrientName === "waterLiters";
-      const isCounted =
-        rawActual !== null && (isWaterMetric || mode === "eating");
+      const isCounted = rawActual !== null && mode === "eating";
 
       if (isCounted && rawActual !== null) {
         windowTotal += rawActual;
@@ -993,7 +967,7 @@ const NutritionChartDataModel = {
 
         if (
           firstWindowDay.rawActual !== null &&
-          (isWaterMetric || firstWindowDay.day.dailyLog.mode === "eating")
+          firstWindowDay.day.dailyLog.mode === "eating"
         ) {
           windowTotal -= firstWindowDay.rawActual;
           windowDayCount -= 1;
@@ -1007,13 +981,13 @@ const NutritionChartDataModel = {
           ? null
           : windowTotal / windowDayCount;
       const targetStatus =
-        nutrientName === "costEur" || isWaterMetric || !isCounted
+        nutrientName === "costEur" || !isCounted
           ? undefined
           : day.targetStatuses.find(
               (status) => status.nutrientName === nutrientName
             );
       const target =
-        nutrientName === "costEur" || isWaterMetric
+        nutrientName === "costEur"
           ? (targetStatus?.amount ?? null)
           : (Reporting.getPlanNutrientTargetAmount({
               plan: day.plan,
@@ -1025,7 +999,7 @@ const NutritionChartDataModel = {
           : `target ${_formatNutritionChartValue({ unit, value: target })}`;
 
       const qualityLabel =
-        nutrientName === "costEur" || isWaterMetric
+        nutrientName === "costEur"
           ? ""
           : ` · ${formatNumber({ value: day.nutrition.recorded[nutrientName], maximumFractionDigits: 1 })} + ≈ ${formatNumber({ value: day.nutrition.estimated[nutrientName], maximumFractionDigits: 1 })}${day.nutrition.missing[nutrientName] > 0 ? ` · — ×${day.nutrition.missing[nutrientName]}` : ""}`;
       return {
@@ -1033,30 +1007,29 @@ const NutritionChartDataModel = {
         recordedActual:
           rawActual === null
             ? null
-            : nutrientName === "costEur" || isWaterMetric
+            : nutrientName === "costEur"
               ? rawActual
               : day.nutrition.recorded[nutrientName],
         estimatedActual:
           rawActual === null
             ? null
-            : nutrientName === "costEur" || isWaterMetric || !includeEstimates
+            : nutrientName === "costEur" || !includeEstimates
               ? 0
               : day.nutrition.estimated[nutrientName],
         mode,
         average,
         dateKey: day.dateKey,
         dayIndex,
-        fastingActual: !isWaterMetric && mode === "fasting" ? rawActual : null,
-        notRecordedActual:
-          !isWaterMetric && mode === "not-recorded" ? rawActual : null,
+        fastingActual: mode === "fasting" ? rawActual : null,
+        notRecordedActual: mode === "not-recorded" ? rawActual : null,
         target,
         targetSemantics: targetStatus?.semantics ?? null,
         tooltipPrimary:
           rawActual === null
             ? `${_formatShortDate({ dateKey: day.dateKey })} · —${qualityLabel}`
-            : !isWaterMetric && mode === "fasting"
+            : mode === "fasting"
               ? `${_formatShortDate({ dateKey: day.dateKey })} · Fasting day`
-              : !isWaterMetric && mode === "not-recorded"
+              : mode === "not-recorded"
                 ? `${_formatShortDate({ dateKey: day.dateKey })} · Not recorded`
                 : `${_formatShortDate({ dateKey: day.dateKey })} · ${_formatNutritionChartValue({ unit, value: rawActual })}${qualityLabel}`,
         tooltipSecondary:
@@ -1102,13 +1075,13 @@ function _formatNutritionChartValue({
   unit,
   value,
 }: {
-  readonly unit: "€" | "g" | "kcal" | "L";
+  readonly unit: "€" | "g" | "kcal";
   readonly value: number;
 }) {
   return unit === "€"
     ? euroChartValueFormatter.format(value)
     : `${formatNumber({
-        maximumFractionDigits: unit === "kcal" ? 0 : unit === "L" ? 2 : 1,
+        maximumFractionDigits: unit === "kcal" ? 0 : 1,
         value,
       })} ${unit}`;
 }

@@ -213,6 +213,9 @@ describe("event tracking SQLite migration", () => {
       { id: 10, name: "one-off-meal-entries" },
       { id: 11, name: "plan-target-rules" },
       { id: 12, name: "ordinary-foods" },
+      { id: 13, name: "trackers" },
+      { id: 14, name: "water-tracker" },
+      { id: 15, name: "meal-entry-times" },
     ]);
     assert.deepStrictEqual(
       result.schemaObjects.map(({ name, type }) => ({ name, type })),
@@ -242,6 +245,9 @@ describe("event tracking SQLite migration", () => {
         "archived_at",
         "created_at",
         "updated_at",
+        "kind",
+        "unit",
+        "tap_amount",
       ]
     );
     assert.deepStrictEqual(
@@ -253,6 +259,10 @@ describe("event tracking SQLite migration", () => {
         "occurred_at",
         "created_at",
         "updated_at",
+        "value",
+        "note",
+        "end_date_key",
+        "ongoing",
       ]
     );
     assert.deepStrictEqual(result.foreignKeys, [
@@ -310,6 +320,9 @@ describe("event tracking SQLite migration", () => {
       { id: 10, name: "one-off-meal-entries" },
       { id: 11, name: "plan-target-rules" },
       { id: 12, name: "ordinary-foods" },
+      { id: 13, name: "trackers" },
+      { id: 14, name: "water-tracker" },
+      { id: 15, name: "meal-entry-times" },
     ]);
   });
 
@@ -427,6 +440,13 @@ describe("event tracking SQLite migration", () => {
           )
         `;
 
+        yield* sql`ALTER TABLE recordable_events DROP COLUMN tap_amount`;
+        yield* sql`ALTER TABLE recordable_events DROP COLUMN unit`;
+        yield* sql`ALTER TABLE recordable_events DROP COLUMN kind`;
+        yield* sql`ALTER TABLE recorded_events DROP COLUMN ongoing`;
+        yield* sql`ALTER TABLE recorded_events DROP COLUMN end_date_key`;
+        yield* sql`ALTER TABLE recorded_events DROP COLUMN note`;
+        yield* sql`ALTER TABLE recorded_events DROP COLUMN value`;
         yield* sql`PRAGMA foreign_keys = OFF`;
         yield* sql`DROP TABLE meal_entries`;
         yield* sql`DROP TABLE body_weight_entries`;
@@ -476,6 +496,9 @@ describe("event tracking SQLite migration", () => {
       { id: 10, name: "one-off-meal-entries" },
       { id: 11, name: "plan-target-rules" },
       { id: 12, name: "ordinary-foods" },
+      { id: 13, name: "trackers" },
+      { id: 14, name: "water-tracker" },
+      { id: 15, name: "meal-entry-times" },
     ]);
   });
 

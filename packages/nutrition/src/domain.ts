@@ -305,24 +305,12 @@ export const DailyLogMode = Schema.Literals([
 
 export type DailyLogMode = typeof DailyLogMode.Type;
 
-export const WaterServingCount = Schema.Int.check(
-  Schema.isGreaterThanOrEqualTo(0)
-).pipe(Schema.brand("WaterServingCount"));
-
-export type WaterServingCount = typeof WaterServingCount.Type;
-
 export class DailyLog extends Schema.Class<DailyLog>("DailyLog")({
   dateKey: DateKey,
   mode: DailyLogMode.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed("eating"))
   ),
   planId: PlanId,
-  waterServings: Schema.NullOr(WaterServingCount)
-    .annotate({
-      description:
-        "Recorded 250 ml water servings. Null is not recorded; zero is explicitly zero. Not total fluid intake.",
-    })
-    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   createdAt: Schema.DateTimeUtcFromMillis,
   updatedAt: Schema.DateTimeUtcFromMillis,
 }) {}
@@ -376,6 +364,9 @@ const MealEntryFields = {
   id: MealEntryId,
   dateKey: DateKey,
   mealId: MealId,
+  eatenAt: Schema.optional(Schema.DateTimeUtcFromMillis).annotate({
+    description: "When the owner ate it. Absent when the time is not known.",
+  }),
   createdAt: Schema.DateTimeUtcFromMillis,
   updatedAt: Schema.DateTimeUtcFromMillis,
 };

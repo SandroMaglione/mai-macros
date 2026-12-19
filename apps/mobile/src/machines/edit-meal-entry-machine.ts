@@ -2,6 +2,12 @@ import { DailyLogs, Domain, Foods, MealEntries } from "@mai/nutrition";
 import { Machine } from "@typeonce/effect-machine";
 import { Effect, Match, Schema } from "effect";
 
+import {
+  InvalidEatenTimeMessage,
+  eatenTimeChanged,
+  eatenTimeText,
+  parseEatenTime,
+} from "../lib/eaten-time.ts";
 import { Navigation } from "./services/navigation.ts";
 
 export const EditMealEntryData = Schema.Struct({
@@ -29,6 +35,7 @@ const _mutationNotice = ({
 }) =>
   Match.value(error).pipe(
     Match.tags({
+      InvalidEatenTime: () => InvalidEatenTimeMessage,
       MealEntryNotFound: () => "This meal entry is no longer available.",
       SchemaError: () => "Enter a quantity greater than zero.",
     }),
@@ -142,6 +149,7 @@ export const EditMealEntryStates = Machine.state({
     quantityAccuracy: Domain.QuantityAccuracy,
     quantityAmount: Schema.String,
     quantityUnit: Domain.MeasurementUnit,
+    timeInput: Schema.String,
   },
   states: {
     Ready: {},
@@ -155,6 +163,7 @@ export const EditMealEntryStates = Machine.state({
 export const EditMealEntryEvents = Machine.events({
   ChangeAccuracy: { accuracy: Domain.QuantityAccuracy },
   ChangeQuantity: { quantityAmount: Schema.String },
+  ChangeTime: { time: Schema.String },
   Delete: {},
   SelectMeasurementUnit: { unit: Domain.MeasurementUnit },
   SelectPortion: { portionId: Domain.FoodPortionId },
@@ -173,11 +182,30 @@ export const EditMealEntryMachine = Machine.make({
 
         yield* mealEntries.delete({ input: { mealEntryId } });
       }),
-    reviseMealEntry: (input: MealEntries.ReviseMealEntryInput) =>
+    reviseMealEntry: ({
+      mealEntry,
+      revise,
+      timeInput,
+    }: {
+      readonly mealEntry: Domain.CatalogMealEntry;
+      readonly revise: MealEntries.ReviseMealEntryInput;
+      readonly timeInput: string;
+    }) =>
       Effect.gen(function* () {
         const mealEntries = yield* MealEntries.MealEntries;
+        const eatenAt = yield* parseEatenTime({
+          dateKey: mealEntry.dateKey,
+          text: timeInput,
+        });
 
-        yield* mealEntries.revise({ input });
+        yield* mealEntries.revise({ input: revise });
+        if (
+          eatenTimeChanged({ previous: mealEntry.eatenAt, text: timeInput })
+        ) {
+          yield* mealEntries.setEatenAt({
+            input: { mealEntryId: mealEntry.id, eatenAt },
+          });
+        }
       }),
     returnToMeal: (input: {
       readonly dateKey: Domain.DateKey;
@@ -216,6 +244,7 @@ export const EditMealEntryMachine = Machine.make({
         quantity._tag === "MeasuredFoodQuantity"
           ? quantity.unit
           : quantity.portionSize.unit,
+      timeInput: eatenTimeText(input.mealEntry.eatenAt),
     };
   },
   initial: { target: "Ready" },
@@ -236,6 +265,11 @@ export const EditMealEntryMachine = Machine.make({
               ...root,
               quantityAmount: event.quantityAmount,
             }),
+          },
+        },
+        ChangeTime: {
+          update: {
+            root: ({ root, event }) => ({ ...root, timeInput: event.time }),
           },
         },
         SelectMeasurementUnit: {
@@ -288,20 +322,24 @@ export const EditMealEntryMachine = Machine.make({
       invoke: {
         src: "reviseMealEntry",
         input: ({ root }) => ({
-          mealEntryId: root.data.mealEntry.id,
-          quantity:
-            root.portionId === null
-              ? {
-                  _tag: "MeasuredFoodQuantity" as const,
-                  amount: root.quantityAmount,
-                  unit: root.quantityUnit,
-                }
-              : {
-                  _tag: "PortionFoodQuantity" as const,
-                  count: root.quantityAmount,
-                  portionId: root.portionId,
-                },
-          quantityAccuracy: root.quantityAccuracy,
+          mealEntry: root.data.mealEntry,
+          revise: {
+            mealEntryId: root.data.mealEntry.id,
+            quantity:
+              root.portionId === null
+                ? {
+                    _tag: "MeasuredFoodQuantity" as const,
+                    amount: root.quantityAmount,
+                    unit: root.quantityUnit,
+                  }
+                : {
+                    _tag: "PortionFoodQuantity" as const,
+                    count: root.quantityAmount,
+                    portionId: root.portionId,
+                  },
+            quantityAccuracy: root.quantityAccuracy,
+          },
+          timeInput: root.timeInput,
         }),
         onDone: { target: "Saved" },
         onFailure: {

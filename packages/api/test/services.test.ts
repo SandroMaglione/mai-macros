@@ -69,10 +69,6 @@ describe("remote services", () => {
 
       const day = yield* dailyLogs.openOrCreate({ input: { dateKey } });
       expect(day.dailyLog.planId).toBe(plan.id);
-      const water = yield* dailyLogs.setWaterServings({
-        input: { dateKey, waterServings: 3 },
-      });
-      expect(water.dailyLog.waterServings).toBe(3);
 
       const meal = yield* Effect.fromNullishOr(plan.meals[0]);
       const entry = yield* mealEntries.create({
@@ -115,7 +111,7 @@ describe("remote services", () => {
       const dailyLogs = yield* DailyLogs;
       const mealEntries = yield* MealEntries;
       const noPlans = yield* dailyLogs
-        .setWaterServings({ input: { dateKey, waterServings: 1 } })
+        .setMode({ input: { dateKey, mode: "fasting" } })
         .pipe(Effect.flip);
       expect(noPlans._tag).toBe("NoMealPlans");
       const noPlansForEntry = yield* mealEntries

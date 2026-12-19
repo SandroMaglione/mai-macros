@@ -5,7 +5,12 @@ import type {
   RecordedEventItem,
 } from "@mai/api/activity";
 import { RunReminderActionInput } from "@mai/api/reminders";
-import type { RecordableEventId } from "@mai/event-tracking/domain";
+import type {
+  RecordableEvent,
+  RecordableEventId,
+  RecordedEvent,
+} from "@mai/event-tracking/domain";
+import { formatEntryValue } from "@mai/event-tracking/trackers";
 import {
   ArchivedRecordableEvent,
   CreatedRecordableEvent,
@@ -15,8 +20,10 @@ import {
 import {
   DeletedRecordedEvent,
   RecordedEventNow,
+  RecordedEventOnDay,
   RecordedEventOnPastDay,
   RecordedEventsOnPastDay,
+  UpdatedRecordedEvent,
 } from "@mai/event-tracking/services/recorded-events";
 import { EventTrackingStore } from "@mai/event-tracking/services/store";
 import { shiftDateKey } from "@mai/nutrition/date-key-arithmetic";
@@ -36,7 +43,6 @@ import {
 import {
   ChangedDayMode,
   ChangedDayPlan,
-  ChangedWaterServings,
   OpenedDay,
   RemovedDay,
 } from "@mai/nutrition/services/daily-logs";
@@ -163,6 +169,28 @@ const _eventItem = (event: {
   name: event.name,
   emoji: event.emoji,
 });
+
+const _entryItem = ({
+  entry,
+  tracker,
+}: {
+  readonly entry: RecordedEvent;
+  readonly tracker: RecordableEvent;
+}): typeof RecordedEventItem.Type => {
+  const note =
+    entry.note === undefined
+      ? ""
+      : entry.note.length > 60
+        ? `${entry.note.slice(0, 59)}…`
+        : entry.note;
+  const detail = [formatEntryValue({ entry, tracker }), note]
+    .filter((part) => part !== "")
+    .join(" · ");
+
+  return detail === ""
+    ? _eventItem(tracker)
+    : { ..._eventItem(tracker), detail };
+};
 
 export const summarize = Effect.fn("summarize")(function* ({
   write,
@@ -337,27 +365,6 @@ export const summarize = Effect.fn("summarize")(function* ({
           count: result.savedBodyWeightEntries.length,
         } satisfies PlainActivitySummary;
       }
-      if (result instanceof ChangedWaterServings) {
-        const before = changes.find(
-          (change) => change.table === "daily_logs" && change.before !== null
-        );
-        const previous = Option.flatMap(
-          Option.fromNullishOr(before?.before),
-          Schema.decodeUnknownOption(
-            Schema.fromJsonString(
-              Schema.Struct({ water_servings: Schema.NullOr(Schema.Int) })
-            )
-          )
-        );
-        return {
-          _tag: "WaterSet",
-          dateKey: result.dailyLog.dateKey,
-          servings: result.dailyLog.waterServings,
-          previousServings: Option.getOrNull(
-            Option.map(previous, (row) => row.water_servings)
-          ),
-        } satisfies PlainActivitySummary;
-      }
       if (result instanceof ChangedDayMode) {
         const before = changes.find(
           (change) => change.table === "daily_logs" && change.before !== null
@@ -404,12 +411,28 @@ export const summarize = Effect.fn("summarize")(function* ({
       }
       if (
         result instanceof RecordedEventNow ||
-        result instanceof RecordedEventOnPastDay
+        result instanceof RecordedEventOnPastDay ||
+        result instanceof RecordedEventOnDay
       ) {
         return {
           _tag: "EventsRecorded",
           dateKey: result.recordedEvent.dateKey,
-          events: [_eventItem(result.recordableEvent)],
+          events: [
+            _entryItem({
+              entry: result.recordedEvent,
+              tracker: result.recordableEvent,
+            }),
+          ],
+        } satisfies PlainActivitySummary;
+      }
+      if (result instanceof UpdatedRecordedEvent) {
+        return {
+          _tag: "EventEdited",
+          dateKey: result.recordedEvent.dateKey,
+          event: _entryItem({
+            entry: result.recordedEvent,
+            tracker: result.recordableEvent,
+          }),
         } satisfies PlainActivitySummary;
       }
       if (result instanceof RecordedEventsOnPastDay) {
@@ -438,7 +461,10 @@ export const summarize = Effect.fn("summarize")(function* ({
         return {
           _tag: "EventDeleted",
           dateKey: result.recordedEvent.dateKey,
-          event: _eventItem(event.value),
+          event: _entryItem({
+            entry: result.recordedEvent,
+            tracker: event.value,
+          }),
         } satisfies PlainActivitySummary;
       }
       if (result instanceof CreatedRecordableEvent) {

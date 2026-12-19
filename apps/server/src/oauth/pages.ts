@@ -70,7 +70,7 @@ export const messagePage = (options: {
 
 const Capabilities: Record<ConnectionScope, string> = {
   agent:
-    "Read your diary, foods and summaries. Add meal entries, weights, water, events and foods. Change, delete or undo only what this connection added.",
+    "Read your diary, foods and summaries. Add meal entries, weights, tracker entries and foods. Change, delete or undo only what this connection added.",
   read: "Read your diary, foods and summaries. It cannot change anything.",
 };
 

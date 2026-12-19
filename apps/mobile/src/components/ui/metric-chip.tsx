@@ -87,36 +87,6 @@ export function MetricChip({
   );
 }
 
-export function MetricChipAction({
-  accessibilityLabel,
-  disabled,
-  icon: Icon,
-  onPress,
-  tone,
-}: {
-  readonly accessibilityLabel: string;
-  readonly disabled: boolean;
-  readonly icon: LucideIcon;
-  readonly onPress: () => void;
-  readonly tone: MetricChipTone;
-}) {
-  return (
-    <Pressable
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.action,
-        pressed ? styles.pressed : null,
-        disabled ? styles.disabled : null,
-      ]}
-    >
-      <Icon color={chipTones[tone].icon} size={20} strokeWidth={2.2} />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   root: {
     minHeight: layout.controlHeight,
@@ -144,18 +114,7 @@ const styles = StyleSheet.create({
   labelFill: {
     flex: 1,
   },
-  action: {
-    width: layout.minTapTarget + spacing.xs,
-    minHeight: layout.controlHeight,
-    alignItems: "center",
-    justifyContent: "center",
-    borderLeftWidth: StyleSheet.hairlineWidth * 2,
-    borderLeftColor: color.bg,
-  },
   pressed: {
     opacity: 0.72,
-  },
-  disabled: {
-    opacity: 0.4,
   },
 });

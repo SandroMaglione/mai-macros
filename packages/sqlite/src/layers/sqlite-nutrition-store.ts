@@ -104,7 +104,6 @@ const DailyLogRow = Schema.Struct({
   mode: Domain.DailyLogMode,
   planId: Domain.PlanId,
   updatedAt: Schema.Number,
-  waterServings: Schema.NullOr(Domain.WaterServingCount),
 });
 
 const BodyWeightEntryRow = Schema.Struct({
@@ -124,6 +123,7 @@ const MealEntryRow = Schema.Struct({
   kind: Schema.Literals(["catalog", "one-off"]),
   quantityAccuracy: Domain.QuantityAccuracy,
   oneOff: Schema.NullOr(Schema.String),
+  eatenAt: Schema.NullOr(Schema.Number),
   createdAt: Schema.Number,
   dateKey: Domain.DateKey,
   foodId: Schema.NullOr(Domain.FoodId),
@@ -218,8 +218,7 @@ const selectDailyLogColumns = `
   mode,
   plan_id AS planId,
   created_at AS createdAt,
-  updated_at AS updatedAt,
-  water_servings AS waterServings
+  updated_at AS updatedAt
 `;
 
 const selectBodyWeightEntryColumns = `
@@ -249,6 +248,7 @@ const selectMealEntryColumns = `
   portion_size_amount AS portionSizeAmount,
   portion_size_unit AS portionSizeUnit,
   nutrition_multiplier AS nutritionMultiplier,
+  eaten_at AS eatenAt,
   created_at AS createdAt,
   updated_at AS updatedAt
 `;
@@ -398,9 +398,11 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
     quantityKind,
     quantityUnit,
     oneOff,
-    ...row
+    eatenAt,
+    ...fields
   }: typeof MealEntryRow.Type) =>
     Effect.gen(function* () {
+      const row = eatenAt === null ? fields : { ...fields, eatenAt };
       if (row.kind === "one-off") {
         const details = yield* Schema.decodeUnknownEffect(
           Schema.fromJsonString(Domain.OneOffDetails)
@@ -1187,7 +1189,6 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
     mode: dailyLog.mode ?? "eating",
     plan_id: dailyLog.planId,
     updated_at: dailyLog.updatedAt,
-    water_servings: dailyLog.waterServings ?? null,
   });
 
   const bodyWeightEntryRowValues = (
@@ -1213,6 +1214,7 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
     kind: "catalog",
     quantity_accuracy: mealEntry.quantityAccuracy ?? "unspecified",
     one_off: null,
+    eaten_at: mealEntry.eatenAt ?? null,
     created_at: mealEntry.createdAt,
     date_key: mealEntry.dateKey,
     food_id: mealEntry.foodId,
@@ -1422,6 +1424,7 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
               id: encoded.id,
               date_key: encoded.dateKey,
               meal_id: encoded.mealId,
+              eaten_at: encoded.eatenAt ?? null,
               created_at: encoded.createdAt,
               updated_at: encoded.updatedAt,
               kind: "one-off",
@@ -1443,14 +1446,14 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
           id, date_key, meal_id, food_id, kind, quantity_accuracy, one_off,
           quantity_kind, quantity_amount, quantity_unit, portion_id, portion_name,
           portion_size_amount, portion_size_unit, nutrition_multiplier,
-          created_at, updated_at
+          eaten_at, created_at, updated_at
         ) VALUES (
           ${row.id}, ${row.date_key}, ${row.meal_id}, ${row.food_id},
           ${row.kind}, ${row.quantity_accuracy}, ${row.one_off},
           ${row.quantity_kind}, ${row.quantity_amount}, ${row.quantity_unit},
           ${row.portion_id}, ${row.portion_name}, ${row.portion_size_amount},
           ${row.portion_size_unit}, ${row.nutrition_multiplier},
-          ${row.created_at}, ${row.updated_at}
+          ${row.eaten_at}, ${row.created_at}, ${row.updated_at}
         )
         ON CONFLICT(id) DO UPDATE SET
           date_key = excluded.date_key,
@@ -1467,6 +1470,7 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
           portion_size_amount = excluded.portion_size_amount,
           portion_size_unit = excluded.portion_size_unit,
           nutrition_multiplier = excluded.nutrition_multiplier,
+          eaten_at = excluded.eaten_at,
           created_at = excluded.created_at,
           updated_at = excluded.updated_at
       `;

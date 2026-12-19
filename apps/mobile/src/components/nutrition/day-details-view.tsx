@@ -6,7 +6,6 @@ import { LoadingView } from "@/components/ui/loading-view";
 import { Notice } from "@/components/ui/notice";
 import { Row } from "@/components/ui/row";
 import { Sheet } from "@/components/ui/sheet";
-import { IconButton } from "@/components/ui/icon-button";
 import { Surface } from "@/components/ui/surface";
 import { useMachine, useMachineValue } from "@/hooks/use-machine";
 import {
@@ -20,26 +19,21 @@ import {
   DailyLogRouteEvents,
   DailyLogRouteMachine,
   DailyLogRouteStates,
-  shownWaterServings,
 } from "@/machines/daily-log-machine";
 import {
   InputSelectDialogEvents,
   InputSelectDialogMachine,
   InputSelectDialogStates,
 } from "@/machines/input-select-machine";
-import { color, spacing, textStyle } from "@/theme/tokens";
+import { color, spacing } from "@/theme/tokens";
 import * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
-import { Option, Schema } from "effect";
 import { router } from "expo-router";
-import { Check, Minus, Plus, RotateCcw } from "lucide-react-native";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { Check, RotateCcw } from "lucide-react-native";
+import { Alert, StyleSheet, View } from "react-native";
 
 const canDeleteDayProjection = AtomMachine.can(DailyLogRouteEvents.DeleteDay());
-const canSetWaterProjection = AtomMachine.can(
-  DailyLogRouteEvents.SetWaterServings({ waterServings: null })
-);
 
 const dayModeOptions = [
   { label: "Eating", value: "eating" },
@@ -76,14 +70,6 @@ const dayModeConfirmationCopy = {
   }
 >;
 
-function _waterServingsEvent({ next }: { readonly next: number }) {
-  return Schema.decodeOption(Domain.WaterServingCount)(next).pipe(
-    Option.map((waterServings) =>
-      DailyLogRouteEvents.SetWaterServings({ waterServings })
-    )
-  );
-}
-
 export function DayDetailsRoute({
   dateKey,
 }: {
@@ -93,7 +79,6 @@ export function DayDetailsRoute({
     InsightsMachineAtoms.make(DailyLogRouteMachine, { dateKey })
   );
   const canDeleteDay = useMachineValue(canDeleteDayProjection(machine));
-  const canSetWater = useMachineValue(canSetWaterProjection(machine));
   const routeState = snapshot.state;
   const back = (
     <BackBar
@@ -152,11 +137,6 @@ export function DayDetailsRoute({
   const { data, message } = routeState.value;
   const disabled = !DailyLogRouteStates.matches(snapshot, "Ready.Idle");
   const mode = data.dailyLog?.mode ?? "eating";
-  const waterServings = shownWaterServings(snapshot);
-  const waterLitres = formatNumber({
-    maximumFractionDigits: 2,
-    value: (waterServings ?? 0) / 4,
-  });
   const planEnergy = Reporting.getPlanNutrientTargetAmount({
     nutrientName: "energyKcal",
     plan: data.plan,
@@ -170,53 +150,6 @@ export function DayDetailsRoute({
       )}
 
       <Surface padded="rows" style={styles.group}>
-        <Row
-          accessibilityLabel={`Water ${waterLitres} litres`}
-          divider={false}
-          title="Water"
-          trailing={
-            <View style={styles.water}>
-              <IconButton
-                accessibilityLabel="Remove 250 ml of water"
-                disabled={!canSetWater || (waterServings ?? 0) === 0}
-                icon={Minus}
-                onPress={() => {
-                  if ((waterServings ?? 0) <= 1) {
-                    send(
-                      DailyLogRouteEvents.SetWaterServings({
-                        waterServings: null,
-                      })
-                    );
-                    return;
-                  }
-                  _waterServingsEvent({ next: (waterServings ?? 0) - 1 }).pipe(
-                    Option.map(send)
-                  );
-                }}
-              />
-              <Text
-                style={[
-                  styles.waterValue,
-                  (waterServings ?? 0) === 0 ? styles.waterEmpty : null,
-                ]}
-              >
-                {waterLitres}
-                <Text style={styles.waterUnit}> L</Text>
-              </Text>
-              <IconButton
-                accessibilityLabel="Add 250 ml of water"
-                disabled={!canSetWater}
-                icon={Plus}
-                iconColor={color.water}
-                onPress={() => {
-                  _waterServingsEvent({ next: (waterServings ?? 0) + 1 }).pipe(
-                    Option.map(send)
-                  );
-                }}
-              />
-            </View>
-          }
-        />
         <DayModeRow
           disabled={disabled}
           mode={mode}
@@ -286,7 +219,7 @@ function DayModeRow({
       <Row
         accessibilityHint="Chooses whether this day counts in averages and trends"
         disabled={disabled}
-        divider
+        divider={false}
         onPress={() => {
           send(InputSelectDialogEvents.Open());
         }}
@@ -357,23 +290,6 @@ const styles = StyleSheet.create({
   },
   group: {
     marginTop: spacing.lg,
-  },
-  water: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-  },
-  waterValue: {
-    ...textStyle.number,
-    minWidth: 60,
-    color: color.water,
-    textAlign: "center",
-  },
-  waterEmpty: {
-    color: color.textMuted,
-  },
-  waterUnit: {
-    ...textStyle.caption,
   },
   section: {
     marginTop: spacing.lg,

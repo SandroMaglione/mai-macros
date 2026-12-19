@@ -5,6 +5,8 @@ import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Backup, Domain, Store } from "@mai/nutrition";
 import { Effect, Exit, Layer, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlSchema from "effect/sql/SqlSchema";
+import { WaterTracker } from "@mai/event-tracking/domain";
 import { assert, it } from "vitest";
 import migration001 from "../src/migrations/001-initial.ts";
 import migration002 from "../src/migrations/002-custom-plan-meals.ts";
@@ -30,6 +32,18 @@ const customRules: Domain.PlanTargetRules = {
   fiberGrams: "maximum",
   sugarGrams: "minimum",
 };
+
+const _waterEntries = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* SqlSchema.findAll({
+    Request: Schema.Struct({}),
+    Result: Schema.Struct({ dateKey: Schema.String, value: Schema.Number }),
+    execute: () =>
+      sql`SELECT date_key AS dateKey, value FROM recorded_events WHERE recordable_event_id = ${WaterTracker.id}`,
+  })({});
+});
+
+const _migratedWater = [{ dateKey: "2026-09-06", value: 0.75 }];
 
 it("upgrades a released database, round-trips custom rules, imports v12, rejects invalid rules, and reopens", async () => {
   const directory = await mkdtemp(join(tmpdir(), "mai-plan-targets-"));
@@ -74,7 +88,7 @@ it("upgrades a released database, round-trips custom rules, imports v12, rejects
         if (plan === undefined) return;
         assert.deepEqual(plan.targetRules, Domain.DefaultPlanTargetRules);
         assert.equal(plan.fiberTargetGrams, 30);
-        assert.equal(before.dailyLogs[0]?.waterServings, 3);
+        assert.deepEqual(yield* _waterEntries, _migratedWater);
         const encoded = yield* Schema.encodeEffect(Domain.Plan)(plan);
         yield* store.insertPlan(
           yield* Schema.decodeEffect(Domain.Plan)({
@@ -141,7 +155,7 @@ it("upgrades a released database, round-trips custom rules, imports v12, rejects
           (yield* store.readStores).plans[0]?.targetRules,
           customRules
         );
-        assert.equal((yield* store.readStores).dailyLogs[0]?.waterServings, 3);
+        assert.deepEqual(yield* _waterEntries, _migratedWater);
         const sql = yield* SqlClient.SqlClient;
         assert.isTrue(
           Exit.isFailure(
@@ -157,7 +171,7 @@ it("upgrades a released database, round-trips custom rules, imports v12, rejects
         const reopened = yield* store.readStores;
         assert.deepEqual(reopened.plans[0]?.targetRules, customRules);
         assert.equal(reopened.plans[0]?.meals[0]?.id, "lunch");
-        assert.equal(reopened.dailyLogs[0]?.waterServings, 3);
+        assert.deepEqual(yield* _waterEntries, _migratedWater);
       }).pipe(Effect.provide(appData));
     }).pipe(
       Effect.ensuring(

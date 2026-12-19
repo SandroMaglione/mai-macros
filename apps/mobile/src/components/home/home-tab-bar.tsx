@@ -23,7 +23,7 @@ export function HomeTabBar({ dateKey }: { readonly dateKey: Domain.DateKey }) {
             <CalendarCheck color={colorValue} size={21} strokeWidth={1.8} />
           ),
           key: "events",
-          label: "Events",
+          label: "Trackers",
           onPress: () => {
             router.push({ pathname: "/events", params: { dateKey } });
           },

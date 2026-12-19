@@ -11,18 +11,25 @@ const RecordableEventRow = Schema.Struct({
   createdAt: Schema.Number,
   emoji: Domain.EventEmoji,
   id: Domain.RecordableEventId,
+  kind: Domain.TrackerKind,
   name: Domain.RecordableEventName,
   position: Domain.RecordableEventPosition,
+  unit: Schema.NullOr(Schema.String),
+  tapAmount: Schema.NullOr(Schema.Number),
   updatedAt: Schema.Number,
 });
 
 const RecordedEventRow = Schema.Struct({
   createdAt: Schema.Number,
   dateKey: Domain.DateKey,
+  endDateKey: Schema.NullOr(Schema.String),
   id: Domain.RecordedEventId,
+  note: Schema.NullOr(Schema.String),
   occurredAt: Schema.NullOr(Schema.Number),
+  ongoing: Schema.Number,
   recordableEventId: Domain.RecordableEventId,
   updatedAt: Schema.Number,
+  value: Schema.NullOr(Schema.Number),
 });
 
 const RecentRecordedEventsRequest = Schema.Struct({
@@ -68,6 +75,9 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
           name,
           emoji,
           position,
+          kind,
+          unit,
+          tap_amount AS tapAmount,
           archived_at AS archivedAt,
           created_at AS createdAt,
           updated_at AS updatedAt
@@ -85,6 +95,9 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
           name,
           emoji,
           position,
+          kind,
+          unit,
+          tap_amount AS tapAmount,
           archived_at AS archivedAt,
           created_at AS createdAt,
           updated_at AS updatedAt
@@ -102,6 +115,9 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
           name,
           emoji,
           position,
+          kind,
+          unit,
+          tap_amount AS tapAmount,
           archived_at AS archivedAt,
           created_at AS createdAt,
           updated_at AS updatedAt
@@ -120,6 +136,10 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
           recordable_event_id AS recordableEventId,
           date_key AS dateKey,
           occurred_at AS occurredAt,
+          value,
+          note,
+          end_date_key AS endDateKey,
+          ongoing,
           created_at AS createdAt,
           updated_at AS updatedAt
         FROM recorded_events
@@ -141,6 +161,10 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
           recordable_event_id AS recordableEventId,
           date_key AS dateKey,
           occurred_at AS occurredAt,
+          value,
+          note,
+          end_date_key AS endDateKey,
+          ongoing,
           created_at AS createdAt,
           updated_at AS updatedAt
         FROM recorded_events
@@ -160,10 +184,20 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
           recordable_event_id AS recordableEventId,
           date_key AS dateKey,
           occurred_at AS occurredAt,
+          value,
+          note,
+          end_date_key AS endDateKey,
+          ongoing,
           created_at AS createdAt,
           updated_at AS updatedAt
         FROM recorded_events
-        WHERE date_key >= ${startDateKey} AND date_key <= ${endDateKey}
+        WHERE
+          date_key <= ${endDateKey} AND
+          (
+            date_key >= ${startDateKey} OR
+            ongoing = 1 OR
+            end_date_key >= ${startDateKey}
+          )
         ORDER BY
           date_key DESC,
           occurred_at IS NULL,
@@ -182,6 +216,10 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
           recordable_event_id AS recordableEventId,
           date_key AS dateKey,
           occurred_at AS occurredAt,
+          value,
+          note,
+          end_date_key AS endDateKey,
+          ongoing,
           created_at AS createdAt,
           updated_at AS updatedAt
         FROM recorded_events
@@ -217,9 +255,12 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
       createdAt: row.createdAt,
       emoji: row.emoji,
       id: row.id,
+      kind: row.kind,
       name: row.name,
       position: row.position,
       updatedAt: row.updatedAt,
+      ...(row.unit === null ? {} : { unit: row.unit }),
+      ...(row.tapAmount === null ? {} : { tapAmount: row.tapAmount }),
       ...(row.archivedAt === null ? {} : { archivedAt: row.archivedAt }),
     });
   const decodeRecordedEventRow = (row: typeof RecordedEventRow.Type) =>
@@ -227,9 +268,13 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
       createdAt: row.createdAt,
       dateKey: row.dateKey,
       id: row.id,
+      ongoing: row.ongoing === 1,
       recordableEventId: row.recordableEventId,
       updatedAt: row.updatedAt,
       ...(row.occurredAt === null ? {} : { occurredAt: row.occurredAt }),
+      ...(row.value === null ? {} : { value: row.value }),
+      ...(row.note === null ? {} : { note: row.note }),
+      ...(row.endDateKey === null ? {} : { endDateKey: row.endDateKey }),
     });
   const decodeRecordableEventRows = (
     rows: readonly (typeof RecordableEventRow.Type)[]
@@ -250,6 +295,9 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
     created_at: recordableEvent.createdAt,
     emoji: recordableEvent.emoji,
     id: recordableEvent.id,
+    kind: recordableEvent.kind ?? "count",
+    unit: recordableEvent.unit ?? null,
+    tap_amount: recordableEvent.tapAmount ?? null,
     name: recordableEvent.name,
     name_key: Domain.recordableEventNameKey({ name: recordableEvent.name }),
     position: recordableEvent.position,
@@ -262,6 +310,10 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
     date_key: recordedEvent.dateKey,
     id: recordedEvent.id,
     occurred_at: recordedEvent.occurredAt ?? null,
+    value: recordedEvent.value ?? null,
+    note: recordedEvent.note ?? null,
+    end_date_key: recordedEvent.endDateKey ?? null,
+    ongoing: recordedEvent.ongoing === true ? 1 : 0,
     recordable_event_id: recordedEvent.recordableEventId,
     updated_at: recordedEvent.updatedAt,
   });
@@ -433,6 +485,21 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
                 missingReference
               );
             }
+          })
+        )
+      ),
+
+    updateRecordedEvent: (recordedEvent) =>
+      _mapStoreError(
+        Schema.encodeEffect(Domain.RecordedEvent)(recordedEvent).pipe(
+          Effect.flatMap((encodedRecordedEvent) => {
+            const row = recordedEventRowValues(encodedRecordedEvent);
+
+            return sql`
+              UPDATE recorded_events
+              SET ${sql.update(row, ["id"])}
+              WHERE id = ${row.id}
+            `;
           })
         )
       ),

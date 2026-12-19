@@ -6,6 +6,12 @@ import { Row } from "@/components/ui/row";
 import { LoadingOverlay, LoadingView } from "@/components/ui/loading-view";
 import { Notice, RetryNotice } from "@/components/ui/notice";
 import { Page, type PageBack } from "@/components/ui/page";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import {
+  TrackerEntrySheet,
+  TrackerSheet,
+  TrackerWeekRow,
+} from "@/components/trackers/tracker-views";
 import { TextAction } from "@/components/ui/text-action";
 import { useMachine, useMachineValue } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
@@ -13,16 +19,27 @@ import { dateKeyFromDate } from "@/lib/date-keys";
 import { dayBackLabel } from "@/lib/date-labels";
 import { MachineAtoms } from "@/lib/machine-runtime";
 import {
+  recentDateKeys,
+  trackerCells,
+  trackerColor,
+  trackerDayText,
+  trackerRangeText,
+} from "@/lib/trackers";
+import {
   EventTrackerEvents,
   EventTrackerMachine,
   EventTrackerStates,
+  draftEntryInput,
+  parseEntryAmount,
   shiftEventDateKey,
   sortRecordableEvents,
   sortRecordedEvents,
+  type EntryDraft,
   type PastEventSelection,
 } from "@/machines/events-machine";
 import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import * as EventDomain from "@mai/event-tracking/domain";
+import * as Trackers from "@mai/event-tracking/trackers";
 import * as NutritionDomain from "@mai/nutrition/domain";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Array, DateTime, Equal, HashMap, Option, Schema } from "effect";
@@ -51,6 +68,7 @@ import {
 const EventsSearchParams = Schema.Struct({
   dateKey: Schema.optionalKey(NutritionDomain.DateKey),
   view: Schema.optionalKey(Schema.Literal("manage")),
+  tracker: Schema.optionalKey(EventDomain.RecordableEventId),
 });
 
 const makeEventTrackerMachine = MachineAtoms.factory(EventTrackerMachine);
@@ -75,6 +93,7 @@ export default function EventsScreen() {
 
   return (
     <EventTrackerRoute
+      openRecordableEventId={search.value.tracker ?? null}
       originDateKey={search.value.dateKey}
       todayDateKey={today.value}
       view={search.value.view}
@@ -83,16 +102,18 @@ export default function EventsScreen() {
 }
 
 function EventTrackerRoute({
+  openRecordableEventId,
   originDateKey,
   todayDateKey,
   view,
 }: {
+  readonly openRecordableEventId: EventDomain.RecordableEventId | null;
   readonly originDateKey: NutritionDomain.DateKey | undefined;
   readonly todayDateKey: EventDomain.DateKey;
   readonly view: "manage" | undefined;
 }) {
   const [snapshot, send, machine] = useMachine(() =>
-    makeEventTrackerMachine({ todayDateKey })
+    makeEventTrackerMachine({ openRecordableEventId, todayDateKey })
   );
   const loadedData = useMachineValue(eventTrackerDataAtom(machine));
   const state = snapshot.state;
@@ -100,7 +121,7 @@ function EventTrackerRoute({
 
   const back: PageBack = managing
     ? {
-        label: "Events",
+        label: "Trackers",
         onPress: () => {
           if (router.canGoBack()) {
             router.back();
@@ -136,12 +157,12 @@ function EventTrackerRoute({
           });
         },
       };
-  const title = managing ? "Manage events" : "Events";
+  const title = managing ? "Manage trackers" : "Trackers";
 
   if (state.path === "Loading") {
     return (
       <Page back={back} title={title}>
-        <LoadingView message="Loading events" />
+        <LoadingView message="Loading trackers" />
       </Page>
     );
   }
@@ -154,7 +175,7 @@ function EventTrackerRoute({
           onRetry={() => {
             send(EventTrackerEvents.Reload());
           }}
-          title="Events unavailable"
+          title="Trackers unavailable"
         />
       </Page>
     );
@@ -210,7 +231,19 @@ function EventTrackerRoute({
             busy={busy}
             editingRecordableEventId={loaded.editingRecordableEventId}
             emojiInput={loaded.emojiInput}
+            kindInput={loaded.kindInput}
             nameInput={loaded.nameInput}
+            onChangeKind={(value) => {
+              send(EventTrackerEvents.ChangeKind({ value }));
+            }}
+            onChangeUnit={(value) => {
+              send(EventTrackerEvents.ChangeUnit({ value }));
+            }}
+            onChangeTapAmount={(value) => {
+              send(EventTrackerEvents.ChangeTapAmount({ value }));
+            }}
+            tapAmountInput={loaded.tapAmountInput}
+            unitInput={loaded.unitInput}
             onArchive={(recordableEventId) => {
               send(
                 EventTrackerEvents.ArchiveRecordableEvent({ recordableEventId })
@@ -252,6 +285,38 @@ function EventTrackerRoute({
             detailDateKey={loaded.detailDateKey}
             detailRecordableEventId={loaded.detailRecordableEventId}
             editingDateKey={loaded.editingDateKey}
+            entryDraft={loaded.entryDraft}
+            focusRecordableEventId={loaded.focusRecordableEventId}
+            onChangeEntryAmount={(value) => {
+              send(EventTrackerEvents.ChangeEntryAmount({ value }));
+            }}
+            onChangeEntryNote={(value) => {
+              send(EventTrackerEvents.ChangeEntryNote({ value }));
+            }}
+            onChangeEntryScore={(value) => {
+              send(EventTrackerEvents.ChangeEntryScore({ value }));
+            }}
+            onCloseEntry={() => {
+              send(EventTrackerEvents.CloseEntry());
+            }}
+            onCloseTracker={() => {
+              send(EventTrackerEvents.CloseTracker());
+            }}
+            onEndPeriod={(recordedEvent) => {
+              send(EventTrackerEvents.EndPeriod({ recordedEvent }));
+            }}
+            onOpenEntry={(recordableEventId) => {
+              send(EventTrackerEvents.OpenEntry({ recordableEventId }));
+            }}
+            onOpenTracker={(recordableEventId) => {
+              send(EventTrackerEvents.OpenTracker({ recordableEventId }));
+            }}
+            onSaveEntry={() => {
+              send(EventTrackerEvents.SaveEntry());
+            }}
+            onToggleEntryOngoing={() => {
+              send(EventTrackerEvents.ToggleEntryOngoing());
+            }}
             loadedStartDateKey={data.loadedStartDateKey}
             loadingOlder={loadingOlder}
             onCloseDayEditor={() => {
@@ -312,6 +377,18 @@ function RecordEventsPanel({
   detailDateKey,
   detailRecordableEventId,
   editingDateKey,
+  entryDraft,
+  focusRecordableEventId,
+  onChangeEntryAmount,
+  onChangeEntryNote,
+  onChangeEntryScore,
+  onCloseEntry,
+  onCloseTracker,
+  onEndPeriod,
+  onOpenEntry,
+  onOpenTracker,
+  onSaveEntry,
+  onToggleEntryOngoing,
   loadedStartDateKey,
   loadingOlder,
   onCloseDayEditor,
@@ -334,6 +411,22 @@ function RecordEventsPanel({
   readonly detailDateKey: EventDomain.DateKey | null;
   readonly detailRecordableEventId: EventDomain.RecordableEventId | null;
   readonly editingDateKey: EventDomain.DateKey | null;
+  readonly entryDraft: EntryDraft | null;
+  readonly focusRecordableEventId: EventDomain.RecordableEventId | null;
+  readonly onChangeEntryAmount: (value: string) => void;
+  readonly onChangeEntryNote: (value: string) => void;
+  readonly onChangeEntryScore: (value: number) => void;
+  readonly onCloseEntry: () => void;
+  readonly onCloseTracker: () => void;
+  readonly onEndPeriod: (recordedEvent: EventDomain.RecordedEvent) => void;
+  readonly onOpenEntry: (
+    recordableEventId: EventDomain.RecordableEventId
+  ) => void;
+  readonly onOpenTracker: (
+    recordableEventId: EventDomain.RecordableEventId
+  ) => void;
+  readonly onSaveEntry: () => void;
+  readonly onToggleEntryOngoing: () => void;
   readonly loadedStartDateKey: EventDomain.DateKey;
   readonly loadingOlder: boolean;
   readonly onCloseDayEditor: () => void;
@@ -371,9 +464,26 @@ function RecordEventsPanel({
         endDateKey: todayDateKey,
         recordedEvents,
         startDateKey: loadedStartDateKey,
+        todayDateKey,
       }),
     [loadedStartDateKey, recordedEvents, todayDateKey]
   );
+  const weekDateKeys = recentDateKeys({ todayDateKey, days: 7 });
+  const monthDateKeys = recentDateKeys({ todayDateKey, days: 30 });
+  const countRecordableEvents = activeRecordableEvents.filter(
+    (recordableEvent) => recordableEvent.kind === "count"
+  );
+  const entryTracker =
+    entryDraft === null
+      ? undefined
+      : recordableEvents.find(
+          (recordableEvent) =>
+            recordableEvent.id === entryDraft.recordableEventId
+        );
+  const focusIndex = activeRecordableEvents.findIndex(
+    (recordableEvent) => recordableEvent.id === focusRecordableEventId
+  );
+  const focusTracker = activeRecordableEvents[focusIndex];
   const detailRecordableEvent =
     detailRecordableEventId === null
       ? undefined
@@ -385,8 +495,11 @@ function RecordEventsPanel({
       ? []
       : recordedEvents.filter(
           (recordedEvent) =>
-            recordedEvent.dateKey === detailDateKey &&
-            recordedEvent.recordableEventId === detailRecordableEventId
+            Trackers.entryCoversDate({
+              entry: recordedEvent,
+              dateKey: detailDateKey,
+              todayDateKey,
+            }) && recordedEvent.recordableEventId === detailRecordableEventId
         );
 
   return (
@@ -396,6 +509,47 @@ function RecordEventsPanel({
         data={timelineDays}
         keyExtractor={(day) => day.dateKey}
         keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={
+          Array.isReadonlyArrayNonEmpty(activeRecordableEvents) ? (
+            <View style={styles.weekPanel}>
+              <Text style={styles.weekHeading}>Last 7 days</Text>
+              {activeRecordableEvents.map((recordableEvent, index) => (
+                <TrackerWeekRow
+                  barColor={trackerColor({ index })}
+                  cells={trackerCells({
+                    dateKeys: weekDateKeys,
+                    entries: recordedEvents,
+                    todayDateKey,
+                    tracker: recordableEvent,
+                  })}
+                  disabled={busy}
+                  divider={index > 0}
+                  key={recordableEvent.id}
+                  onPress={() => {
+                    onOpenTracker(recordableEvent.id);
+                  }}
+                  ongoingNote={
+                    recordedEvents.find(
+                      (entry) =>
+                        entry.recordableEventId === recordableEvent.id &&
+                        entry.ongoing
+                    )?.note ?? null
+                  }
+                  summary={trackerRangeText({
+                    endDateKey: todayDateKey,
+                    entries: recordedEvents,
+                    startDateKey: weekDateKeys[0] ?? todayDateKey,
+                    todayDateKey,
+                    totalDays: 7,
+                    tracker: recordableEvent,
+                  })}
+                  tracker={recordableEvent}
+                />
+              ))}
+              <Text style={styles.weekHeading}>Days</Text>
+            </View>
+          ) : undefined
+        }
         ListFooterComponent={
           <View style={styles.timelineFooter}>
             {loadingOlder ? (
@@ -451,20 +605,93 @@ function RecordEventsPanel({
                 disabled={busy}
                 key={recordableEvent.id}
                 onPress={() => {
-                  onRecordNow(recordableEvent.id);
+                  if (
+                    recordableEvent.kind === "count" &&
+                    recordableEvent.unit === undefined
+                  ) {
+                    onRecordNow(recordableEvent.id);
+                    return;
+                  }
+
+                  onOpenEntry(recordableEvent.id);
                 }}
                 recordableEvent={recordableEvent}
               />
             ))}
           </ScrollView>
         ) : (
-          <Text style={styles.emptyText}>No events yet</Text>
+          <Text style={styles.emptyText}>No trackers yet</Text>
         )}
       </View>
 
+      {entryDraft === null || entryTracker === undefined ? null : (
+        <TrackerEntrySheet
+          busy={busy}
+          draft={entryDraft}
+          key={entryDraft.recordableEventId}
+          onChangeAmount={onChangeEntryAmount}
+          onChangeNote={onChangeEntryNote}
+          onChangeScore={onChangeEntryScore}
+          onClose={onCloseEntry}
+          onSave={onSaveEntry}
+          onToggleOngoing={onToggleEntryOngoing}
+          saveEnabled={Option.isSome(
+            draftEntryInput({
+              draft: entryDraft,
+              recordableEvent: entryTracker,
+              todayDateKey,
+            })
+          )}
+          tracker={entryTracker}
+        />
+      )}
+
+      {focusTracker === undefined ? null : (
+        <TrackerSheet
+          barColor={trackerColor({ index: focusIndex })}
+          busy={busy}
+          cells={trackerCells({
+            dateKeys: monthDateKeys,
+            entries: recordedEvents,
+            todayDateKey,
+            tracker: focusTracker,
+          })}
+          entries={sortRecordedEvents({
+            recordedEvents: recordedEvents.filter(
+              (entry) =>
+                entry.recordableEventId === focusTracker.id &&
+                Trackers.entryLastDateKey({ entry, todayDateKey }) >=
+                  (monthDateKeys[0] ?? todayDateKey)
+            ),
+          })}
+          key={focusTracker.id}
+          onClose={onCloseTracker}
+          onDelete={(entry) => {
+            _confirmRemoveRecording({
+              dateKey: entry.dateKey,
+              onConfirm: () => {
+                onDeleteRecordedEvent(entry.id);
+              },
+              recordableEvent: focusTracker,
+            });
+          }}
+          onEnd={onEndPeriod}
+          summary={trackerRangeText({
+            endDateKey: todayDateKey,
+            entries: recordedEvents,
+            startDateKey: monthDateKeys[0] ?? todayDateKey,
+            todayDateKey,
+            totalDays: 30,
+            tracker: focusTracker,
+          })}
+          todayDateKey={todayDateKey}
+          tracker={focusTracker}
+        />
+      )}
+
       {editingDateKey === null ? null : (
         <DayEventPickerDialog
-          activeRecordableEvents={activeRecordableEvents}
+          activeRecordableEvents={countRecordableEvents}
           busy={busy}
           dateKey={editingDateKey}
           key={editingDateKey}
@@ -489,7 +716,9 @@ function RecordEventsPanel({
           dateKey={detailDateKey}
           onClose={onCloseEventDetails}
           onDelete={onDeleteRecordedEvent}
+          onEnd={onEndPeriod}
           recordableEvent={detailRecordableEvent}
+          todayDateKey={todayDateKey}
           recordedEvents={detailRecordedEvents}
         />
       )}
@@ -549,9 +778,7 @@ const EventTimelineDayRow = memo(
 
     return (
       <Pressable
-        accessibilityLabel={
-          isToday ? dayLabel.full : `Add events to ${dayLabel.full}`
-        }
+        accessibilityLabel={isToday ? dayLabel.full : `Add to ${dayLabel.full}`}
         accessibilityRole="button"
         accessibilityState={{ disabled: dayDisabled }}
         disabled={busy}
@@ -583,10 +810,17 @@ const EventTimelineDayRow = memo(
               const recordableEvent = recordableEvents.find(
                 (candidate) => candidate.id === group.recordableEventId
               );
+              const chipText =
+                recordableEvent === undefined
+                  ? ""
+                  : trackerDayText({
+                      entries: group.recordedEvents,
+                      tracker: recordableEvent,
+                    });
 
               return (
                 <Pressable
-                  accessibilityLabel={`${recordableEvent?.name ?? "Event"}, recorded ${group.recordedEvents.length} ${group.recordedEvents.length === 1 ? "time" : "times"}`}
+                  accessibilityLabel={`${recordableEvent?.name ?? "Tracker"}${chipText === "" ? "" : `, ${chipText}`}`}
                   accessibilityRole="button"
                   disabled={busy}
                   key={group.recordableEventId}
@@ -603,11 +837,19 @@ const EventTimelineDayRow = memo(
                   <Text style={styles.timelineEventEmoji}>
                     {recordableEvent?.emoji ?? "•"}
                   </Text>
-                  {group.recordedEvents.length > 1 ? (
-                    <Text style={styles.timelineEventCountText}>
-                      {group.recordedEvents.length}
+                  {chipText === "" ? null : (
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.timelineEventCountText,
+                        recordableEvent?.kind === "note"
+                          ? styles.timelineEventNote
+                          : null,
+                      ]}
+                    >
+                      {chipText}
                     </Text>
-                  ) : null}
+                  )}
                 </Pressable>
               );
             })
@@ -678,10 +920,10 @@ function DayEventPickerDialog({
             onCommit(recordableEventIds);
           }}
         >
-          {total === 0 ? "Add events" : `Add ${total}`}
+          {total === 0 ? "Add" : `Add ${total}`}
         </Button>
       }
-      dismissLabel="Close event picker"
+      dismissLabel="Close day"
       onDismiss={busy ? null : onClose}
       title={EventTrackerViewModel.formatDateHeading({ dateKey })}
     >
@@ -791,18 +1033,25 @@ function EventDetailsDialog({
   dateKey,
   onClose,
   onDelete,
+  onEnd,
   recordableEvent,
   recordedEvents,
+  todayDateKey,
 }: {
   readonly busy: boolean;
   readonly dateKey: EventDomain.DateKey;
   readonly onClose: () => void;
   readonly onDelete: (recordedEventId: EventDomain.RecordedEventId) => void;
+  readonly onEnd: (recordedEvent: EventDomain.RecordedEvent) => void;
   readonly recordableEvent: EventDomain.RecordableEvent;
   readonly recordedEvents: readonly EventDomain.RecordedEvent[];
+  readonly todayDateKey: EventDomain.DateKey;
 }) {
   const [onlyRecordedEvent] = recordedEvents;
-  const single = recordedEvents.length === 1 && onlyRecordedEvent !== undefined;
+  const single =
+    recordedEvents.length === 1 &&
+    onlyRecordedEvent !== undefined &&
+    !onlyRecordedEvent.ongoing;
 
   return (
     <Sheet
@@ -833,15 +1082,29 @@ function EventDetailsDialog({
       <ScrollView style={styles.dialogScroll}>
         {recordedEvents.map((recordedEvent, index) => (
           <Row
-            detail={
-              EventTrackerViewModel.formatOccurrenceTime({ recordedEvent }) ??
-              "No exact time"
-            }
+            detail={EventTrackerViewModel.entryDetail({
+              recordedEvent,
+              todayDateKey,
+            })}
+            detailLines={4}
             divider={index > 0}
             key={recordedEvent.id}
-            title={`Recording ${index + 1}`}
+            title={EventTrackerViewModel.entryTitle({
+              index,
+              recordableEvent,
+              recordedEvent,
+            })}
             trailing={
-              single ? undefined : (
+              recordedEvent.ongoing ? (
+                <TextAction
+                  disabled={busy}
+                  label="End"
+                  onPress={() => {
+                    onEnd(recordedEvent);
+                  }}
+                  tone="accent"
+                />
+              ) : single ? undefined : (
                 <TextAction
                   accessibilityLabel={`Remove recording ${index + 1} of ${recordableEvent.name}`}
                   disabled={busy}
@@ -877,7 +1140,7 @@ function _confirmRemoveRecording({
   readonly recordableEvent: EventDomain.RecordableEvent;
 }) {
   Alert.alert(
-    "Remove this recording?",
+    "Remove this entry?",
     `${recordableEvent.emoji} ${recordableEvent.name} will be removed from ${EventTrackerViewModel.formatDateHeading({ dateKey })}.`,
     [
       { style: "cancel", text: "Cancel" },
@@ -890,7 +1153,13 @@ function ManageEventsPanel({
   busy,
   editingRecordableEventId,
   emojiInput,
+  kindInput,
   nameInput,
+  onChangeKind,
+  onChangeUnit,
+  onChangeTapAmount,
+  tapAmountInput,
+  unitInput,
   onArchive,
   onBeginCreate,
   onCancelEdit,
@@ -904,7 +1173,13 @@ function ManageEventsPanel({
   readonly busy: boolean;
   readonly editingRecordableEventId: EventDomain.RecordableEventId | null;
   readonly emojiInput: string;
+  readonly kindInput: EventDomain.TrackerKind;
   readonly nameInput: string;
+  readonly onChangeKind: (value: EventDomain.TrackerKind) => void;
+  readonly onChangeUnit: (value: string) => void;
+  readonly onChangeTapAmount: (value: string) => void;
+  readonly tapAmountInput: string;
+  readonly unitInput: string;
   readonly onArchive: (
     recordableEventId: EventDomain.RecordableEventId
   ) => void;
@@ -932,6 +1207,12 @@ function ManageEventsPanel({
   const emojiValid = Option.isSome(
     Schema.decodeOption(EventDomain.EventEmoji)(emojiInput)
   );
+  const unitValid =
+    unitInput.trim() === "" ||
+    Option.isSome(Schema.decodeOption(EventDomain.TrackerUnit)(unitInput));
+  const tapAmountValid =
+    tapAmountInput.trim() === "" ||
+    Option.isSome(parseEntryAmount(tapAmountInput));
   const editing = editingRecordableEventId !== null;
 
   return (
@@ -947,7 +1228,7 @@ function ManageEventsPanel({
             />
           ) : undefined
         }
-        title={editing ? "Edit event" : "New event"}
+        title={editing ? "Edit tracker" : "New tracker"}
       >
         <View style={styles.formStack}>
           <View style={styles.formRow}>
@@ -970,11 +1251,49 @@ function ManageEventsPanel({
               editable={!busy}
               label="Name"
               onChangeText={onChangeName}
-              placeholder="Morning walk"
+              placeholder="Stretching"
               style={styles.nameField}
               value={nameInput}
             />
           </View>
+          {editing ? null : (
+            <SegmentedControl
+              accessibilityRole="radiogroup"
+              disabled={busy}
+              onSelect={onChangeKind}
+              options={[
+                { label: "Count", value: "count" },
+                { label: "Score 1–5", value: "score" },
+                { label: "Note", value: "note" },
+              ]}
+              selected={kindInput}
+            />
+          )}
+          {kindInput === "count" ? (
+            <Field
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!busy}
+              error={unitValid ? undefined : "At most 16 characters"}
+              helperText="Leave empty to count taps. min shows as hours."
+              label="Unit"
+              onChangeText={onChangeUnit}
+              placeholder="cups, km, min"
+              value={unitInput}
+            />
+          ) : null}
+          {kindInput === "count" && unitInput.trim() !== "" ? (
+            <Field
+              editable={!busy}
+              error={tapAmountValid ? undefined : "A number above 0"}
+              helperText="A tap on Today adds this. Leave empty to open the tracker instead."
+              keyboardType="decimal-pad"
+              label="Tap adds"
+              onChangeText={onChangeTapAmount}
+              placeholder="0.25"
+              value={tapAmountInput}
+            />
+          ) : null}
           <View style={styles.formActions}>
             {editing ? (
               <Button
@@ -987,12 +1306,18 @@ function ManageEventsPanel({
               </Button>
             ) : null}
             <Button
-              disabled={busy || !nameValid || !emojiValid}
+              disabled={
+                busy ||
+                !nameValid ||
+                !emojiValid ||
+                !unitValid ||
+                !tapAmountValid
+              }
               icon={editing ? Save : Plus}
               onPress={onSave}
               style={styles.formAction}
             >
-              {editing ? "Save changes" : "Add event"}
+              {editing ? "Save changes" : "Add tracker"}
             </Button>
           </View>
         </View>
@@ -1000,7 +1325,7 @@ function ManageEventsPanel({
 
       <Group lined title="Active">
         {!Array.isReadonlyArrayNonEmpty(activeRecordableEvents) ? (
-          <Text style={styles.emptyText}>No active events</Text>
+          <Text style={styles.emptyText}>No active trackers</Text>
         ) : (
           <View>
             {activeRecordableEvents.map((recordableEvent, index) => (
@@ -1028,7 +1353,7 @@ function ManageEventsPanel({
 
       <Group lined title="Archived">
         {!Array.isReadonlyArrayNonEmpty(archivedRecordableEvents) ? (
-          <Text style={styles.emptyText}>No archived events</Text>
+          <Text style={styles.emptyText}>No archived trackers</Text>
         ) : (
           <View>
             {archivedRecordableEvents.map((recordableEvent, index) => (
@@ -1086,6 +1411,7 @@ function RecordableEventRow({
       leading={
         <Text style={styles.definitionEmoji}>{recordableEvent.emoji}</Text>
       }
+      detail={EventTrackerViewModel.kindDetail({ recordableEvent })}
       onPress={onEdit}
       title={recordableEvent.name}
       titleColor={selected ? color.accent : undefined}
@@ -1104,6 +1430,61 @@ function RecordableEventRow({
 }
 
 const EventTrackerViewModel = {
+  entryDetail({
+    recordedEvent,
+    todayDateKey,
+  }: {
+    readonly recordedEvent: EventDomain.RecordedEvent;
+    readonly todayDateKey: EventDomain.DateKey;
+  }) {
+    const time = EventTrackerViewModel.formatOccurrenceTime({ recordedEvent });
+    const last = Trackers.entryLastDateKey({
+      entry: recordedEvent,
+      todayDateKey,
+    });
+    const span = recordedEvent.ongoing
+      ? `Since ${EventTrackerViewModel.formatShortDate({ dateKey: recordedEvent.dateKey })}`
+      : last === recordedEvent.dateKey
+        ? time
+        : `${EventTrackerViewModel.formatShortDate({ dateKey: recordedEvent.dateKey })} – ${EventTrackerViewModel.formatShortDate({ dateKey: last })}`;
+
+    return [span, recordedEvent.note ?? null]
+      .filter((part) => part !== null && part !== "")
+      .join("\n");
+  },
+  entryTitle({
+    index,
+    recordableEvent,
+    recordedEvent,
+  }: {
+    readonly index: number;
+    readonly recordableEvent: EventDomain.RecordableEvent;
+    readonly recordedEvent: EventDomain.RecordedEvent;
+  }) {
+    const value = Trackers.formatEntryValue({
+      entry: recordedEvent,
+      tracker: recordableEvent,
+    });
+
+    return value === "" ? `Entry ${index + 1}` : value;
+  },
+  kindDetail({
+    recordableEvent,
+  }: {
+    readonly recordableEvent: EventDomain.RecordableEvent;
+  }) {
+    if (recordableEvent.kind === "score") {
+      return "Score 1–5";
+    }
+
+    if (recordableEvent.kind === "note") {
+      return "Note";
+    }
+
+    return recordableEvent.unit === undefined
+      ? "Count"
+      : `Count in ${recordableEvent.unit}`;
+  },
   dateFromDateKey({ dateKey }: { readonly dateKey: EventDomain.DateKey }) {
     const [yearString, monthString, dayString] = dateKey.split("-");
 
@@ -1203,22 +1584,34 @@ const EventTrackerViewModel = {
     endDateKey,
     recordedEvents,
     startDateKey,
+    todayDateKey,
   }: {
     readonly endDateKey: EventDomain.DateKey;
     readonly recordedEvents: readonly EventDomain.RecordedEvent[];
     readonly startDateKey: EventDomain.DateKey;
+    readonly todayDateKey: EventDomain.DateKey;
   }): readonly EventTimelineDay[] {
     const recordedEventsByDate = recordedEvents.reduce(
       (eventsByDate, recordedEvent) =>
-        HashMap.modifyAt(
-          eventsByDate,
-          recordedEvent.dateKey,
-          Option.match({
-            onNone: () => Option.some([recordedEvent]),
-            onSome: (dayEvents) => Option.some([...dayEvents, recordedEvent]),
-          })
+        Trackers.entryDateKeysInRange({
+          entry: recordedEvent,
+          startDateKey,
+          endDateKey,
+          todayDateKey,
+        }).reduce(
+          (byDate, dateKey) =>
+            HashMap.modifyAt(
+              byDate,
+              dateKey,
+              Option.match({
+                onNone: () => Option.some([recordedEvent]),
+                onSome: (dayEvents) =>
+                  Option.some([...dayEvents, recordedEvent]),
+              })
+            ),
+          eventsByDate
         ),
-      HashMap.empty<EventDomain.DateKey, readonly EventDomain.RecordedEvent[]>()
+      HashMap.empty<string, readonly EventDomain.RecordedEvent[]>()
     );
 
     const days: EventTimelineDay[] = [];
@@ -1251,22 +1644,26 @@ const EventTrackerViewModel = {
   },
   pendingMessage({ path }: { readonly path: string }) {
     if (path === "Loaded.RecordingNow") {
-      return "Recording event";
+      return "Saving";
     }
 
     if (path === "Loaded.RecordingPastEvents") {
-      return "Recording past events";
+      return "Saving";
     }
 
     if (path === "Loaded.DeletingRecordedEvent") {
-      return "Deleting recorded event";
+      return "Removing";
+    }
+
+    if (path === "Loaded.EndingPeriod") {
+      return "Ending";
     }
 
     if (path === "Loaded.SavingRecordableEvent") {
-      return "Saving event";
+      return "Saving tracker";
     }
 
-    return "Updating event";
+    return "Updating tracker";
   },
 };
 
@@ -1354,6 +1751,22 @@ const styles = StyleSheet.create({
     ...textStyle.caption,
     color: color.text,
     fontWeight: textStyle.bodyStrong.fontWeight,
+  },
+  timelineEventNote: {
+    maxWidth: 150,
+    fontWeight: textStyle.caption.fontWeight,
+    color: color.textMuted,
+  },
+  weekPanel: {
+    paddingTop: spacing.sm,
+  },
+  weekHeading: {
+    ...textStyle.micro,
+    color: color.textSubtle,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+    marginTop: spacing.lg,
+    marginBottom: spacing.xs,
   },
   timelineFooter: {
     minHeight: layout.rowHeight,

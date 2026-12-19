@@ -3,7 +3,6 @@ import { CurrentCaller } from "@mai/api/caller";
 import { ToolRefused } from "@mai/api/mcp/errors";
 import type { ToolRefusalReason } from "@mai/api/mcp/errors";
 import {
-  AddedWater,
   ChangedEntry,
   CreatedFood,
   DayView,
@@ -11,7 +10,6 @@ import {
   PeriodSummaryView,
   ReadTools,
   RecentActivity,
-  RecordedEvent,
   RepeatableMeals,
   SavedWeight,
   SearchFoods,
@@ -42,14 +40,12 @@ import { NutrientNames, makeNutrientTarget } from "@mai/nutrition/reporting";
 import type { NutrientName } from "@mai/nutrition/reporting";
 import { BodyWeightReports } from "@mai/nutrition/services/body-weight-reports";
 import { BodyWeights } from "@mai/nutrition/services/body-weights";
-import {
-  ChangedWaterServings,
-  DailyLogs,
-} from "@mai/nutrition/services/daily-logs";
+import { DailyLogs } from "@mai/nutrition/services/daily-logs";
 import { Foods } from "@mai/nutrition/services/foods";
 import {
   CopiedMealEntries,
   CreatedMealEntry,
+  RevisedMealEntry,
   MealEntries,
 } from "@mai/nutrition/services/meal-entries";
 import { NutritionReports } from "@mai/nutrition/services/nutrition-reports";
@@ -72,10 +68,15 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 import { Activities } from "../services/activity.ts";
 import { Secrets } from "../services/secrets.ts";
 import { Writes } from "../services/writes.ts";
-import { activityText, actorText, waterLitres } from "./activity-text.ts";
+import { activityText, actorText } from "./activity-text.ts";
 import { toolAnswer } from "./answers.ts";
 import { OwnerDay, refuse } from "./owner-day.ts";
 import { planReadTools, planWriteTools } from "./plans.ts";
+import {
+  trackerDayEntries,
+  trackerReadTools,
+  trackerWriteTools,
+} from "./trackers.ts";
 import {
   describeMaintenance,
   maintenanceRefusalText,
@@ -107,7 +108,6 @@ const MaxOneOffEnergyKcal = 10000;
 const MaxOneOffGrams = 1000;
 const MinWeightKilograms = 20;
 const MaxWeightKilograms = 400;
-const MaxWaterServings = 20;
 const MaxPeriodDays = 366;
 
 const Weekdays: readonly string[] = [
@@ -150,14 +150,6 @@ const RefusalByTag: Record<
     reason: "no-meal-plan",
     message:
       "The owner has no meal plan yet, so nothing can be logged. Ask them to create one in the Mai app.",
-  },
-  RecordableEventArchived: {
-    reason: "unknown-event",
-    message: "That event is archived. get_day lists the events in use.",
-  },
-  RecordedEventDateNotInPast: {
-    reason: "invalid-date",
-    message: "That day is not in the past.",
   },
   ActivityNotFound: {
     reason: "unknown-activity",
@@ -272,7 +264,6 @@ const _services = Effect.gen(function* () {
   const dailyLogs = yield* DailyLogs;
   const store = yield* NutritionStore;
   const ownerDay = yield* OwnerDay;
-  const recordableEvents = yield* RecordableEvents;
 
   const answer =
     <A, I>(success: Schema.Codec<A, I>) =>
@@ -314,6 +305,7 @@ const _services = Effect.gen(function* () {
       return caller.kind === "session"
         ? []
         : yield* ownedEntryIds({
+            table: "meal_entries",
             callerId: caller.id,
             entryIds: entries.map((entry) => entry.id),
           });
@@ -512,6 +504,7 @@ const _services = Effect.gen(function* () {
     readonly prepared: PreparedEntry;
     readonly dateKey: DateKey;
     readonly mealId: string;
+    readonly eatenAt: number | undefined;
   }) =>
     _refusals(
       Effect.gen(function* (): Effect.fn.Return<MealEntry, unknown> {
@@ -524,6 +517,7 @@ const _services = Effect.gen(function* () {
               foodId: prepared.food.id,
               quantity: prepared.quantity,
               quantityAccuracy: prepared.entry.amountAccuracy,
+              eatenAt: options.eatenAt,
             },
           });
           return created.mealEntry;
@@ -536,6 +530,7 @@ const _services = Effect.gen(function* () {
             amountDescription: prepared.amountDescription,
             note: prepared.note,
             nutrients: prepared.nutrients,
+            eatenAt: options.eatenAt,
           },
         });
         return created.mealEntry;
@@ -559,9 +554,11 @@ const _services = Effect.gen(function* () {
       );
       const dayBreakdown = totalsOf(day);
       const recordedFoods = yield* foodsFor(options.recorded);
+      const timeOf = yield* ownerDay.localTime;
       const recorded = options.recorded.map((entry) =>
-        entryView({ entry, foods: recordedFoods, own: true })
+        entryView({ entry, foods: recordedFoods, own: true, timeOf })
       );
+      const eatenAt = recorded.find((entry) => entry.time !== null)?.time;
       const recordedTotals = nutrientsOf(
         totalsOf({ entries: options.recorded, foods: recordedFoods })
       );
@@ -580,7 +577,7 @@ const _services = Effect.gen(function* () {
         targets: targetsOf({ plan: options.plan, breakdown: dayBreakdown }),
         activityId: options.activityId,
         replayed: false,
-        summary: `${options.verb} ${recorded.length} ${recorded.length === 1 ? "item" : "items"} (${_kcal(recordedTotals.energyKcal)}) in ${options.mealName} on ${options.dateKey}${options.resolvedFrom === "time-of-day" ? `, chosen from the time of day` : ""}${estimatedCount > 0 ? `; ${estimatedCount} marked estimated` : ""}. To reverse it, call undo with activityId ${options.activityId}.`,
+        summary: `${options.verb} ${recorded.length} ${recorded.length === 1 ? "item" : "items"} (${_kcal(recordedTotals.energyKcal)}) in ${options.mealName} on ${options.dateKey}${eatenAt === undefined ? "" : `, eaten at ${eatenAt}`}${options.resolvedFrom === "time-of-day" ? `, the meal chosen from the time of day` : ""}${estimatedCount > 0 ? `; ${estimatedCount} marked estimated` : ""}. To reverse it, call undo with activityId ${options.activityId}.`,
       };
     });
 
@@ -603,10 +600,12 @@ const _services = Effect.gen(function* () {
       const mealName =
         plan.meals.find((meal) => meal.id === options.entry.mealId)?.name ??
         options.entry.mealId;
+      const timeOf = yield* ownerDay.localTime;
       const view = entryView({
         entry: options.entry,
         foods: involvedFoods,
         own: true,
+        timeOf,
       });
       return {
         date: dateKey,
@@ -619,12 +618,13 @@ const _services = Effect.gen(function* () {
                 entry: options.previous,
                 foods: involvedFoods,
                 own: true,
+                timeOf,
               }),
         dayTotals: nutrientsOf(breakdown),
         targets: targetsOf({ plan, breakdown }),
         activityId: options.activityId,
         replayed: false,
-        summary: `${options.verb} ${view.name} (${view.amount}) in ${mealName} on ${dateKey}. The day is now at ${_kcal(nutrientsOf(breakdown).energyKcal)}. To reverse it, call undo with activityId ${options.activityId}.`,
+        summary: `${options.verb} ${view.name} (${view.amount}${view.time === null ? "" : `, eaten at ${view.time}`}) in ${mealName} on ${dateKey}. The day is now at ${_kcal(nutrientsOf(breakdown).energyKcal)}. To reverse it, call undo with activityId ${options.activityId}.`,
       };
     });
 
@@ -656,31 +656,6 @@ const _services = Effect.gen(function* () {
       return entry;
     });
 
-  const recordableByName = (name: string) =>
-    Effect.gen(function* () {
-      const all = yield* recordableEvents.list().pipe(Effect.orDie);
-      const active = all.filter((event) => event.archivedAt === undefined);
-      const wanted = normalizeText(name);
-      return yield* Option.match(
-        Array.findFirst(
-          active,
-          (event) => event.id === name || normalizeText(event.name) === wanted
-        ),
-        {
-          onNone: () =>
-            Effect.fail(
-              refuse({
-                reason: "unknown-event",
-                message: Array.isReadonlyArrayNonEmpty(active)
-                  ? `The owner does not track "${name}". Tracked events: ${active.map((event) => event.name).join(", ")}.`
-                  : "The owner tracks no events yet.",
-              })
-            ),
-          onSome: Effect.succeed,
-        }
-      );
-    });
-
   return {
     answer,
     openPlan,
@@ -694,7 +669,6 @@ const _services = Effect.gen(function* () {
     changedEntry,
     ownEntry,
     catalogQuantity,
-    recordableByName,
     findFood,
   };
 });
@@ -706,8 +680,6 @@ export const ReadToolsLayer = ReadTools.toLayer(
     const services = yield* _services;
     const ownerDay = yield* OwnerDay;
     const bodyWeights = yield* BodyWeights;
-    const recordedEvents = yield* RecordedEvents;
-    const recordableEvents = yield* RecordableEvents;
     const nutritionReports = yield* NutritionReports;
     const bodyWeightReports = yield* BodyWeightReports;
     const mealEntries = yield* MealEntries;
@@ -715,6 +687,8 @@ export const ReadToolsLayer = ReadTools.toLayer(
     const sql = yield* SqlClient.SqlClient;
     const { answer } = services;
     const planTools = yield* planReadTools(services);
+    const trackerTools = yield* trackerReadTools(services);
+    const dayTrackerEntries = yield* trackerDayEntries(services);
 
     const resolveRange = (options: {
       readonly period: string;
@@ -794,6 +768,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
 
     return {
       ...planTools,
+      ...trackerTools,
       search_foods: ({ query, limit }) =>
         answer(SearchFoods.successSchema)(
           Effect.gen(function* () {
@@ -823,10 +798,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
               const weight = yield* bodyWeights.findByDate({
                 input: { dateKey },
               });
-              const recorded = yield* recordedEvents.listRange({
-                input: { startDateKey: dateKey, endDateKey: dateKey },
-              });
-              const eventTypes = yield* recordableEvents.list();
+              const trackerEntries = yield* dayTrackerEntries(dateKey);
               const weekday = yield* dateKeyIsoWeekday({ dateKey });
               return {
                 date: dateKey,
@@ -837,31 +809,19 @@ export const ReadToolsLayer = ReadTools.toLayer(
                     ? day.dailyLog.mode
                     : ("not-recorded" as const),
                 planName: plan.name,
-                meals: mealViews({ plan, entries, foods, owned }),
+                meals: mealViews({
+                  plan,
+                  entries,
+                  foods,
+                  owned,
+                  timeOf: yield* ownerDay.localTime,
+                }),
                 totals: nutrientsOf(breakdown),
                 estimatedEnergyKcal: Math.round(breakdown.estimated.energyKcal),
                 targets: targetsOf({ plan, breakdown }),
                 weightKilograms:
                   weight === null ? null : weight.weightKilograms,
-                waterLitres:
-                  day._tag === "OpenedDay" &&
-                  day.dailyLog.waterServings !== null
-                    ? waterLitres(day.dailyLog.waterServings)
-                    : null,
-                events: recorded.flatMap((event) =>
-                  Option.toArray(
-                    Option.map(
-                      Array.findFirst(
-                        eventTypes,
-                        (type) => type.id === event.recordableEventId
-                      ),
-                      (type) => type.name
-                    )
-                  )
-                ),
-                eventTypes: eventTypes
-                  .filter((type) => type.archivedAt === undefined)
-                  .map((type) => type.name),
+                trackerEntries,
               };
             })
           )
@@ -976,12 +936,18 @@ export const ReadToolsLayer = ReadTools.toLayer(
               const suggestions = yield* mealEntries.listRepeatSuggestions({
                 input: { dateKey, planId: plan.id },
               });
+              const timeOf = yield* ownerDay.localTime;
               const describe = (entries: readonly MealEntry[]) =>
                 Effect.gen(function* () {
                   const foods = yield* services.foodsFor(entries);
                   return {
                     items: entries.map((entry) => {
-                      const view = entryView({ entry, foods, own: false });
+                      const view = entryView({
+                        entry,
+                        foods,
+                        own: false,
+                        timeOf,
+                      });
                       return `${view.name}, ${view.amount}`;
                     }),
                     energyKcal: nutrientsOf(totalsOf({ entries, foods }))
@@ -1065,18 +1031,18 @@ export const WriteToolsLayer = WriteTools.toLayer(
     const services = yield* _services;
     const ownerDay = yield* OwnerDay;
     const mealEntries = yield* MealEntries;
-    const dailyLogs = yield* DailyLogs;
     const bodyWeights = yield* BodyWeights;
-    const recordedEvents = yield* RecordedEvents;
     const foods = yield* Foods;
     const activityLog = yield* ActivityLog;
     const activities = yield* Activities;
     const sql = yield* SqlClient.SqlClient;
     const { answer } = services;
     const planTools = yield* planWriteTools(services);
+    const trackerTools = yield* trackerWriteTools(services);
 
     return {
       ...planTools,
+      ...trackerTools,
       log_meal: (params) =>
         answer(LoggedMeal)(
           Effect.gen(function* () {
@@ -1091,14 +1057,18 @@ export const WriteToolsLayer = WriteTools.toLayer(
             }
             const dateKey = yield* ownerDay.resolveDate({
               date: params.date,
-              allowFuture: false,
+              allowFuture: true,
             });
             const { plan } = yield* services.openPlan(dateKey);
+            const eaten = yield* ownerDay.resolveTime({
+              dateKey,
+              time: params.time,
+            });
             const resolved = yield* ownerDay.resolveMeal({
               plan,
               dateKey,
               meal: params.meal,
-              time: params.time,
+              minutes: Option.getOrUndefined(eaten)?.minutes,
             });
             const prepared = yield* Effect.forEach(
               params.entries,
@@ -1114,6 +1084,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   prepared: entry,
                   dateKey,
                   mealId: resolved.meal.id,
+                  eatenAt: Option.getOrUndefined(eaten)?.millis,
                 })
               ).pipe(
                 Effect.map((created) =>
@@ -1162,14 +1133,18 @@ export const WriteToolsLayer = WriteTools.toLayer(
             }
             const dateKey = yield* ownerDay.resolveDate({
               date: params.date,
-              allowFuture: false,
+              allowFuture: true,
             });
             const { plan } = yield* services.openPlan(dateKey);
+            const eaten = yield* ownerDay.resolveTime({
+              dateKey,
+              time: params.time,
+            });
             const resolved = yield* ownerDay.resolveMeal({
               plan,
               dateKey,
               meal: params.meal ?? fromMeal.name,
-              time: undefined,
+              minutes: undefined,
             });
             const mealEntryIds = sourceEntries.map((entry) => entry.id);
             return yield* runToolWrite({
@@ -1180,7 +1155,12 @@ export const WriteToolsLayer = WriteTools.toLayer(
               success: LoggedMeal,
               write: _refusals(
                 mealEntries.copyToMeal({
-                  input: { dateKey, mealId: resolved.meal.id, mealEntryIds },
+                  input: {
+                    dateKey,
+                    mealId: resolved.meal.id,
+                    mealEntryIds,
+                    eatenAt: Option.getOrUndefined(eaten)?.millis,
+                  },
                 })
               ),
               respond: ({ result, activityId }) =>
@@ -1229,99 +1209,6 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   activityId,
                   replayed: false,
                   summary: `Recorded ${kilograms} kg on ${dateKey}. To reverse it, call undo with activityId ${activityId}.`,
-                }),
-            });
-          })
-        ),
-      add_water: (params) =>
-        answer(AddedWater)(
-          Effect.gen(function* () {
-            const servings = Math.round(params.litres * 4);
-            if (
-              !Number.isFinite(params.litres) ||
-              Math.abs(servings - params.litres * 4) > 1e-9 ||
-              servings < 1 ||
-              servings > MaxWaterServings
-            ) {
-              return yield* refuse({
-                reason: "amount-out-of-range",
-                message: `litres must be from 0.25 to ${waterLitres(MaxWaterServings)}, in steps of 0.25 litres (250 ml, the step the Mai app counts); got ${params.litres}.`,
-              });
-            }
-            const dateKey = yield* ownerDay.resolveDate({
-              date: params.date,
-              allowFuture: false,
-            });
-            return yield* runToolWrite({
-              tool: "add_water",
-              idempotencyKey: params.idempotencyKey,
-              params,
-              success: AddedWater,
-              write: _refusals(
-                Effect.gen(function* () {
-                  const { day } = yield* services.openPlan(dateKey);
-                  const current =
-                    day._tag === "OpenedDay"
-                      ? (day.dailyLog.waterServings ?? 0)
-                      : 0;
-                  return yield* dailyLogs.setWaterServings({
-                    input: {
-                      dateKey,
-                      waterServings: current + servings,
-                    },
-                  });
-                })
-              ),
-              respond: ({ result, activityId }) => {
-                const total = waterLitres(
-                  result instanceof ChangedWaterServings
-                    ? (result.dailyLog.waterServings ?? servings)
-                    : servings
-                );
-                return Effect.succeed({
-                  date: dateKey,
-                  addedLitres: waterLitres(servings),
-                  waterLitres: total,
-                  activityId,
-                  replayed: false,
-                  summary: `Added ${waterLitres(servings)} litres of water on ${dateKey}; the day is at ${total} litres. To reverse it, call undo with activityId ${activityId}.`,
-                });
-              },
-            });
-          })
-        ),
-      record_event: (params) =>
-        answer(RecordedEvent)(
-          Effect.gen(function* () {
-            const owner = yield* ownerDay.now;
-            const dateKey = yield* ownerDay.resolveDate({
-              date: params.date,
-              allowFuture: false,
-            });
-            const event = yield* services.recordableByName(params.event);
-            return yield* runToolWrite({
-              tool: "record_event",
-              idempotencyKey: params.idempotencyKey,
-              params,
-              success: RecordedEvent,
-              write: _refusals(
-                Effect.gen(function* () {
-                  return dateKey === owner.todayDateKey
-                    ? yield* recordedEvents.recordNow({
-                        input: { recordableEventId: event.id },
-                      })
-                    : yield* recordedEvents.recordOnPastDay({
-                        input: { recordableEventId: event.id, dateKey },
-                      });
-                })
-              ),
-              respond: ({ activityId }) =>
-                Effect.succeed({
-                  date: dateKey,
-                  event: event.name,
-                  activityId,
-                  replayed: false,
-                  summary: `Recorded ${event.name} on ${dateKey}. To reverse it, call undo with activityId ${activityId}.`,
                 }),
             });
           })
@@ -1478,103 +1365,147 @@ export const WriteToolsLayer = WriteTools.toLayer(
         answer(ChangedEntry)(
           Effect.gen(function* () {
             const entry = yield* services.ownEntry(params.entryId);
+            const timeInput = (params.time ?? "").trim().toLowerCase();
+            const newTime =
+              timeInput === ""
+                ? undefined
+                : timeInput === "unknown"
+                  ? null
+                  : Option.getOrNull(
+                      Option.map(
+                        yield* ownerDay.resolveTime({
+                          dateKey: entry.dateKey,
+                          time: timeInput,
+                        }),
+                        (eaten) => eaten.millis
+                      )
+                    );
             const amountGiven =
               params.grams !== undefined ||
               params.milliliters !== undefined ||
               params.portion !== undefined;
-            if (entry.kind === "catalog") {
-              if (!amountGiven) {
-                return yield* refuse({
-                  reason: "invalid-input",
-                  message:
-                    "Give the new amount as grams, milliliters or portion (with count), and amountAccuracy.",
-                });
-              }
-              if (params.amountAccuracy === undefined) {
-                return yield* refuse({
-                  reason: "invalid-input",
-                  message:
-                    "Say whether the new amount is measured or estimated with amountAccuracy.",
-                });
-              }
-              const food = yield* services.findFood(entry.foodId);
-              const quantity = yield* services.catalogQuantity({
-                food,
-                input: params,
-              });
-              return yield* runToolWrite({
-                tool: "edit_entry",
-                idempotencyKey: params.idempotencyKey,
-                params,
-                success: ChangedEntry,
-                write: _refusals(
-                  mealEntries.revise({
-                    input: {
-                      mealEntryId: entry.id,
-                      quantity,
-                      quantityAccuracy: params.amountAccuracy,
-                    },
-                  })
-                ),
-                respond: ({ result, activityId }) =>
-                  services.changedEntry({
-                    entry: result.mealEntry,
-                    previous: result.previousMealEntry,
-                    activityId,
-                    verb: "Changed",
-                  }),
-              });
-            }
-            const nutrientGiven = NutrientNames.some(
-              (name) => params[name] !== undefined
-            );
-            if (nutrientGiven && params.nutrientAccuracy === undefined) {
+            const oneOffGiven =
+              params.name !== undefined ||
+              params.amountDescription !== undefined ||
+              NutrientNames.some((name) => params[name] !== undefined);
+            const changesEntry =
+              entry.kind === "catalog" ? amountGiven : oneOffGiven;
+            if (!changesEntry && newTime === undefined) {
               return yield* refuse({
                 reason: "invalid-input",
                 message:
-                  "Say whether the new values are recorded or estimated with nutrientAccuracy.",
+                  entry.kind === "catalog"
+                    ? "Give the new amount as grams, milliliters or portion (with count), and amountAccuracy, or the new time."
+                    : "Give the new name, amountDescription or values, or the new time.",
               });
             }
-            const given = yield* _oneOffValues(params);
-            const estimated = params.nutrientAccuracy === "estimated";
-            const nutrient = (field: NutrientName) => {
-              const value = given[field];
-              return value === undefined
-                ? entry.nutrients[field]
-                : nutrientValue({ value, estimated });
-            };
-            const name = (params.name ?? entry.name).trim();
-            if (name === "" || name.length > 120) {
-              return yield* refuse({
-                reason: "invalid-input",
-                message: "The name must have 1 to 120 characters.",
-              });
-            }
+            const revise = yield* !changesEntry
+              ? Effect.succeed<Effect.Effect<MealEntry, unknown>>(
+                  Effect.succeed(entry)
+                )
+              : entry.kind === "catalog"
+                ? Effect.gen(function* (): Effect.fn.Return<
+                    Effect.Effect<MealEntry, unknown>,
+                    ToolRefused
+                  > {
+                    if (params.amountAccuracy === undefined) {
+                      return yield* refuse({
+                        reason: "invalid-input",
+                        message:
+                          "Say whether the new amount is measured or estimated with amountAccuracy.",
+                      });
+                    }
+                    const food = yield* services.findFood(entry.foodId);
+                    const quantity = yield* services.catalogQuantity({
+                      food,
+                      input: params,
+                    });
+                    const accuracy = params.amountAccuracy;
+                    return Effect.map(
+                      mealEntries.revise({
+                        input: {
+                          mealEntryId: entry.id,
+                          quantity,
+                          quantityAccuracy: accuracy,
+                        },
+                      }),
+                      (result): MealEntry => result.mealEntry
+                    );
+                  })
+                : Effect.gen(function* (): Effect.fn.Return<
+                    Effect.Effect<MealEntry, unknown>,
+                    ToolRefused
+                  > {
+                    const nutrientGiven = NutrientNames.some(
+                      (name) => params[name] !== undefined
+                    );
+                    if (
+                      nutrientGiven &&
+                      params.nutrientAccuracy === undefined
+                    ) {
+                      return yield* refuse({
+                        reason: "invalid-input",
+                        message:
+                          "Say whether the new values are recorded or estimated with nutrientAccuracy.",
+                      });
+                    }
+                    const given = yield* _oneOffValues(params);
+                    const estimated = params.nutrientAccuracy === "estimated";
+                    const nutrient = (field: NutrientName) => {
+                      const value = given[field];
+                      return value === undefined
+                        ? entry.nutrients[field]
+                        : nutrientValue({ value, estimated });
+                    };
+                    const name = (params.name ?? entry.name).trim();
+                    if (name === "" || name.length > 120) {
+                      return yield* refuse({
+                        reason: "invalid-input",
+                        message: "The name must have 1 to 120 characters.",
+                      });
+                    }
+                    return Effect.map(
+                      mealEntries.reviseOneOff({
+                        input: {
+                          mealEntryId: entry.id,
+                          name,
+                          amountDescription: (
+                            params.amountDescription ?? entry.amountDescription
+                          ).slice(0, 120),
+                          note: entry.note,
+                          nutrients: {
+                            energyKcal: nutrient("energyKcal"),
+                            proteinGrams: nutrient("proteinGrams"),
+                            carbsGrams: nutrient("carbsGrams"),
+                            fatGrams: nutrient("fatGrams"),
+                            fiberGrams: nutrient("fiberGrams"),
+                            sugarGrams: nutrient("sugarGrams"),
+                            saturatedFatGrams: nutrient("saturatedFatGrams"),
+                            saltGrams: nutrient("saltGrams"),
+                          },
+                        },
+                      }),
+                      (result): MealEntry => result.mealEntry
+                    );
+                  });
             return yield* runToolWrite({
               tool: "edit_entry",
               idempotencyKey: params.idempotencyKey,
               params,
               success: ChangedEntry,
               write: _refusals(
-                mealEntries.reviseOneOff({
-                  input: {
-                    mealEntryId: entry.id,
-                    name,
-                    amountDescription: (
-                      params.amountDescription ?? entry.amountDescription
-                    ).slice(0, 120),
-                    note: entry.note,
-                    nutrients: {
-                      energyKcal: nutrient("energyKcal"),
-                      proteinGrams: nutrient("proteinGrams"),
-                      carbsGrams: nutrient("carbsGrams"),
-                      fatGrams: nutrient("fatGrams"),
-                      fiberGrams: nutrient("fiberGrams"),
-                      sugarGrams: nutrient("sugarGrams"),
-                      saturatedFatGrams: nutrient("saturatedFatGrams"),
-                      saltGrams: nutrient("saltGrams"),
-                    },
-                  },
+                Effect.gen(function* () {
+                  const revised = yield* revise;
+                  const mealEntry =
+                    newTime === undefined
+                      ? revised
+                      : (yield* mealEntries.setEatenAt({
+                          input: { mealEntryId: entry.id, eatenAt: newTime },
+                        })).mealEntry;
+                  return new RevisedMealEntry({
+                    mealEntry,
+                    previousMealEntry: entry,
+                  });
                 })
               ),
               respond: ({ result, activityId }) =>

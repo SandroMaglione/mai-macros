@@ -623,6 +623,7 @@ const _planTools = (services: ToolServices) =>
                       entries: after.entries,
                       foods: after.foods,
                       owned,
+                      timeOf: yield* ownerDay.localTime,
                     }),
                     targets: targetsOf({ plan, breakdown }),
                     activityId,

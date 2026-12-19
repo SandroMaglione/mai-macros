@@ -57,9 +57,13 @@ const _describe = ({
       body: day.dateKey,
     })),
     Match.tag("EventsRecorded", (recorded) => ({
-      what: "Event recorded",
+      what: "Tracker entry logged",
       body: recorded.events
-        .map((event) => `${event.emoji} ${event.name}`)
+        .map((event) =>
+          event.detail === undefined
+            ? `${event.emoji} ${event.name}`
+            : `${event.emoji} ${event.name} ${event.detail}`
+        )
         .join(", "),
     })),
     Match.tag("FoodCreated", (food) => ({
