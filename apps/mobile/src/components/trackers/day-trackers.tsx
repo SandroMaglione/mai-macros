@@ -29,7 +29,7 @@ export function DayTrackers({
   );
   const { data, message } = snapshot.value;
   const adding = DayTrackersStates.matches(snapshot, "Adding");
-  const canAdd = dateKey <= todayDateKey && !adding;
+  const canAdd = !adding;
 
   if (!Array.isReadonlyArrayNonEmpty(data.recordableEvents)) {
     return null;
@@ -95,13 +95,19 @@ export function DayTrackers({
       <View style={styles.chips}>
         {chips.map(({ tracker, entries, tint }) => {
           const logged = Array.isReadonlyArrayNonEmpty(entries);
-          const quick = tracker.kind === "count" && tracker.unit === undefined;
+          const quick =
+            tracker.kind === "count" &&
+            (tracker.unit === undefined || tracker.tapAmount !== undefined);
           const value = trackerDayText({ entries, tracker });
 
           return (
             <Pressable
               accessibilityHint={
-                quick ? "Adds one for this day" : "Opens the tracker"
+                quick
+                  ? tracker.tapAmount === undefined
+                    ? "Adds one for this day"
+                    : `Adds ${tracker.tapAmount} ${tracker.unit ?? ""} for this day`
+                  : "Opens the tracker"
               }
               accessibilityLabel={
                 logged
@@ -111,6 +117,16 @@ export function DayTrackers({
               accessibilityRole="button"
               disabled={quick && !canAdd}
               key={tracker.id}
+              onLongPress={
+                quick
+                  ? () => {
+                      router.push({
+                        pathname: "/events",
+                        params: { tracker: tracker.id },
+                      });
+                    }
+                  : undefined
+              }
               onPress={() => {
                 if (quick) {
                   send(
@@ -153,10 +169,7 @@ export function DayTrackers({
 const styles = StyleSheet.create({
   section: {
     gap: spacing.md,
-    marginTop: spacing.xxl,
-    paddingTop: spacing.xxl,
-    borderTopWidth: StyleSheet.hairlineWidth * 2,
-    borderTopColor: color.rule,
+    marginTop: spacing.xl,
   },
   chips: {
     flexDirection: "row",

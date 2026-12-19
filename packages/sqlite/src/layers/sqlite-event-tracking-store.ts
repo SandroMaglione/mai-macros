@@ -15,6 +15,7 @@ const RecordableEventRow = Schema.Struct({
   name: Domain.RecordableEventName,
   position: Domain.RecordableEventPosition,
   unit: Schema.NullOr(Schema.String),
+  tapAmount: Schema.NullOr(Schema.Number),
   updatedAt: Schema.Number,
 });
 
@@ -76,6 +77,7 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
           position,
           kind,
           unit,
+          tap_amount AS tapAmount,
           archived_at AS archivedAt,
           created_at AS createdAt,
           updated_at AS updatedAt
@@ -95,6 +97,7 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
           position,
           kind,
           unit,
+          tap_amount AS tapAmount,
           archived_at AS archivedAt,
           created_at AS createdAt,
           updated_at AS updatedAt
@@ -114,6 +117,7 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
           position,
           kind,
           unit,
+          tap_amount AS tapAmount,
           archived_at AS archivedAt,
           created_at AS createdAt,
           updated_at AS updatedAt
@@ -256,6 +260,7 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
       position: row.position,
       updatedAt: row.updatedAt,
       ...(row.unit === null ? {} : { unit: row.unit }),
+      ...(row.tapAmount === null ? {} : { tapAmount: row.tapAmount }),
       ...(row.archivedAt === null ? {} : { archivedAt: row.archivedAt }),
     });
   const decodeRecordedEventRow = (row: typeof RecordedEventRow.Type) =>
@@ -292,6 +297,7 @@ export const makeSqliteEventTrackingStore = Effect.gen(function* () {
     id: recordableEvent.id,
     kind: recordableEvent.kind ?? "count",
     unit: recordableEvent.unit ?? null,
+    tap_amount: recordableEvent.tapAmount ?? null,
     name: recordableEvent.name,
     name_key: Domain.recordableEventNameKey({ name: recordableEvent.name }),
     position: recordableEvent.position,

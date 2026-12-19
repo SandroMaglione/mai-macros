@@ -96,17 +96,6 @@ describe("activity log", () => {
           previousWeightKilograms: null,
         });
 
-        const dailyLogs = yield* DailyLogs;
-        yield* dailyLogs.setWaterServings({
-          input: { dateKey: day, waterServings: 3 },
-        });
-        expect((yield* latestActivity).summary).toEqual({
-          _tag: "WaterSet",
-          dateKey: day,
-          servings: 3,
-          previousServings: null,
-        });
-
         const recordableEvents = yield* RecordableEvents;
         const walk = yield* recordableEvents.create({
           input: { emoji: "🚶", name: "Walk" },
@@ -309,17 +298,15 @@ describe("activity log", () => {
           yield* bodyWeights.findByDate({ input: { dateKey: nextDay } })
         ).toBeNull();
 
-        yield* dailyLogs.setWaterServings({
-          input: { dateKey: day, waterServings: 2 },
-        });
-        yield* dailyLogs.setWaterServings({
-          input: { dateKey: day, waterServings: 5 },
+        yield* dailyLogs.setMode({ input: { dateKey: day, mode: "fasting" } });
+        yield* dailyLogs.setMode({
+          input: { dateKey: day, mode: "not-recorded" },
         });
         yield* undo((yield* latestActivity).id);
         const opened = yield* dailyLogs.open({ input: { dateKey: day } });
-        expect(
-          opened._tag === "OpenedDay" && opened.dailyLog.waterServings
-        ).toBe(2);
+        expect(opened._tag === "OpenedDay" && opened.dailyLog.mode).toBe(
+          "fasting"
+        );
 
         const walk = yield* recordableEvents.create({
           input: { emoji: "🚶", name: "Walk" },

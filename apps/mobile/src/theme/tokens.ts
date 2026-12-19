@@ -87,8 +87,6 @@ export const color = {
   protein: palette.cyan400,
   carbs: palette.amber400,
   fat: palette.violet400,
-  water: palette.sky300,
-  waterSoft: palette.sky900,
   warm: palette.apricot300,
   warmSoft: palette.apricot900,
   warmMuted: palette.apricot200,

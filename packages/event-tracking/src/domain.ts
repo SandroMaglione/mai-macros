@@ -112,6 +112,16 @@ export const EntryNote = Schema.Trim.check(
 
 export type EntryNote = typeof EntryNote.Type;
 
+export const WaterTracker = {
+  id: "8f1c2b7a-3d4e-4f60-9a1b-2c3d4e5f6a7b",
+  name: "Water",
+  emoji: "💧",
+  unit: "L",
+  tapAmount: 0.25,
+  litresPerLegacyServing: 0.25,
+  entryIdPrefix: "8f1c2b7a-3d4e-4f61-9a1b-",
+} as const;
+
 export const MinScore = 1;
 
 export const MaxScore = 5;
@@ -127,6 +137,7 @@ export class RecordableEvent extends Schema.Class<RecordableEvent>(
     Schema.withDecodingDefaultKey(Effect.succeed<TrackerKind>("count"))
   ),
   unit: Schema.optional(TrackerUnit),
+  tapAmount: Schema.optional(EntryValue),
   archivedAt: Schema.optional(Schema.DateTimeUtcFromMillis),
   createdAt: Schema.DateTimeUtcFromMillis,
   updatedAt: Schema.DateTimeUtcFromMillis,

@@ -43,6 +43,15 @@ const _RecordOnPastDayInput = Schema.Struct({
   ongoing: Schema.optional(Schema.Boolean),
 });
 
+const _RecordOnDayInput = Schema.Struct({
+  recordableEventId: RecordableEventId,
+  dateKey: DateKey,
+  value: Schema.optional(EntryValue),
+  note: Schema.optional(EntryNote),
+  endDateKey: Schema.optional(DateKey),
+  ongoing: Schema.optional(Schema.Boolean),
+});
+
 const _UpdateRecordedEventInput = Schema.Struct({
   recordedEventId: RecordedEventId,
   value: Schema.optional(EntryValue),
@@ -75,6 +84,8 @@ export type RecordNowInput = typeof _RecordNowInput.Encoded;
 
 export type RecordOnPastDayInput = typeof _RecordOnPastDayInput.Encoded;
 
+export type RecordOnDayInput = typeof _RecordOnDayInput.Encoded;
+
 export type RecordManyOnPastDayInput = typeof _RecordManyOnPastDayInput.Encoded;
 
 export type ListRecentRecordedEventsInput =
@@ -102,6 +113,11 @@ export class RecordedEventNow extends Data.TaggedClass("RecordedEventNow")<{
 export class RecordedEventOnPastDay extends Data.TaggedClass(
   "RecordedEventOnPastDay"
 )<{
+  readonly recordableEvent: RecordableEvent;
+  readonly recordedEvent: RecordedEvent;
+}> {}
+
+export class RecordedEventOnDay extends Data.TaggedClass("RecordedEventOnDay")<{
   readonly recordableEvent: RecordableEvent;
   readonly recordedEvent: RecordedEvent;
 }> {}
@@ -362,6 +378,30 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
           }
         ),
 
+        recordOnDay: Effect.fn("RecordedEvents.recordOnDay")(function* ({
+          input,
+        }: {
+          readonly input: RecordOnDayInput;
+        }) {
+          const decodedInput =
+            yield* Schema.decodeEffect(_RecordOnDayInput)(input);
+          const recordableEvent = yield* ensureRecordable(
+            decodedInput.recordableEventId
+          );
+          const now = DateTime.toEpochMillis(yield* DateTime.now);
+          const recordedEvent = yield* makeRecordedEvent({
+            dateKey: decodedInput.dateKey,
+            fields: decodedInput,
+            now,
+            occurredAt: undefined,
+            recordableEvent,
+          });
+
+          yield* store.insertRecordedEvent(recordedEvent);
+
+          return new RecordedEventOnDay({ recordableEvent, recordedEvent });
+        }),
+
         recordManyOnPastDay: Effect.fn("RecordedEvents.recordManyOnPastDay")(
           function* ({ input }: { readonly input: RecordManyOnPastDayInput }) {
             const decodedInput = yield* Schema.decodeEffect(
@@ -534,6 +574,7 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
 export const RecordedEventsInputSchemas = {
   recordNow: _RecordNowInput,
   recordOnPastDay: _RecordOnPastDayInput,
+  recordOnDay: _RecordOnDayInput,
   recordManyOnPastDay: _RecordManyOnPastDayInput,
   listRecent: _ListRecentRecordedEventsInput,
   listRange: _ListRecordedEventsRangeInput,

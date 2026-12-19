@@ -134,10 +134,6 @@ export const buildAnalysisData = Effect.fn("buildAnalysisData")(function* (
         date,
         loggingStatus: day?.mode ?? "absent",
         planId: day?.planId ?? null,
-        waterMl:
-          day?.waterServings === null || day?.waterServings === undefined
-            ? null
-            : day.waterServings * 250,
         entryCount: resolved.length,
       });
       for (const nutrient of NutrientNames) {

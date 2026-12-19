@@ -337,43 +337,67 @@ describe("EventTrackerMachine tracker entries", () => {
   );
 });
 
+const _startDayTrackers = ({
+  dateKey,
+  recorded,
+  trackers,
+}: {
+  readonly dateKey: string;
+  readonly recorded: Ref.Ref<
+    readonly { readonly dateKey: string; readonly value: number | undefined }[]
+  >;
+  readonly trackers: readonly EventDomain.RecordableEvent[];
+}) =>
+  Effect.gen(function* () {
+    const fixtures = yield* _fixtures;
+    return yield* LocalMachine.start(DayTrackersMachine, {
+      dateKey: EventDomain.DateKey.make(dateKey),
+      todayDateKey: _todayDateKey,
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          _idleServices,
+          Layer.mock(RecordableEventsService.RecordableEvents, {
+            list: () => Effect.succeed([...trackers]),
+          }),
+          Layer.mock(RecordedEventsService.RecordedEvents, {
+            listRange: () => Effect.succeed([fixtures.painEntry]),
+            recordOnDay: ({ input }) =>
+              Effect.as(
+                Ref.update(recorded, (current) => [
+                  ...current,
+                  { dateKey: input.dateKey, value: input.value },
+                ]),
+                new RecordedEventsService.RecordedEventOnDay({
+                  recordableEvent: fixtures.sleep,
+                  recordedEvent: fixtures.sleepEntry,
+                })
+              ),
+          })
+        )
+      )
+    );
+  });
+
 describe("DayTrackersMachine", () => {
   it.live("loads the day's active trackers and adds one to a count", () =>
     Effect.gen(function* () {
       const fixtures = yield* _fixtures;
-      const pastDays = yield* Ref.make<readonly string[]>([]);
+      const recorded = yield* Ref.make<
+        readonly {
+          readonly dateKey: string;
+          readonly value: number | undefined;
+        }[]
+      >([]);
       const archived = new EventDomain.RecordableEvent({
         ...fixtures.walk,
         archivedAt: fixtures.walk.updatedAt,
       });
-      const machine = yield* LocalMachine.start(DayTrackersMachine, {
-        dateKey: EventDomain.DateKey.make("2026-11-07"),
-        todayDateKey: _todayDateKey,
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            _idleServices,
-            Layer.mock(RecordableEventsService.RecordableEvents, {
-              list: () =>
-                Effect.succeed([fixtures.pain, archived, fixtures.sleep]),
-            }),
-            Layer.mock(RecordedEventsService.RecordedEvents, {
-              listRange: () => Effect.succeed([fixtures.painEntry]),
-              recordOnPastDay: ({ input }) =>
-                Effect.as(
-                  Ref.update(pastDays, (current) => [
-                    ...current,
-                    input.dateKey,
-                  ]),
-                  new RecordedEventsService.RecordedEventOnPastDay({
-                    recordableEvent: fixtures.sleep,
-                    recordedEvent: fixtures.sleepEntry,
-                  })
-                ),
-            })
-          )
-        )
-      );
+      const machine = yield* _startDayTrackers({
+        dateKey: "2026-11-07",
+        recorded,
+        trackers: [fixtures.pain, archived, fixtures.sleep],
+      });
       const ready = yield* Machine.waitFor(machine, ({ state }) =>
         DayTrackersStates.matches(state, "Ready")
       );
@@ -395,7 +419,49 @@ describe("DayTrackersMachine", () => {
         DayTrackersStates.matches(state, "Ready")
       );
 
-      expect(yield* Ref.get(pastDays)).toEqual(["2026-11-07"]);
+      expect(yield* Ref.get(recorded)).toEqual([
+        { dateKey: "2026-11-07", value: undefined },
+      ]);
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("adds a tracker's tap amount on a future day", () =>
+    Effect.gen(function* () {
+      const fixtures = yield* _fixtures;
+      const recorded = yield* Ref.make<
+        readonly {
+          readonly dateKey: string;
+          readonly value: number | undefined;
+        }[]
+      >([]);
+      const water = new EventDomain.RecordableEvent({
+        ...fixtures.walk,
+        name: EventDomain.RecordableEventName.make("Water"),
+        unit: EventDomain.TrackerUnit.make("L"),
+        tapAmount: EventDomain.EntryValue.make(0.25),
+      });
+      const machine = yield* _startDayTrackers({
+        dateKey: "2026-11-20",
+        recorded,
+        trackers: [water],
+      });
+      yield* Machine.waitFor(machine, ({ state }) =>
+        DayTrackersStates.matches(state, "Ready")
+      );
+
+      yield* machine.send(
+        DayTrackersEvents.AddOne({ recordableEventId: water.id })
+      );
+      yield* Machine.waitFor(machine, ({ state }) =>
+        DayTrackersStates.matches(state, "Adding")
+      );
+      yield* Machine.waitFor(machine, ({ state }) =>
+        DayTrackersStates.matches(state, "Ready")
+      );
+
+      expect(yield* Ref.get(recorded)).toEqual([
+        { dateKey: "2026-11-20", value: 0.25 },
+      ]);
     }).pipe(Effect.scoped)
   );
 });

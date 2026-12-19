@@ -14,10 +14,8 @@ export interface ActivityText {
   readonly sentence: string;
 }
 
-export const waterLitres = (servings: number) => servings / 4;
-
 const _litres = (servings: number | null) =>
-  `${formatAmount({ value: waterLitres(servings ?? 0), decimals: 2 })} litres`;
+  `${formatAmount({ value: (servings ?? 0) / 4, decimals: 2 })} litres`;
 
 const _kcal = (energyKcal: number | null) =>
   energyKcal === null

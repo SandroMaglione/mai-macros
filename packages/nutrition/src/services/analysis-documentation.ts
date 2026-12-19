@@ -79,7 +79,7 @@ Entry nutrients are already consumed amounts: MAI applies stored nutrition multi
 
 Missing is not zero. Each nutrient retains recorded, estimated, or unknown status. Recorded does not imply laboratory accuracy, and unspecified quantity accuracy does not mean measured. Daily knownTotal is null if no entry has a known value; otherwise it is a sum of known values that may be incomplete. Recorded/estimated subtotals alone cannot establish actual intake.
 
-days includes calendar gaps. Distinguish eating, fasting, not-recorded, and absent. Even eating days may be partly logged. No-entry fasting days do not receive invented nutrient values. Choose fasting treatment explicitly for each question. Preserve any conflicting entries rather than silently dropping them. Water is recorded water only, not total fluid intake; null is unknown and zero is explicit zero.
+days includes calendar gaps. Distinguish eating, fasting, not-recorded, and absent. Even eating days may be partly logged. No-entry fasting days do not receive invented nutrient values. Choose fasting treatment explicitly for each question. Preserve any conflicting entries rather than silently dropping them. Water is the Water tracker in events, in litres: recorded water only, not total fluid intake, and a day without a Water entry is unknown, not zero.
 
 Diary dates are calendar labels. Preserve them. UTC creation/edit timestamps are bookkeeping, not meal times. Event occurredAt is optional and should not be filled from createdAt. Historical diary time zones cannot be recovered from calendar labels alone.
 

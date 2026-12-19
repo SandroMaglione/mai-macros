@@ -30,6 +30,7 @@ import {
   EventTrackerMachine,
   EventTrackerStates,
   draftEntryInput,
+  parseEntryAmount,
   shiftEventDateKey,
   sortRecordableEvents,
   sortRecordedEvents,
@@ -238,6 +239,10 @@ function EventTrackerRoute({
             onChangeUnit={(value) => {
               send(EventTrackerEvents.ChangeUnit({ value }));
             }}
+            onChangeTapAmount={(value) => {
+              send(EventTrackerEvents.ChangeTapAmount({ value }));
+            }}
+            tapAmountInput={loaded.tapAmountInput}
             unitInput={loaded.unitInput}
             onArchive={(recordableEventId) => {
               send(
@@ -1152,6 +1157,8 @@ function ManageEventsPanel({
   nameInput,
   onChangeKind,
   onChangeUnit,
+  onChangeTapAmount,
+  tapAmountInput,
   unitInput,
   onArchive,
   onBeginCreate,
@@ -1170,6 +1177,8 @@ function ManageEventsPanel({
   readonly nameInput: string;
   readonly onChangeKind: (value: EventDomain.TrackerKind) => void;
   readonly onChangeUnit: (value: string) => void;
+  readonly onChangeTapAmount: (value: string) => void;
+  readonly tapAmountInput: string;
   readonly unitInput: string;
   readonly onArchive: (
     recordableEventId: EventDomain.RecordableEventId
@@ -1201,6 +1210,9 @@ function ManageEventsPanel({
   const unitValid =
     unitInput.trim() === "" ||
     Option.isSome(Schema.decodeOption(EventDomain.TrackerUnit)(unitInput));
+  const tapAmountValid =
+    tapAmountInput.trim() === "" ||
+    Option.isSome(parseEntryAmount(tapAmountInput));
   const editing = editingRecordableEventId !== null;
 
   return (
@@ -1270,6 +1282,18 @@ function ManageEventsPanel({
               value={unitInput}
             />
           ) : null}
+          {kindInput === "count" && unitInput.trim() !== "" ? (
+            <Field
+              editable={!busy}
+              error={tapAmountValid ? undefined : "A number above 0"}
+              helperText="A tap on Today adds this. Leave empty to open the tracker instead."
+              keyboardType="decimal-pad"
+              label="Tap adds"
+              onChangeText={onChangeTapAmount}
+              placeholder="0.25"
+              value={tapAmountInput}
+            />
+          ) : null}
           <View style={styles.formActions}>
             {editing ? (
               <Button
@@ -1282,7 +1306,13 @@ function ManageEventsPanel({
               </Button>
             ) : null}
             <Button
-              disabled={busy || !nameValid || !emojiValid || !unitValid}
+              disabled={
+                busy ||
+                !nameValid ||
+                !emojiValid ||
+                !unitValid ||
+                !tapAmountValid
+              }
               icon={editing ? Save : Plus}
               onPress={onSave}
               style={styles.formAction}

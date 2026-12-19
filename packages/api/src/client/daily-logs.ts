@@ -55,14 +55,6 @@ export const RemoteDailyLogsLayer = Layer.effect(
             send: () => client["DailyLogs.setMode"](input),
           })
         ),
-      setWaterServings: ({ input }) =>
-        remote(
-          sendValid({
-            schema: DailyLogsInputSchemas.setWaterServings,
-            input,
-            send: () => client["DailyLogs.setWaterServings"](input),
-          })
-        ),
       changePlan: ({ input }) =>
         remote(
           sendValid({

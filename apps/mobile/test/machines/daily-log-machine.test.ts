@@ -12,23 +12,13 @@ import * as NutritionReports from "@mai/nutrition/services/nutrition-reports";
 import * as NutritionViews from "@mai/nutrition/services/nutrition-views";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
 import { MachineTest } from "@typeonce/effect-machine/testing";
-import {
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Queue,
-  Ref,
-  Schema,
-  Stream,
-} from "effect";
+import { Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import type { Href } from "expo-router";
 
 import {
   DailyLogRouteEvents,
   DailyLogRouteMachine,
   DailyLogRouteStates,
-  shownWaterServings,
 } from "@/machines/daily-log-machine";
 import { DataChanges } from "@/machines/services/data-changes";
 import { Navigation } from "@/machines/services/navigation";
@@ -99,7 +89,6 @@ type _Calls = {
   readonly replace: Href[];
   readonly reports: NutritionReports.GetNutritionReportRangeInput[];
   readonly setMode: DailyLogs.SetDayModeInput[];
-  readonly setWaterServings: DailyLogs.SetWaterServingsInput[];
 };
 
 const _calls = (): _Calls => ({
@@ -108,48 +97,16 @@ const _calls = (): _Calls => ({
   replace: [],
   reports: [],
   setMode: [],
-  setWaterServings: [],
 });
-
-const _dayWithWater = ({
-  updatedAt,
-  waterServings,
-}: {
-  readonly updatedAt: number;
-  readonly waterServings: number | null;
-}) =>
-  Effect.gen(function* () {
-    const { dailyLog, openedDay } = yield* _fixtures;
-    const changed = yield* Schema.encodeEffect(Domain.DailyLog)(dailyLog).pipe(
-      Effect.flatMap((encoded) =>
-        Schema.decodeEffect(Domain.DailyLog)({
-          ...encoded,
-          updatedAt,
-          waterServings,
-        })
-      ),
-      Effect.orDie
-    );
-
-    return {
-      dailyLog: changed,
-      openedDay: new DailyLogs.OpenedDay({ ...openedDay, dailyLog: changed }),
-    };
-  });
 
 const _servicesLayer = ({
   calls,
   open,
   failSetMode = false,
   changes = Stream.never,
-  setWaterServings,
 }: {
   readonly calls: _Calls;
   readonly changes?: Stream.Stream<void>;
-  readonly setWaterServings?: () => Effect.Effect<
-    Domain.DailyLog,
-    Store.NutritionStoreError
-  >;
   readonly open: (
     attempt: number
   ) => Effect.Effect<
@@ -191,26 +148,6 @@ const _servicesLayer = ({
 
             return new DailyLogs.ChangedDayMode({
               dailyLog: new Domain.DailyLog({ ...dailyLog, mode: input.mode }),
-            });
-          }),
-        setWaterServings: ({ input }) =>
-          Effect.gen(function* () {
-            calls.setWaterServings.push(input);
-
-            if (setWaterServings !== undefined) {
-              return new DailyLogs.ChangedWaterServings({
-                dailyLog: yield* setWaterServings(),
-              });
-            }
-
-            const { dailyLog } = yield* _fixtures;
-            const waterServings =
-              input.waterServings === null
-                ? null
-                : Domain.WaterServingCount.make(input.waterServings);
-
-            return new DailyLogs.ChangedWaterServings({
-              dailyLog: new Domain.DailyLog({ ...dailyLog, waterServings }),
             });
           }),
       }),
@@ -286,10 +223,6 @@ describe("DailyLogRouteMachine", () => {
         "Ready.Idle DeleteDay",
         "Ready.Idle Reload",
         "Ready.Idle SetDayMode",
-        "Ready.Idle SetWaterServings",
-        "Ready.SavingWater SetWaterServings",
-        "Ready.SavingWater setWaterServings done",
-        "Ready.SavingWater setWaterServings failure",
         "Ready.UpdatingMode setDailyLogMode done",
         "Ready.UpdatingMode setDailyLogMode failure",
         "Redirected redirectToNewPlan done",
@@ -454,270 +387,6 @@ describe("DailyLogRouteMachine", () => {
         ),
         Effect.scoped
       );
-    }
-  );
-
-  it.live("updates water and keeps the day once water is recorded", () => {
-    const calls = _calls();
-
-    return Effect.gen(function* () {
-      const route = yield* LocalMachine.start(DailyLogRouteMachine, {
-        dateKey: _dateKey,
-      });
-      yield* Machine.waitFor(route, ({ state }) =>
-        DailyLogRouteStates.matches(state, "Ready.Idle")
-      );
-
-      yield* route.send(
-        DailyLogRouteEvents.SetWaterServings({
-          waterServings: Domain.WaterServingCount.make(4),
-        })
-      );
-      const updated = yield* Machine.waitFor(
-        route,
-        ({ state }) =>
-          calls.setWaterServings.length === 1 &&
-          DailyLogRouteStates.matches(state, "Ready.Idle")
-      );
-
-      expect(calls.setWaterServings).toEqual([
-        { dateKey: _dateKey, waterServings: 4 },
-      ]);
-      expect(
-        Option.map(
-          DailyLogRouteStates.get(updated.state, "Ready"),
-          ({ data }) => data.dailyLog?.waterServings
-        )
-      ).toEqual(Option.some(4));
-      expect(
-        yield* Machine.can(
-          DailyLogRouteMachine,
-          updated.state,
-          DailyLogRouteEvents.DeleteDay()
-        )
-      ).toBe(false);
-    }).pipe(
-      Effect.provide(
-        _servicesLayer({
-          calls,
-          open: () => Effect.map(_fixtures, ({ openedDay }) => openedDay),
-        })
-      ),
-      Effect.scoped
-    );
-  });
-
-  it.live(
-    "keeps rapid water taps steady while writes and reloads are in flight",
-    () => {
-      const calls = _calls();
-      const water = (count: number) => Domain.WaterServingCount.make(count);
-
-      return Effect.gen(function* () {
-        const changes = yield* Queue.unbounded<void>();
-        const replies =
-          yield* Queue.unbounded<
-            Exit.Exit<Domain.DailyLog, Store.NutritionStoreError>
-          >();
-        const initial = yield* _dayWithWater({
-          updatedAt: 100,
-          waterServings: 2,
-        });
-        const serverDay = yield* Ref.make(initial.openedDay);
-
-        yield* Effect.gen(function* () {
-          const route = yield* LocalMachine.start(DailyLogRouteMachine, {
-            dateKey: _dateKey,
-          });
-          const shown: (number | null)[] = [];
-
-          yield* route.changes.pipe(
-            Stream.runForEach(({ state }) =>
-              Effect.sync(() => {
-                if (DailyLogRouteStates.matches(state, "Ready")) {
-                  shown.push(shownWaterServings(state));
-                }
-              })
-            ),
-            Effect.forkScoped
-          );
-          yield* Machine.waitFor(route, ({ state }) =>
-            DailyLogRouteStates.matches(state, "Ready.Idle")
-          );
-
-          const reloadWith = (
-            day: Effect.Effect<{ readonly openedDay: DailyLogs.OpenedDay }>
-          ) =>
-            Effect.gen(function* () {
-              const loads = calls.open.length;
-              const { openedDay } = yield* day;
-
-              yield* Ref.set(serverDay, openedDay);
-              yield* Queue.offer(changes, undefined);
-              yield* Machine.waitFor(
-                route,
-                () => calls.open.length === loads + 1
-              );
-              yield* Effect.sleep("30 millis");
-            });
-
-          yield* route.send(
-            DailyLogRouteEvents.SetWaterServings({ waterServings: water(3) })
-          );
-          yield* route.send(
-            DailyLogRouteEvents.SetWaterServings({ waterServings: water(4) })
-          );
-          yield* route.send(
-            DailyLogRouteEvents.SetWaterServings({ waterServings: water(5) })
-          );
-          yield* Machine.waitFor(
-            route,
-            ({ state }) =>
-              calls.setWaterServings.length === 1 &&
-              shownWaterServings(state) === 5
-          );
-
-          yield* reloadWith(
-            _dayWithWater({ updatedAt: 100, waterServings: 2 })
-          );
-          expect(shownWaterServings((yield* route.snapshot).state)).toBe(5);
-
-          yield* Queue.offer(
-            replies,
-            Exit.succeed(
-              (yield* _dayWithWater({ updatedAt: 200, waterServings: 3 }))
-                .dailyLog
-            )
-          );
-          yield* Machine.waitFor(route, ({ state }) =>
-            Option.exists(
-              DailyLogRouteStates.get(state, "Ready.SavingWater"),
-              ({ sending }) => sending === 5
-            )
-          );
-
-          yield* reloadWith(
-            _dayWithWater({ updatedAt: 200, waterServings: 3 })
-          );
-          expect(shownWaterServings((yield* route.snapshot).state)).toBe(5);
-
-          yield* Queue.offer(
-            replies,
-            Exit.succeed(
-              (yield* _dayWithWater({ updatedAt: 300, waterServings: 5 }))
-                .dailyLog
-            )
-          );
-          yield* Machine.waitFor(route, ({ state }) =>
-            DailyLogRouteStates.matches(state, "Ready.Idle")
-          );
-
-          yield* reloadWith(
-            _dayWithWater({ updatedAt: 200, waterServings: 3 })
-          );
-          const settled = yield* route.snapshot;
-
-          expect(DailyLogRouteStates.matches(settled.state, "Ready.Idle")).toBe(
-            true
-          );
-          expect(shownWaterServings(settled.state)).toBe(5);
-          expect(calls.setWaterServings).toEqual([
-            { dateKey: _dateKey, waterServings: 3 },
-            { dateKey: _dateKey, waterServings: 5 },
-          ]);
-          expect(shown.slice(shown.indexOf(5))).toEqual(
-            shown.slice(shown.indexOf(5)).map(() => 5)
-          );
-          expect(
-            shown.every(
-              (value, index) =>
-                index === 0 || (value ?? 0) >= (shown[index - 1] ?? 0)
-            )
-          ).toBe(true);
-
-          yield* reloadWith(
-            _dayWithWater({ updatedAt: 400, waterServings: 6 })
-          );
-          expect(shownWaterServings((yield* route.snapshot).state)).toBe(6);
-        }).pipe(
-          Effect.provide(
-            _servicesLayer({
-              calls,
-              changes: Stream.fromQueue(changes),
-              open: () => Ref.get(serverDay),
-              setWaterServings: () => Effect.flatten(Queue.take(replies)),
-            })
-          )
-        );
-      }).pipe(Effect.scoped);
-    }
-  );
-
-  it.live(
-    "restores the server water and reports a failed write without sending queued taps",
-    () => {
-      const calls = _calls();
-      const water = (count: number) => Domain.WaterServingCount.make(count);
-
-      return Effect.gen(function* () {
-        const replies =
-          yield* Queue.unbounded<
-            Exit.Exit<Domain.DailyLog, Store.NutritionStoreError>
-          >();
-        const { openedDay } = yield* _dayWithWater({
-          updatedAt: 100,
-          waterServings: 2,
-        });
-
-        yield* Effect.gen(function* () {
-          const route = yield* LocalMachine.start(DailyLogRouteMachine, {
-            dateKey: _dateKey,
-          });
-          yield* Machine.waitFor(route, ({ state }) =>
-            DailyLogRouteStates.matches(state, "Ready.Idle")
-          );
-
-          yield* route.send(
-            DailyLogRouteEvents.SetWaterServings({ waterServings: water(3) })
-          );
-          yield* route.send(
-            DailyLogRouteEvents.SetWaterServings({ waterServings: water(4) })
-          );
-          yield* Machine.waitFor(
-            route,
-            ({ state }) => shownWaterServings(state) === 4
-          );
-
-          yield* Queue.offer(
-            replies,
-            Exit.fail(new Store.NutritionStoreError({ cause: "locked" }))
-          );
-          const failed = yield* Machine.waitFor(route, ({ state }) =>
-            DailyLogRouteStates.matches(state, "Ready.Idle")
-          );
-
-          expect(shownWaterServings(failed.state)).toBe(2);
-          expect(
-            Option.map(
-              DailyLogRouteStates.get(failed.state, "Ready"),
-              ({ message }) => message
-            )
-          ).toEqual(
-            Option.some("Could not update daily water. Please try again.")
-          );
-          expect(calls.setWaterServings).toEqual([
-            { dateKey: _dateKey, waterServings: 3 },
-          ]);
-        }).pipe(
-          Effect.provide(
-            _servicesLayer({
-              calls,
-              open: () => Effect.succeed(openedDay),
-              setWaterServings: () => Effect.flatten(Queue.take(replies)),
-            })
-          )
-        );
-      }).pipe(Effect.scoped);
     }
   );
 

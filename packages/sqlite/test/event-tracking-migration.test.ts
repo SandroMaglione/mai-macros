@@ -214,6 +214,7 @@ describe("event tracking SQLite migration", () => {
       { id: 11, name: "plan-target-rules" },
       { id: 12, name: "ordinary-foods" },
       { id: 13, name: "trackers" },
+      { id: 14, name: "water-tracker" },
     ]);
     assert.deepStrictEqual(
       result.schemaObjects.map(({ name, type }) => ({ name, type })),
@@ -245,6 +246,7 @@ describe("event tracking SQLite migration", () => {
         "updated_at",
         "kind",
         "unit",
+        "tap_amount",
       ]
     );
     assert.deepStrictEqual(
@@ -318,6 +320,7 @@ describe("event tracking SQLite migration", () => {
       { id: 11, name: "plan-target-rules" },
       { id: 12, name: "ordinary-foods" },
       { id: 13, name: "trackers" },
+      { id: 14, name: "water-tracker" },
     ]);
   });
 
@@ -435,6 +438,7 @@ describe("event tracking SQLite migration", () => {
           )
         `;
 
+        yield* sql`ALTER TABLE recordable_events DROP COLUMN tap_amount`;
         yield* sql`ALTER TABLE recordable_events DROP COLUMN unit`;
         yield* sql`ALTER TABLE recordable_events DROP COLUMN kind`;
         yield* sql`ALTER TABLE recorded_events DROP COLUMN ongoing`;
@@ -491,6 +495,7 @@ describe("event tracking SQLite migration", () => {
       { id: 11, name: "plan-target-rules" },
       { id: 12, name: "ordinary-foods" },
       { id: 13, name: "trackers" },
+      { id: 14, name: "water-tracker" },
     ]);
   });
 

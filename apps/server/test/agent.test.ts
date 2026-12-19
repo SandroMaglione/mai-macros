@@ -104,8 +104,11 @@ describe("agent scope", () => {
         const swim = yield* recordableEvents.create({
           input: { emoji: "🏊", name: "Swim" },
         });
-        yield* dailyLogs.setWaterServings({
-          input: { dateKey: day, waterServings: 4 },
+        yield* recordedEvents.recordOnDay({
+          input: {
+            recordableEventId: swim.recordableEvent.id,
+            dateKey: "2027-01-05",
+          },
         });
 
         yield* mealEntries.revise({
@@ -145,11 +148,6 @@ describe("agent scope", () => {
           bodyWeights.save({ input: { dateKey: day, weightKilograms: "80" } })
         );
         yield* _forbidden(bodyWeights.delete({ input: { dateKey: day } }));
-        yield* _forbidden(
-          dailyLogs.setWaterServings({
-            input: { dateKey: day, waterServings: 1 },
-          })
-        );
         yield* _forbidden(
           recordableEvents.update({
             input: {
@@ -239,7 +237,6 @@ describe("agent scope", () => {
         const dailyLogs = yield* DailyLogs;
         const opened = yield* dailyLogs.open({ input: { dateKey: day } });
         expect(opened._tag === "OpenedDay" && opened.dailyLog).toMatchObject({
-          waterServings: 4,
           mode: "eating",
         });
         const latest = yield* latestActivity;

@@ -7,13 +7,11 @@ import { DayTrackers } from "@/components/trackers/day-trackers";
 import { DeviceDataOfferBanner } from "@/components/session/device-data-offer-banner";
 import { Button } from "@/components/ui/button";
 import { LoadingView } from "@/components/ui/loading-view";
-import { MetricChip, MetricChipAction } from "@/components/ui/metric-chip";
 import { Notice } from "@/components/ui/notice";
 import { RowAdd } from "@/components/ui/row";
-import { useMachine, useMachineValue } from "@/hooks/use-machine";
+import { useMachine } from "@/hooks/use-machine";
 import { shiftDateKey, todayDateKey } from "@/lib/date-keys";
 import { dayTitleLabel } from "@/lib/date-labels";
-import { formatNumber } from "@/lib/format";
 import { InsightsMachineAtoms } from "@/lib/insights-runtime-client";
 import { mealEntriesEnergyAmount, mealEntryLines } from "@/lib/meal-labels";
 import { TodayMachine } from "@/machines/today-machine";
@@ -21,7 +19,6 @@ import {
   DailyLogRouteEvents,
   DailyLogRouteMachine,
   type DailyLogViewData,
-  shownWaterServings,
 } from "@/machines/daily-log-machine";
 import {
   color,
@@ -33,25 +30,19 @@ import {
 } from "@/theme/tokens";
 import * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
-import { AtomMachine } from "@typeonce/effect-machine/reactivity";
 import { Array, Option, Schema } from "effect";
 import { router } from "expo-router";
-import { Droplet, Plus, RotateCcw } from "lucide-react-native";
+import { RotateCcw } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-
-const canSetWaterProjection = AtomMachine.can(
-  DailyLogRouteEvents.SetWaterServings({ waterServings: null })
-);
 
 export function DailyLogRoute({
   dateKey,
 }: {
   readonly dateKey: Domain.DateKey;
 }) {
-  const [snapshot, send, machine] = useMachine(() =>
+  const [snapshot, send] = useMachine(() =>
     InsightsMachineAtoms.make(DailyLogRouteMachine, { dateKey })
   );
-  const canSetWater = useMachineValue(canSetWaterProjection(machine));
   const routeState = snapshot.state;
 
   if (routeState.path === "Loading" || routeState.path === "Redirected") {
@@ -96,12 +87,7 @@ export function DailyLogRoute({
   return (
     <DailyLogView
       data={routeState.value.data}
-      disabled={!canSetWater}
       notice={routeState.value.message}
-      onSetWaterServings={(waterServings) => {
-        send(DailyLogRouteEvents.SetWaterServings({ waterServings }));
-      }}
-      waterServings={shownWaterServings(snapshot)}
     />
   );
 }
@@ -138,18 +124,10 @@ function DailyLogTrackedTodayRoute({
 
 function DailyLogView({
   data,
-  disabled,
   notice,
-  onSetWaterServings,
-  waterServings,
 }: {
   readonly data: DailyLogViewData;
-  readonly disabled: boolean;
   readonly notice: string | null;
-  readonly onSetWaterServings: (
-    waterServings: Domain.WaterServingCount | null
-  ) => void;
-  readonly waterServings: Domain.WaterServingCount | null;
 }) {
   const meals = [...data.plan.meals].sort(
     (left, right) => left.position - right.position
@@ -159,10 +137,6 @@ function DailyLogView({
     mealEntries: data.mealEntries,
   });
   const dayMode = data.dailyLog?.mode ?? "eating";
-  const waterLitres =
-    waterServings === null
-      ? null
-      : formatNumber({ maximumFractionDigits: 2, value: waterServings / 4 });
 
   return (
     <HomeScreen
@@ -185,50 +159,18 @@ function DailyLogView({
           key={data.dateKey}
           style={styles.metric}
         />
-        {waterLitres === null ? (
-          <MetricChip
-            accessibilityLabel="Add water, 250 ml"
-            disabled={disabled}
-            icon={Plus}
-            label="Add water"
-            onPress={() => {
-              Schema.decodeOption(Domain.WaterServingCount)(1).pipe(
-                Option.map(onSetWaterServings)
-              );
-            }}
-            style={styles.metric}
-            tone="cool"
-          />
-        ) : (
-          <MetricChip
-            accessibilityHint="Opens the day details, where water can be lowered or cleared"
-            accessibilityLabel={`Water ${waterLitres} litres`}
-            icon={Droplet}
-            label={`${waterLitres} L`}
-            onPress={() => {
-              router.push({
-                pathname: "/days/[dateKey]/details",
-                params: { dateKey: data.dateKey },
-              });
-            }}
-            style={styles.metric}
-            tone="cool"
-            trailing={
-              <MetricChipAction
-                accessibilityLabel="Add 250 ml of water"
-                disabled={disabled}
-                icon={Plus}
-                onPress={() => {
-                  Schema.decodeOption(Domain.WaterServingCount)(
-                    (waterServings ?? 0) + 1
-                  ).pipe(Option.map(onSetWaterServings));
-                }}
-                tone="cool"
-              />
-            }
-          />
-        )}
       </View>
+
+      {Option.match(Schema.decodeOption(Domain.DateKey)(todayDateKey()), {
+        onNone: () => null,
+        onSome: (today) => (
+          <DayTrackers
+            dateKey={data.dateKey}
+            key={data.dateKey}
+            todayDateKey={today}
+          />
+        ),
+      })}
 
       <View style={styles.meals}>
         {meals.map((meal, index) => {
@@ -319,17 +261,6 @@ function DailyLogView({
           );
         })}
       </View>
-
-      {Option.match(Schema.decodeOption(Domain.DateKey)(todayDateKey()), {
-        onNone: () => null,
-        onSome: (today) => (
-          <DayTrackers
-            dateKey={data.dateKey}
-            key={data.dateKey}
-            todayDateKey={today}
-          />
-        ),
-      })}
     </HomeScreen>
   );
 }

@@ -17,6 +17,12 @@ export default Effect.gen(function* () {
   `;
 
   yield* sql`
+    ALTER TABLE recordable_events
+    ADD COLUMN tap_amount REAL DEFAULT NULL
+      CHECK (tap_amount IS NULL OR (tap_amount > 0 AND kind = 'count'))
+  `;
+
+  yield* sql`
     ALTER TABLE recorded_events
     ADD COLUMN value REAL DEFAULT NULL
       CHECK (value IS NULL OR value > 0)

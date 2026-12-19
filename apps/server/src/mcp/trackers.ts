@@ -422,7 +422,7 @@ const _trackerTools = (services: ToolServices) =>
               const owner = yield* ownerDay.now;
               const endDateKey: DateKey = yield* ownerDay.resolveDate({
                 date: params.endDate,
-                allowFuture: false,
+                allowFuture: true,
               });
               const startDateKey: DateKey =
                 params.startDate === undefined
@@ -431,7 +431,7 @@ const _trackerTools = (services: ToolServices) =>
                     )
                   : yield* ownerDay.resolveDate({
                       date: params.startDate,
-                      allowFuture: false,
+                      allowFuture: true,
                     });
               const span = yield* dateKeyDayDifference({
                 fromDateKey: startDateKey,
@@ -640,7 +640,7 @@ const _trackerTools = (services: ToolServices) =>
             const owner = yield* ownerDay.now;
             const dateKey = yield* ownerDay.resolveDate({
               date: params.date,
-              allowFuture: false,
+              allowFuture: true,
             });
             const tracker = yield* findTracker(params.tracker);
             const value = yield* entryValue({
@@ -681,7 +681,7 @@ const _trackerTools = (services: ToolServices) =>
                     ? yield* recordedEvents.recordNow({
                         input: { recordableEventId: tracker.id, ...fields },
                       })
-                    : yield* recordedEvents.recordOnPastDay({
+                    : yield* recordedEvents.recordOnDay({
                         input: {
                           recordableEventId: tracker.id,
                           dateKey,
@@ -727,7 +727,7 @@ const _trackerTools = (services: ToolServices) =>
             const tracker = yield* findTracker(params.tracker);
             const endDateKey: string = yield* ownerDay.resolveDate({
               date: params.endDate,
-              allowFuture: false,
+              allowFuture: true,
             });
             const recent = yield* allEntries;
             const open = recent.filter(

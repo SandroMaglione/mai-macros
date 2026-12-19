@@ -4,7 +4,6 @@ import {
   CannotRemoveLoggedDay,
   ChangedDayMode,
   ChangedDayPlan,
-  ChangedWaterServings,
   DailyLogNotFound,
   DailyLogsInputSchemas,
   InvalidMealMove,
@@ -90,11 +89,6 @@ const ChangedDayModeWire = dataClass({
   self: ChangedDayMode,
 });
 
-const ChangedWaterServingsWire = dataClass({
-  schema: Schema.TaggedStruct("ChangedWaterServings", { dailyLog: DailyLog }),
-  self: ChangedWaterServings,
-});
-
 const RemovedDayWire = dataClass({
   schema: Schema.TaggedStruct("RemovedDay", {
     day: UnrecordedDayWire,
@@ -135,11 +129,6 @@ export const DailyLogsRpcs = RpcGroup.make(
     success: ChangedDayModeWire,
     error: Schema.Union([NoMealPlansWire, Store, Invalid]),
   }).annotate(RequiredScope, "log"),
-  Rpc.make("DailyLogs.setWaterServings", {
-    payload: payload(DailyLogsInputSchemas.setWaterServings),
-    success: ChangedWaterServingsWire,
-    error: Schema.Union([NoMealPlansWire, Store, Invalid]),
-  }).annotate(RequiredScope, "agent"),
   Rpc.make("DailyLogs.changePlan", {
     payload: payload(DailyLogsInputSchemas.changePlan),
     success: ChangedDayPlanWire,

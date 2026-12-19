@@ -17,6 +17,7 @@ import {
   RecordableEventName,
   RecordableEventPosition,
   TrackerKind,
+  EntryValue,
   TrackerUnit,
 } from "../domain.ts";
 import { EventTrackingStore } from "./store.ts";
@@ -27,6 +28,7 @@ const _CreateRecordableEventInput = Schema.Struct({
   position: Schema.optional(RecordableEventPosition),
   kind: Schema.optional(TrackerKind),
   unit: Schema.optional(TrackerUnit),
+  tapAmount: Schema.optional(EntryValue),
 });
 
 const _UpdateRecordableEventInput = Schema.Struct({
@@ -35,6 +37,7 @@ const _UpdateRecordableEventInput = Schema.Struct({
   emoji: EventEmoji,
   position: RecordableEventPosition,
   unit: Schema.optional(TrackerUnit),
+  tapAmount: Schema.optional(EntryValue),
 });
 
 const _RecordableEventIdInput = Schema.Struct({
@@ -182,7 +185,11 @@ export class RecordableEvents extends Context.Service<RecordableEvents>()(
           )(input);
           const kind = decodedInput.kind ?? "count";
 
-          if (kind !== "count" && decodedInput.unit !== undefined) {
+          if (
+            kind !== "count" &&
+            (decodedInput.unit !== undefined ||
+              decodedInput.tapAmount !== undefined)
+          ) {
             return yield* new TrackerUnitNotAllowed({ kind });
           }
 
@@ -212,6 +219,9 @@ export class RecordableEvents extends Context.Service<RecordableEvents>()(
             ...(decodedInput.unit === undefined
               ? {}
               : { unit: decodedInput.unit }),
+            ...(decodedInput.tapAmount === undefined
+              ? {}
+              : { tapAmount: decodedInput.tapAmount }),
             createdAt: now,
             updatedAt: now,
           });
@@ -243,7 +253,8 @@ export class RecordableEvents extends Context.Service<RecordableEvents>()(
 
           if (
             previousRecordableEvent.kind !== "count" &&
-            decodedInput.unit !== undefined
+            (decodedInput.unit !== undefined ||
+              decodedInput.tapAmount !== undefined)
           ) {
             return yield* new TrackerUnitNotAllowed({
               kind: previousRecordableEvent.kind,
@@ -264,6 +275,7 @@ export class RecordableEvents extends Context.Service<RecordableEvents>()(
             emoji: decodedInput.emoji,
             position: decodedInput.position,
             unit: decodedInput.unit,
+            tapAmount: decodedInput.tapAmount,
             updatedAt: DateTime.toEpochMillis(yield* DateTime.now),
           });
 

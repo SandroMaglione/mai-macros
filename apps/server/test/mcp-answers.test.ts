@@ -1,13 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  AddedWater,
   DayView,
   LoggedMeal,
+  LoggedTrackerEntry,
   PeriodSummaryView,
   SavedWeight,
   UndoneWrite,
   WriteToolNames,
 } from "@mai/api/mcp/tools";
+import { RecordableEvents } from "@mai/event-tracking/services/recordable-events";
 import { BodyWeights } from "@mai/nutrition/services/body-weights";
 import { MealEntries } from "@mai/nutrition/services/meal-entries";
 import { MealPlans } from "@mai/nutrition/services/meal-plans";
@@ -69,6 +70,18 @@ const _setup = Effect.gen(function* () {
   const lentils = yield* createFood({
     name: "Red lentils",
     energyKcal: "333",
+  }).pipe(Effect.provide(remote));
+  yield* Effect.gen(function* () {
+    const recordableEvents = yield* RecordableEvents;
+    yield* recordableEvents.create({
+      input: {
+        emoji: "💧",
+        name: "Water",
+        kind: "count",
+        unit: "L",
+        tapAmount: 0.25,
+      },
+    });
   }).pipe(Effect.provide(remote));
   const agent = yield* issueToken({ session, name: "Claude", scope: "agent" });
   return { session, remote, plan, lunch, lentils, agent };
@@ -255,8 +268,12 @@ describe("mcp tool answers", () => {
             });
             expect(refused.text).not.toMatch(/body_weight_entries/);
             const water = yield* _call({
-              name: "add_water",
-              arguments: { litres: 0.25, idempotencyKey: `water-${token}` },
+              name: "log_tracker",
+              arguments: {
+                tracker: "Water",
+                amount: 0.25,
+                idempotencyKey: `water-${token}`,
+              },
             });
             expect(water.isError).toBe(false);
             yield* _call({
@@ -293,9 +310,13 @@ describe("mcp tool answers", () => {
               arguments: { kilograms: 70.2, idempotencyKey: "step-back-w1" },
             }).pipe(Effect.flatMap(decodeStructured(SavedWeight)));
             const water = yield* _call({
-              name: "add_water",
-              arguments: { litres: 0.5, idempotencyKey: "step-back-w2" },
-            }).pipe(Effect.flatMap(decodeStructured(AddedWater)));
+              name: "log_tracker",
+              arguments: {
+                tracker: "Water",
+                amount: 0.5,
+                idempotencyKey: "step-back-w2",
+              },
+            }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
 
             const first = yield* _call({
               name: "undo",
@@ -303,7 +324,7 @@ describe("mcp tool answers", () => {
             }).pipe(Effect.flatMap(decodeStructured(UndoneWrite)));
             expect(first.undoneActivityId).toBe(water.activityId);
             expect(first.redid).toBe(false);
-            expect(first.summary).toMatch(/0\.5 litres of water/);
+            expect(first.summary).toMatch(/Water \(0\.5 L\)/);
             expect(first.summary).toMatch(
               new RegExp(`undo with activityId ${first.activityId}`)
             );
@@ -324,12 +345,17 @@ describe("mcp tool answers", () => {
             }).pipe(Effect.flatMap(decodeStructured(UndoneWrite)));
             expect(redo.redid).toBe(true);
             expect(redo.summary).toMatch(/^Redid /);
-            expect(redo.summary).toMatch(/0\.5 litres of water/);
+            expect(redo.summary).toMatch(/Water \(0\.5 L\)/);
             const day = yield* callTool({
               name: "get_day",
               arguments: {},
             }).pipe(Effect.flatMap(decodeStructured(DayView)));
-            expect(day.waterLitres).toBe(0.5);
+            expect(
+              day.trackerEntries.map(({ tracker, valueText }) => [
+                tracker,
+                valueText,
+              ])
+            ).toEqual([["Water", "0.5 L"]]);
             expect(day.weightKilograms).toBeNull();
           }),
         });
@@ -426,7 +452,7 @@ describe("mcp tool answers", () => {
     }).pipe(Effect.scoped, Effect.provide(Server))
   );
 
-  it.effect("names water in litres everywhere", () =>
+  it.effect("logs water on the Water tracker in litres", () =>
     Effect.gen(function* () {
       const { agent } = yield* _setup;
       yield* _asAgent({
@@ -434,27 +460,24 @@ describe("mcp tool answers", () => {
         effect: Effect.gen(function* () {
           const client = yield* McpClient.McpClient;
           const tools = yield* client.listTools();
-          const waterTools = yield* Schema.encodeUnknownEffect(
+          expect(tools.map((tool) => tool.name)).not.toContain("add_water");
+          const described = yield* Schema.encodeUnknownEffect(
             Schema.fromJsonString(Schema.Unknown)
-          )(
-            tools.filter((tool) =>
-              ["add_water", "get_day", "recent_activity", "undo"].includes(
-                tool.name
-              )
-            )
-          );
-          expect(waterTools).toMatch(/litres/);
-          expect(waterTools).not.toMatch(/serving|glass/i);
-          const added = yield* _call({
-            name: "add_water",
-            arguments: { litres: 0.75, idempotencyKey: "litres-1" },
-          }).pipe(Effect.flatMap(decodeStructured(AddedWater)));
-          expect(added).toMatchObject({ addedLitres: 0.75, waterLitres: 0.75 });
-          expect(added.summary).toMatch(/0\.75 litres/);
-          yield* _refused({
-            name: "add_water",
-            arguments: { litres: 0.3, idempotencyKey: "litres-2" },
-            expect: /steps of 0\.25 litres/,
+          )(tools.filter((tool) => tool.name === "log_tracker"));
+          expect(described).toMatch(/Water, give litres/);
+          expect(described).not.toMatch(/serving|glass/i);
+          const logged = yield* _call({
+            name: "log_tracker",
+            arguments: {
+              tracker: "water",
+              amount: 0.75,
+              idempotencyKey: "litres-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
+          expect(logged.entry).toMatchObject({
+            tracker: "Water",
+            value: 0.75,
+            valueText: "0.75 L",
           });
           const day = yield* _call({ name: "get_day", arguments: {} });
           expect(day.text).not.toMatch(/serving|glass/i);
@@ -462,8 +485,74 @@ describe("mcp tool answers", () => {
             name: "recent_activity",
             arguments: {},
           });
-          expect(activity.text).toMatch(/0\.75 litres/);
-          expect(activity.text).not.toMatch(/serving|glass/i);
+          expect(activity.text).toMatch(/Water \(0\.75 L\)/);
+        }),
+      });
+    }).pipe(Effect.scoped, Effect.provide(Server))
+  );
+
+  it.effect("plans meals and tracker entries on future days, not weight", () =>
+    Effect.gen(function* () {
+      const { agent, lentils } = yield* _setup;
+      yield* _asAgent({
+        token: agent.token,
+        effect: Effect.gen(function* () {
+          const meal = yield* _call({
+            name: "log_meal",
+            arguments: {
+              date: "2026-12-12",
+              meal: "Dinner",
+              entries: [
+                {
+                  kind: "catalog",
+                  foodId: lentils.id,
+                  grams: 80,
+                  amountAccuracy: "estimated",
+                },
+              ],
+              idempotencyKey: "future-meal-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedMeal)));
+          expect(meal.date).toBe("2026-12-12");
+          const water = yield* _call({
+            name: "log_tracker",
+            arguments: {
+              tracker: "Water",
+              date: "2026-12-12",
+              amount: 2,
+              idempotencyKey: "future-water-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
+          expect(water.entry.date).toBe("2026-12-12");
+          const day = yield* _call({
+            name: "get_day",
+            arguments: { date: "2026-12-12" },
+          }).pipe(Effect.flatMap(decodeStructured(DayView)));
+          expect(day.trackerEntries.map(({ tracker }) => tracker)).toEqual([
+            "Water",
+          ]);
+          expect(
+            day.meals.flatMap(({ entries }) => entries).map(({ name }) => name)
+          ).toEqual(["Red lentils"]);
+          yield* _refused({
+            name: "log_weight",
+            arguments: {
+              kilograms: 70,
+              date: "2026-12-12",
+              idempotencyKey: "future-weight-1",
+            },
+            expect: /only today or an earlier day/,
+          });
+          yield* _refused({
+            name: "log_tracker",
+            arguments: {
+              tracker: "Water",
+              date: "2028-01-01",
+              amount: 1,
+              idempotencyKey: "future-water-2",
+            },
+            expect: /more than a year ahead/,
+          });
         }),
       });
     }).pipe(Effect.scoped, Effect.provide(Server))

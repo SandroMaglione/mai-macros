@@ -79,7 +79,7 @@ describe("NutritionTrendMetricMachine", () => {
         events: [
           NutritionTrendMetricEvents.SelectMetric({ nutrientName: "costEur" }),
           NutritionTrendMetricEvents.SelectMetric({
-            nutrientName: "waterLiters",
+            nutrientName: "fiberGrams",
           }),
         ],
       });
@@ -88,7 +88,7 @@ describe("NutritionTrendMetricMachine", () => {
       expect(trace.initial.startingState.value.nutrientName).toBe("energyKcal");
       expect(trace.steps.map(({ after }) => after.value.nutrientName)).toEqual([
         "costEur",
-        "waterLiters",
+        "fiberGrams",
       ]);
 
       const coverage = MachineTest.coverage(NutritionTrendMetricMachine, trace);

@@ -3,7 +3,6 @@ import { CurrentCaller } from "@mai/api/caller";
 import { ToolRefused } from "@mai/api/mcp/errors";
 import type { ToolRefusalReason } from "@mai/api/mcp/errors";
 import {
-  AddedWater,
   ChangedEntry,
   CreatedFood,
   DayView,
@@ -41,10 +40,7 @@ import { NutrientNames, makeNutrientTarget } from "@mai/nutrition/reporting";
 import type { NutrientName } from "@mai/nutrition/reporting";
 import { BodyWeightReports } from "@mai/nutrition/services/body-weight-reports";
 import { BodyWeights } from "@mai/nutrition/services/body-weights";
-import {
-  ChangedWaterServings,
-  DailyLogs,
-} from "@mai/nutrition/services/daily-logs";
+import { DailyLogs } from "@mai/nutrition/services/daily-logs";
 import { Foods } from "@mai/nutrition/services/foods";
 import {
   CopiedMealEntries,
@@ -71,7 +67,7 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 import { Activities } from "../services/activity.ts";
 import { Secrets } from "../services/secrets.ts";
 import { Writes } from "../services/writes.ts";
-import { activityText, actorText, waterLitres } from "./activity-text.ts";
+import { activityText, actorText } from "./activity-text.ts";
 import { toolAnswer } from "./answers.ts";
 import { OwnerDay, refuse } from "./owner-day.ts";
 import { planReadTools, planWriteTools } from "./plans.ts";
@@ -111,7 +107,6 @@ const MaxOneOffEnergyKcal = 10000;
 const MaxOneOffGrams = 1000;
 const MinWeightKilograms = 20;
 const MaxWeightKilograms = 400;
-const MaxWaterServings = 20;
 const MaxPeriodDays = 366;
 
 const Weekdays: readonly string[] = [
@@ -811,11 +806,6 @@ export const ReadToolsLayer = ReadTools.toLayer(
                 targets: targetsOf({ plan, breakdown }),
                 weightKilograms:
                   weight === null ? null : weight.weightKilograms,
-                waterLitres:
-                  day._tag === "OpenedDay" &&
-                  day.dailyLog.waterServings !== null
-                    ? waterLitres(day.dailyLog.waterServings)
-                    : null,
                 trackerEntries,
               };
             })
@@ -1020,7 +1010,6 @@ export const WriteToolsLayer = WriteTools.toLayer(
     const services = yield* _services;
     const ownerDay = yield* OwnerDay;
     const mealEntries = yield* MealEntries;
-    const dailyLogs = yield* DailyLogs;
     const bodyWeights = yield* BodyWeights;
     const foods = yield* Foods;
     const activityLog = yield* ActivityLog;
@@ -1047,7 +1036,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
             }
             const dateKey = yield* ownerDay.resolveDate({
               date: params.date,
-              allowFuture: false,
+              allowFuture: true,
             });
             const { plan } = yield* services.openPlan(dateKey);
             const resolved = yield* ownerDay.resolveMeal({
@@ -1118,7 +1107,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
             }
             const dateKey = yield* ownerDay.resolveDate({
               date: params.date,
-              allowFuture: false,
+              allowFuture: true,
             });
             const { plan } = yield* services.openPlan(dateKey);
             const resolved = yield* ownerDay.resolveMeal({
@@ -1186,63 +1175,6 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   replayed: false,
                   summary: `Recorded ${kilograms} kg on ${dateKey}. To reverse it, call undo with activityId ${activityId}.`,
                 }),
-            });
-          })
-        ),
-      add_water: (params) =>
-        answer(AddedWater)(
-          Effect.gen(function* () {
-            const servings = Math.round(params.litres * 4);
-            if (
-              !Number.isFinite(params.litres) ||
-              Math.abs(servings - params.litres * 4) > 1e-9 ||
-              servings < 1 ||
-              servings > MaxWaterServings
-            ) {
-              return yield* refuse({
-                reason: "amount-out-of-range",
-                message: `litres must be from 0.25 to ${waterLitres(MaxWaterServings)}, in steps of 0.25 litres (250 ml, the step the Mai app counts); got ${params.litres}.`,
-              });
-            }
-            const dateKey = yield* ownerDay.resolveDate({
-              date: params.date,
-              allowFuture: false,
-            });
-            return yield* runToolWrite({
-              tool: "add_water",
-              idempotencyKey: params.idempotencyKey,
-              params,
-              success: AddedWater,
-              write: _refusals(
-                Effect.gen(function* () {
-                  const { day } = yield* services.openPlan(dateKey);
-                  const current =
-                    day._tag === "OpenedDay"
-                      ? (day.dailyLog.waterServings ?? 0)
-                      : 0;
-                  return yield* dailyLogs.setWaterServings({
-                    input: {
-                      dateKey,
-                      waterServings: current + servings,
-                    },
-                  });
-                })
-              ),
-              respond: ({ result, activityId }) => {
-                const total = waterLitres(
-                  result instanceof ChangedWaterServings
-                    ? (result.dailyLog.waterServings ?? servings)
-                    : servings
-                );
-                return Effect.succeed({
-                  date: dateKey,
-                  addedLitres: waterLitres(servings),
-                  waterLitres: total,
-                  activityId,
-                  replayed: false,
-                  summary: `Added ${waterLitres(servings)} litres of water on ${dateKey}; the day is at ${total} litres. To reverse it, call undo with activityId ${activityId}.`,
-                });
-              },
             });
           })
         ),

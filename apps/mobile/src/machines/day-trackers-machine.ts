@@ -78,20 +78,20 @@ export const DayTrackersMachine = Machine.make({
       readonly dateKey: EventDomain.DateKey;
       readonly todayDateKey: EventDomain.DateKey;
       readonly recordableEventId: EventDomain.RecordableEventId;
+      readonly value: EventDomain.EntryValue | undefined;
     }) =>
       Effect.gen(function* () {
         const recordedEvents = yield* RecordedEventsService.RecordedEvents;
+        const fields = {
+          recordableEventId: input.recordableEventId,
+          ...(input.value === undefined ? {} : { value: input.value }),
+        };
 
         if (input.dateKey === input.todayDateKey) {
-          yield* recordedEvents.recordNow({
-            input: { recordableEventId: input.recordableEventId },
-          });
+          yield* recordedEvents.recordNow({ input: fields });
         } else {
-          yield* recordedEvents.recordOnPastDay({
-            input: {
-              recordableEventId: input.recordableEventId,
-              dateKey: input.dateKey,
-            },
+          yield* recordedEvents.recordOnDay({
+            input: { ...fields, dateKey: input.dateKey },
           });
         }
 
@@ -150,7 +150,6 @@ export const DayTrackersMachine = Machine.make({
       on: {
         AddOne: {
           target: "Adding",
-          guard: ({ root }) => root.dateKey <= root.todayDateKey,
           data: ({ event }) => ({ recordableEventId: event.recordableEventId }),
           update: { root: ({ root }) => ({ ...root, message: null }) },
         },
@@ -163,6 +162,9 @@ export const DayTrackersMachine = Machine.make({
           dateKey: root.dateKey,
           todayDateKey: root.todayDateKey,
           recordableEventId: state.recordableEventId,
+          value: root.data.recordableEvents.find(
+            (tracker) => tracker.id === state.recordableEventId
+          )?.tapAmount,
         }),
         onDone: {
           target: "Ready",

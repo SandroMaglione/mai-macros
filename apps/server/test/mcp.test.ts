@@ -1,7 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { ActivityLog } from "@mai/api/services/activity-log";
 import {
-  AddedWater,
   ChangedEntry,
   CreatedFood,
   DayView,
@@ -74,7 +73,6 @@ const WriteToolNames = [
   "log_meal",
   "repeat_meal",
   "log_weight",
-  "add_water",
   "create_tracker",
   "log_tracker",
   "end_tracker_period",
@@ -525,18 +523,10 @@ describe("mcp endpoint", () => {
             ),
           });
           yield* _refusal({
-            name: "log_meal",
+            name: "log_weight",
             arguments: {
-              meal: "Lunch",
+              kilograms: 72,
               date: "2026-12-11",
-              entries: [
-                {
-                  kind: "catalog",
-                  foodId: oats.id,
-                  grams: 30,
-                  amountAccuracy: "measured",
-                },
-              ],
               idempotencyKey: "future-date-1",
             },
             expect: /2026-12-11 is in the future: today is 2026-12-10/,
@@ -613,7 +603,7 @@ describe("mcp endpoint", () => {
     }).pipe(Effect.scoped, Effect.provide(Server))
   );
 
-  it.effect("records weight, water, events, foods and repeats", () =>
+  it.effect("records weight, events, foods and repeats", () =>
     Effect.gen(function* () {
       const { agent, oats, remote } = yield* _setup;
       yield* Effect.gen(function* () {
@@ -635,21 +625,6 @@ describe("mcp endpoint", () => {
             name: "log_weight",
             arguments: { kilograms: 720, idempotencyKey: "weight-key-0002" },
             expect: /at most 400 kg/,
-          });
-
-          yield* callTool({
-            name: "add_water",
-            arguments: { litres: 0.5, idempotencyKey: "water-key-0001" },
-          });
-          const water = yield* callTool({
-            name: "add_water",
-            arguments: { litres: 0.25, idempotencyKey: "water-key-0002" },
-          }).pipe(Effect.flatMap(decodeStructured(AddedWater)));
-          expect(water.waterLitres).toBe(0.75);
-          yield* _refusal({
-            name: "add_water",
-            arguments: { litres: 0, idempotencyKey: "water-key-0003" },
-            expect: /from 0.25 to 5, in steps of 0.25 litres/,
           });
 
           const walked = yield* callTool({
@@ -748,7 +723,6 @@ describe("mcp endpoint", () => {
           const day = yield* _getDay(undefined);
           expect(day).toMatchObject({
             weightKilograms: 72.4,
-            waterLitres: 0.75,
             trackerEntries: [{ tracker: "Walk", loggedByThisConnection: true }],
           });
         }),
@@ -1608,18 +1582,10 @@ describe("mcp endpoint", () => {
             mealResolvedFrom: "time-of-day",
           });
           yield* _refusal({
-            name: "log_meal",
+            name: "log_weight",
             arguments: {
+              kilograms: 72,
               date: "2026-12-14",
-              meal: "Breakfast",
-              entries: [
-                {
-                  kind: "catalog",
-                  foodId: oats.id,
-                  grams: 30,
-                  amountAccuracy: "measured",
-                },
-              ],
               idempotencyKey: "tomorrow-in-auckland",
             },
             expect:

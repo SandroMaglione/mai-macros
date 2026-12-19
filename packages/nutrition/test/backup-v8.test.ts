@@ -226,10 +226,10 @@ describe("backup database version 9", () => {
       }).pipe(Effect.provide(testContext.layer))
     );
 
-    assert.equal(result.exported.backup.source.databaseVersion, 14);
+    assert.equal(result.exported.backup.source.databaseVersion, 15);
     assert.equal(result.exported.backup.integrity.counts.recordableEvents, 1);
     assert.equal(result.exported.backup.integrity.counts.recordedEvents, 1);
-    assert.equal(result.imported.backup.source.databaseVersion, 14);
+    assert.equal(result.imported.backup.source.databaseVersion, 15);
     assert.equal(result.stores.recordableEvents[0]?.name, "Water");
     assert.equal(result.stores.recordableEvents[0]?.emoji, "💧");
     assert.equal(
@@ -251,7 +251,6 @@ describe("backup database version 9", () => {
           mode: "fasting",
           planId,
           updatedAt: 100,
-          waterServings: 8,
         });
         const notRecordedDailyLog = yield* Schema.decodeEffect(Domain.DailyLog)(
           {
@@ -260,7 +259,6 @@ describe("backup database version 9", () => {
             mode: "not-recorded",
             planId,
             updatedAt: 200,
-            waterServings: 0,
           }
         );
         const plan = yield* Schema.decodeEffect(Domain.Plan)(encodedPlan);
@@ -280,11 +278,67 @@ describe("backup database version 9", () => {
       }).pipe(Effect.provide(testContext.layer))
     );
 
-    assert.equal(result.imported.backup.source.databaseVersion, 14);
+    assert.equal(result.imported.backup.source.databaseVersion, 15);
     assert.equal(result.stores.dailyLogs[0]?.mode, "fasting");
-    assert.equal(result.stores.dailyLogs[0]?.waterServings, 8);
     assert.equal(result.stores.dailyLogs[1]?.mode, "not-recorded");
-    assert.equal(result.stores.dailyLogs[1]?.waterServings, 0);
+  });
+
+  it("moves the water of older backups to the Water tracker", async () => {
+    const testContext = _makeTestContext();
+    const rawBackup = _encodedBackup({
+      storeOverrides: { plans: [encodedPlan] },
+    });
+    const legacyJson = await Effect.runPromise(
+      Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+        ...rawBackup,
+        source: { ...rawBackup.source, databaseVersion: 14 },
+        integrity: {
+          counts: { ...rawBackup.integrity.counts, dailyLogs: 2 },
+        },
+        stores: {
+          ...rawBackup.stores,
+          dailyLogs: [
+            {
+              createdAt: 100,
+              dateKey: "2026-07-31",
+              planId,
+              updatedAt: 100,
+              waterServings: 6,
+            },
+            {
+              createdAt: 200,
+              dateKey: "2026-08-01",
+              planId,
+              updatedAt: 200,
+              waterServings: 0,
+            },
+          ],
+        },
+      })
+    );
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const backups = yield* Backup.Backups;
+
+        return yield* backups.importFromJson({
+          input: { json: legacyJson },
+        });
+      }).pipe(Effect.provide(testContext.layer))
+    );
+    const stores = testContext.readStores();
+    const water = stores.recordableEvents[0];
+    const entry = stores.recordedEvents[0];
+
+    assert.equal(result.backup.source.databaseVersion, 15);
+    assert.equal(stores.recordableEvents.length, 1);
+    assert.equal(water?.id, `${EventDomain.WaterTracker.id}`);
+    assert.equal(water?.name, "Water");
+    assert.equal(water?.unit, "L");
+    assert.equal(water?.tapAmount, 0.25);
+    assert.equal(stores.recordedEvents.length, 1);
+    assert.equal(entry?.dateKey, "2026-07-31");
+    assert.equal(entry?.value, 1.5);
+    assert.equal(stores.dailyLogs.length, 2);
   });
 
   it("migrates version 8 daily logs to eating mode", async () => {
@@ -318,11 +372,9 @@ describe("backup database version 9", () => {
       }).pipe(Effect.provide(testContext.layer))
     );
 
-    assert.equal(result.backup.source.databaseVersion, 14);
+    assert.equal(result.backup.source.databaseVersion, 15);
     assert.equal(result.backup.stores.dailyLogs[0]?.mode, "eating");
-    assert.isNull(result.backup.stores.dailyLogs[0]?.waterServings);
     assert.equal(testContext.readStores().dailyLogs[0]?.mode, "eating");
-    assert.isNull(testContext.readStores().dailyLogs[0]?.waterServings);
   });
 
   it("migrates a valid version 7 backup with empty event stores", async () => {
@@ -363,7 +415,7 @@ describe("backup database version 9", () => {
       }).pipe(Effect.provide(testContext.layer))
     );
 
-    assert.equal(result.backup.source.databaseVersion, 14);
+    assert.equal(result.backup.source.databaseVersion, 15);
     assert.deepEqual(result.backup.stores.recordableEvents, []);
     assert.deepEqual(result.backup.stores.recordedEvents, []);
     assert.equal(result.backup.integrity.counts.foods, 0);
@@ -410,7 +462,7 @@ describe("backup database version 9", () => {
         }).pipe(Effect.provide(testContext.layer))
       );
 
-      assert.equal(result.backup.source.databaseVersion, 14);
+      assert.equal(result.backup.source.databaseVersion, 15);
       assert.deepEqual(result.backup.stores.recordableEvents, []);
       assert.deepEqual(result.backup.stores.recordedEvents, []);
     }

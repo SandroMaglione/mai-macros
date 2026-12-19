@@ -20,7 +20,7 @@ const NoteText = Schema.String.check(Schema.isMaxLength(500));
 
 const DateInput = Schema.String.check(Schema.isMaxLength(32)).annotate({
   description:
-    "The diary day: YYYY-MM-DD, or today or yesterday. Omit for today. Today is the owner's day in the time zone stored on the server, not yours.",
+    "The diary day: YYYY-MM-DD, or today or yesterday. Omit for today. Today is the owner's day in the time zone stored on the server, not yours. A future day, up to a year ahead, is accepted wherever the tool says so.",
 });
 
 const MealInput = InputText.annotate({
@@ -255,12 +255,9 @@ export const DayView = Schema.Struct({
   }),
   targets: Schema.Array(TargetProgress),
   weightKilograms: Schema.NullOr(Schema.Number),
-  waterLitres: Schema.NullOr(Schema.Number).annotate({
-    description: "Litres of water drunk. Null when not recorded.",
-  }),
   trackerEntries: Schema.Array(TrackerEntryView).annotate({
     description:
-      "Tracker entries of the day, including periods that cover it. list_trackers lists the trackers.",
+      "Tracker entries of the day, including periods that cover it, such as the Water tracker's litres. list_trackers lists the trackers.",
   }),
 });
 export type DayView = typeof DayView.Type;
@@ -324,16 +321,6 @@ export const SavedWeight = Schema.Struct({
   ...Receipt,
 });
 export type SavedWeight = typeof SavedWeight.Type;
-
-export const AddedWater = Schema.Struct({
-  date: Schema.String,
-  addedLitres: Schema.Number,
-  waterLitres: Schema.Number.annotate({
-    description: "The day's water in litres after this write.",
-  }),
-  ...Receipt,
-});
-export type AddedWater = typeof AddedWater.Type;
 
 export const LoggedTrackerEntry = Schema.Struct({
   entry: TrackerEntryView,
@@ -648,7 +635,7 @@ export const SearchFoods = Tool.make("search_foods", {
 
 export const GetDay = Tool.make("get_day", {
   description:
-    "One diary day: entries by meal, totals, the day's targets with what remains, weight, water and tracker entries. The result names the resolved date.",
+    "One diary day: entries by meal, totals, the day's targets with what remains, weight and tracker entries (water is the Water tracker). The result names the resolved date.",
   parameters: Schema.Struct({ date: Schema.optional(DateInput) }),
   success: DayView,
   failure: ToolRefused,
@@ -712,7 +699,7 @@ export const RecentActivity = Tool.make("recent_activity", {
 
 export const LogMeal = Tool.make("log_meal", {
   description:
-    "Record one or more entries in one meal of one day, in a single write. An entry is a catalog food (a foodId from search_foods with grams, milliliters or a named portion) or a one-off with its own name and nutrients for the whole amount. Mark each amount honestly: measured only when the owner stated, weighed or read it; estimated when you judged it from a photo or a description. Never record a guessed amount as measured. When a photo does not show the amount clearly, ask the owner instead of inventing one. The result has what was recorded, the meal's and the day's new totals, what remains against the targets, and the activityId to undo it.",
+    "Record one or more entries in one meal of one day, in a single write. The day may be a future one when the owner plans ahead, such as a dinner they will eat tomorrow. An entry is a catalog food (a foodId from search_foods with grams, milliliters or a named portion) or a one-off with its own name and nutrients for the whole amount. Mark each amount honestly: measured only when the owner stated, weighed or read it; estimated when you judged it from a photo or a description. Never record a guessed amount as measured. When a photo does not show the amount clearly, ask the owner instead of inventing one. The result has what was recorded, the meal's and the day's new totals, what remains against the targets, and the activityId to undo it.",
   parameters: Schema.Struct({
     date: Schema.optional(DateInput),
     meal: Schema.optional(MealInput),
@@ -734,7 +721,7 @@ export const LogMeal = Tool.make("log_meal", {
 
 export const RepeatMeal = Tool.make("repeat_meal", {
   description:
-    "Copy every entry of a meal on an earlier day into a meal of another day (today by default), with the same amounts and accuracy. Use list_repeatable_meals to find one.",
+    "Copy every entry of a meal on today or an earlier day into a meal of another day (today by default, or a future day to plan ahead), with the same amounts and accuracy. Use list_repeatable_meals to find one.",
   parameters: Schema.Struct({
     fromDate: DateInput,
     fromMeal: InputText.annotate({
@@ -753,7 +740,7 @@ export const RepeatMeal = Tool.make("repeat_meal", {
 
 export const LogWeight = Tool.make("log_weight", {
   description:
-    "Record the owner's body weight for a day. A day the owner already recorded cannot be changed here.",
+    "Record the owner's body weight for today or an earlier day. A day the owner already recorded cannot be changed here.",
   parameters: Schema.Struct({
     kilograms: Schema.Number,
     date: Schema.optional(DateInput),
@@ -766,34 +753,17 @@ export const LogWeight = Tool.make("log_weight", {
   .annotate(Tool.Title, "Log weight")
   .annotateMerge(AddingAnnotations);
 
-export const AddWater = Tool.make("add_water", {
-  description:
-    "Add litres of water the owner drank to a day, in steps of 0.25 litres (250 ml), as the Mai app counts water. It only adds; it never lowers the day's water.",
-  parameters: Schema.Struct({
-    litres: Schema.Number.annotate({
-      description: "Litres to add: 0.25 to 5, in steps of 0.25 (250 ml each).",
-    }),
-    date: Schema.optional(DateInput),
-    idempotencyKey: IdempotencyKey,
-  }),
-  success: AddedWater,
-  failure: ToolRefused,
-  dependencies: [CurrentCaller],
-})
-  .annotate(Tool.Title, "Add water")
-  .annotateMerge(AddingAnnotations);
-
 const TrackerInput = InputText.annotate({
   description:
     "A tracker by its name as list_trackers gives it, in any letter case.",
 });
 
-const EntryAmount = Schema.Number.annotate({
+const EntryAmount = Schema.optional(Schema.Number).annotate({
   description:
-    "Only for a count: the amount in the tracker's unit, more than 0. Leave it out when the owner only said it happened; it then counts as 1. For a unit of min, give minutes: 90 for an hour and a half.",
+    "Only for a count: the amount in the tracker's unit, more than 0. Leave it out when the owner only said it happened; it then counts as 1. For a unit of min, give minutes: 90 for an hour and a half. For a unit of L, such as Water, give litres: 0.5 for half a litre.",
 });
 
-const EntryScore = Schema.Number.annotate({
+const EntryScore = Schema.optional(Schema.Number).annotate({
   description:
     "Only for a score: the whole number from 1 to 5 the owner said. Never infer a score from words like tired or hungry; when the owner gave no number, ask, or record their words as a note.",
 });
@@ -805,12 +775,12 @@ const EntryNoteInput = NoteText.annotate({
 
 const EndDateInput = Schema.String.check(Schema.isMaxLength(32)).annotate({
   description:
-    "Only for a note: the last day of a period that has already ended, YYYY-MM-DD, today or yesterday. It must come after date.",
+    "Only for a note: the last day of the period, YYYY-MM-DD, today or yesterday. It must come after date. For a period that has not ended yet, send ongoing instead, unless the owner knows the last day, such as the end of a planned trip.",
 });
 
 export const ListTrackers = Tool.make("list_trackers", {
   description:
-    "The owner's trackers: what they record besides food and weight, such as Trained, Coffee, Stretching, Hunger, Decision or Sick. Each tracker has a kind that decides what an entry holds. Call this before logging, to use an existing tracker's exact name. The answer also lists periods that have not ended, such as being sick.",
+    "The owner's trackers: what they record besides food and weight, such as Water, Trained, Coffee, Stretching, Hunger, Decision or Sick. Each tracker has a kind that decides what an entry holds. Call this before logging, to use an existing tracker's exact name. The answer also lists periods that have not ended, such as being sick.",
   success: TrackerList,
   failure: ToolRefused,
   dependencies: [CurrentCaller],
@@ -827,7 +797,8 @@ export const GetTimeline = Tool.make("get_timeline", {
         "YYYY-MM-DD, today or yesterday. Default 6 days before endDate.",
     }),
     endDate: Schema.optional(InputText).annotate({
-      description: "YYYY-MM-DD, today or yesterday. Default today.",
+      description:
+        "YYYY-MM-DD, today or yesterday. Default today. A future day shows what is already planned, such as a trip.",
     }),
     tracker: Schema.optional(TrackerInput).annotate({
       description: "Only this tracker's entries. Omit for all of them.",
@@ -866,12 +837,12 @@ export const CreateTracker = Tool.make("create_tracker", {
 
 export const LogTracker = Tool.make("log_tracker", {
   description:
-    "Record an entry on one of the owner's trackers (list_trackers), on today or an earlier day. What to send depends on the tracker's kind: a count takes an optional amount, a score takes score, a note takes note. A note can cover several days: send ongoing when the period has not ended (Got a cold), or endDate when it has. Any entry can carry a short note with the owner's words. Several things in one message, such as two coffees and a stretch, are separate calls, one per tracker.",
+    "Record an entry on one of the owner's trackers (list_trackers), on any day: today, an earlier day, or a future day up to a year ahead when the owner plans something, such as a trip or a training. What to send depends on the tracker's kind: a count takes an optional amount, a score takes score, a note takes note. A note can cover several days: send ongoing when the period has not ended (Got a cold), or endDate when it has. Any entry can carry a short note with the owner's words. Several things in one message, such as two coffees and a stretch, are separate calls, one per tracker.",
   parameters: Schema.Struct({
     tracker: TrackerInput,
     date: Schema.optional(DateInput),
-    amount: Schema.optional(EntryAmount),
-    score: Schema.optional(EntryScore),
+    amount: EntryAmount,
+    score: EntryScore,
     note: Schema.optional(EntryNoteInput),
     endDate: Schema.optional(EndDateInput),
     ongoing: Schema.optional(Schema.Boolean).annotate({
@@ -894,7 +865,7 @@ export const EndTrackerPeriod = Tool.make("end_tracker_period", {
     tracker: TrackerInput,
     endDate: Schema.optional(DateInput).annotate({
       description:
-        "The last day of the period: YYYY-MM-DD, today or yesterday. Default today. When the owner says they are fine since this morning, the period ended yesterday.",
+        "The last day of the period: YYYY-MM-DD, today or yesterday. Default today. When the owner says they are fine since this morning, the period ended yesterday. A future day sets when a period will end, such as the last day of a trip.",
     }),
     idempotencyKey: IdempotencyKey,
   }),
@@ -910,8 +881,8 @@ export const EditTrackerEntry = Tool.make("edit_tracker_entry", {
     "Correct a tracker entry this connection recorded (loggedByThisConnection in get_timeline or get_day): its amount, score, note or end day. Leave out what stays the same. Entries the owner recorded cannot be changed here.",
   parameters: Schema.Struct({
     entryId: InputText,
-    amount: Schema.optional(EntryAmount),
-    score: Schema.optional(EntryScore),
+    amount: EntryAmount,
+    score: EntryScore,
     note: Schema.optional(Schema.NullOr(EntryNoteInput)).annotate({
       description: "The new note. null removes the note of a count or a score.",
     }),
@@ -1173,7 +1144,6 @@ export const WriteTools = Toolkit.make(
   LogMeal,
   RepeatMeal,
   LogWeight,
-  AddWater,
   CreateTracker,
   LogTracker,
   EndTrackerPeriod,

@@ -75,6 +75,7 @@ const SaveRecordableEventInput = Schema.Union([
     name: Schema.String,
     kind: EventDomain.TrackerKind,
     unit: Schema.NullOr(Schema.String),
+    tapAmount: Schema.NullOr(Schema.Number),
   }),
   Schema.TaggedStruct("Update", {
     emoji: Schema.String,
@@ -82,6 +83,7 @@ const SaveRecordableEventInput = Schema.Union([
     position: EventDomain.RecordableEventPosition,
     recordableEventId: EventDomain.RecordableEventId,
     unit: Schema.NullOr(Schema.String),
+    tapAmount: Schema.NullOr(Schema.Number),
   }),
 ]);
 
@@ -231,6 +233,17 @@ export const parseEntryAmount = (input: string): Option.Option<number> => {
     : Option.none();
 };
 
+const _tapAmount = ({
+  tapAmountInput,
+  unitInput,
+}: {
+  readonly tapAmountInput: string;
+  readonly unitInput: string;
+}) =>
+  unitInput.trim() === "" || tapAmountInput.trim() === ""
+    ? null
+    : Option.getOrNull(parseEntryAmount(tapAmountInput));
+
 export const draftEntryInput = ({
   draft,
   recordableEvent,
@@ -323,6 +336,7 @@ export const EventTrackerStates = Machine.state({
         nameInput: Schema.String,
         kindInput: EventDomain.TrackerKind,
         unitInput: Schema.String,
+        tapAmountInput: Schema.String,
         entryDraft: Schema.NullOr(EntryDraft),
         focusRecordableEventId: Schema.NullOr(EventDomain.RecordableEventId),
         notice: Schema.NullOr(TrackerNotice),
@@ -350,6 +364,7 @@ export const EventTrackerEvents = Machine.events({
   ChangeName: { value: Schema.String },
   ChangeKind: { value: EventDomain.TrackerKind },
   ChangeUnit: { value: Schema.String },
+  ChangeTapAmount: { value: Schema.String },
   OpenEntry: RecordEventInput.fields,
   ChangeEntryAmount: { value: Schema.String },
   ChangeEntryNote: { value: Schema.String },
@@ -590,6 +605,9 @@ export const EventTrackerMachine = Machine.make({
               ...(input.unit === null || input.kind !== "count"
                 ? {}
                 : { unit: input.unit }),
+              ...(input.tapAmount === null || input.kind !== "count"
+                ? {}
+                : { tapAmount: input.tapAmount }),
             },
           });
 
@@ -607,6 +625,7 @@ export const EventTrackerMachine = Machine.make({
             position: input.position,
             recordableEventId: input.recordableEventId,
             ...(input.unit === null ? {} : { unit: input.unit }),
+            ...(input.tapAmount === null ? {} : { tapAmount: input.tapAmount }),
           },
         });
 
@@ -635,7 +654,8 @@ export const EventTrackerMachine = Machine.make({
           SchemaError: () =>
             Effect.succeed({
               _tag: "Failed" as const,
-              message: "Enter a name, exactly one emoji and a short unit.",
+              message:
+                "Enter a name, exactly one emoji, a short unit and a tap amount above 0.",
             }),
         }),
         Effect.catch((error) =>
@@ -746,6 +766,7 @@ export const EventTrackerMachine = Machine.make({
             nameInput: "",
             kindInput: "count" as const,
             unitInput: "",
+            tapAmountInput: "",
             entryDraft: null,
             focusRecordableEventId: root.openRecordableEventId,
             notice: null,
@@ -800,6 +821,7 @@ export const EventTrackerMachine = Machine.make({
                   nameInput: "",
                   kindInput: "count" as const,
                   unitInput: "",
+                  tapAmountInput: "",
                   notice: null,
                 }),
               },
@@ -813,6 +835,7 @@ export const EventTrackerMachine = Machine.make({
                   nameInput: "",
                   kindInput: "count" as const,
                   unitInput: "",
+                  tapAmountInput: "",
                 }),
               },
             },
@@ -823,6 +846,10 @@ export const EventTrackerMachine = Machine.make({
                   kindInput: event.value,
                   unitInput:
                     event.value === "count" ? ancestors.Loaded.unitInput : "",
+                  tapAmountInput:
+                    event.value === "count"
+                      ? ancestors.Loaded.tapAmountInput
+                      : "",
                 }),
               },
               guard: ({ ancestors }) =>
@@ -833,6 +860,14 @@ export const EventTrackerMachine = Machine.make({
                 Loaded: ({ ancestors, event }) => ({
                   ...ancestors.Loaded,
                   unitInput: event.value,
+                }),
+              },
+            },
+            ChangeTapAmount: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  tapAmountInput: event.value,
                 }),
               },
             },
@@ -1053,6 +1088,10 @@ export const EventTrackerMachine = Machine.make({
                         nameInput: recordableEvent.name,
                         kindInput: recordableEvent.kind,
                         unitInput: recordableEvent.unit ?? "",
+                        tapAmountInput:
+                          recordableEvent.tapAmount === undefined
+                            ? ""
+                            : `${recordableEvent.tapAmount}`,
                         notice: null,
                       }),
                     })
@@ -1155,6 +1194,7 @@ export const EventTrackerMachine = Machine.make({
                           loaded.unitInput.trim() === ""
                             ? null
                             : loaded.unitInput.trim(),
+                        tapAmount: _tapAmount(loaded),
                       },
                     },
                     update,
@@ -1181,6 +1221,7 @@ export const EventTrackerMachine = Machine.make({
                               loaded.unitInput.trim() === ""
                                 ? null
                                 : loaded.unitInput.trim(),
+                            tapAmount: _tapAmount(loaded),
                           },
                         },
                         update,
@@ -1370,6 +1411,7 @@ export const EventTrackerMachine = Machine.make({
                         nameInput: "",
                         kindInput: "count" as const,
                         unitInput: "",
+                        tapAmountInput: "",
                         notice: null,
                       },
               },
@@ -1400,6 +1442,7 @@ export const EventTrackerMachine = Machine.make({
                         nameInput: "",
                         kindInput: "count" as const,
                         unitInput: "",
+                        tapAmountInput: "",
                         notice: null,
                       },
               },

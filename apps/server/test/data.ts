@@ -1,5 +1,4 @@
 import { RecordableEvents } from "@mai/event-tracking/services/recordable-events";
-import { DailyLogs } from "@mai/nutrition/services/daily-logs";
 import { BodyWeights } from "@mai/nutrition/services/body-weights";
 import { ActivityId } from "@mai/api/activity";
 import { ActivityLog } from "@mai/api/services/activity-log";
@@ -106,10 +105,6 @@ export const seedPhoneData = (day: string) =>
     const bodyWeights = yield* BodyWeights;
     yield* bodyWeights.save({
       input: { dateKey: day, weightKilograms: "74.1" },
-    });
-    const dailyLogs = yield* DailyLogs;
-    yield* dailyLogs.setWaterServings({
-      input: { dateKey: day, waterServings: 3 },
     });
     const recordableEvents = yield* RecordableEvents;
     const walk = yield* recordableEvents.create({

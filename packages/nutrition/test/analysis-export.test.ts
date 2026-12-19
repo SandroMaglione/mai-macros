@@ -64,17 +64,13 @@ describe("agent analysis data", () => {
     assert.equal(data.event_types[0]?.archivedAt, 3);
   });
 
-  it("distinguishes absent, fasting, unrecorded, empty eating days, and water zero", async () => {
+  it("distinguishes absent, fasting, unrecorded and empty eating days", async () => {
     const data = await Effect.runPromise(
       buildAnalysisData(await loadAnalysisFixture())
     );
     assert.deepEqual(
       data.days.map((day) => day.loggingStatus),
       ["eating", "absent", "fasting", "not-recorded", "eating", "absent"]
-    );
-    assert.deepEqual(
-      data.days.map((day) => day.waterMl),
-      [0, null, null, 500, null, null]
     );
     assert.isTrue(
       data.daily_nutrients
@@ -107,13 +103,6 @@ describe("agent analysis data", () => {
           '"description":'
         );
     }
-    const water = docs.backupSchema.$defs.DailyLogEncoded;
-    assert.include(
-      await Effect.runPromise(
-        Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(water)
-      ),
-      "250 ml"
-    );
     assert.include(docs.guide, "not meal times");
   });
 

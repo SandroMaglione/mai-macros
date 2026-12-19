@@ -20,6 +20,7 @@ import {
 import {
   DeletedRecordedEvent,
   RecordedEventNow,
+  RecordedEventOnDay,
   RecordedEventOnPastDay,
   RecordedEventsOnPastDay,
   UpdatedRecordedEvent,
@@ -42,7 +43,6 @@ import {
 import {
   ChangedDayMode,
   ChangedDayPlan,
-  ChangedWaterServings,
   OpenedDay,
   RemovedDay,
 } from "@mai/nutrition/services/daily-logs";
@@ -365,27 +365,6 @@ export const summarize = Effect.fn("summarize")(function* ({
           count: result.savedBodyWeightEntries.length,
         } satisfies PlainActivitySummary;
       }
-      if (result instanceof ChangedWaterServings) {
-        const before = changes.find(
-          (change) => change.table === "daily_logs" && change.before !== null
-        );
-        const previous = Option.flatMap(
-          Option.fromNullishOr(before?.before),
-          Schema.decodeUnknownOption(
-            Schema.fromJsonString(
-              Schema.Struct({ water_servings: Schema.NullOr(Schema.Int) })
-            )
-          )
-        );
-        return {
-          _tag: "WaterSet",
-          dateKey: result.dailyLog.dateKey,
-          servings: result.dailyLog.waterServings,
-          previousServings: Option.getOrNull(
-            Option.map(previous, (row) => row.water_servings)
-          ),
-        } satisfies PlainActivitySummary;
-      }
       if (result instanceof ChangedDayMode) {
         const before = changes.find(
           (change) => change.table === "daily_logs" && change.before !== null
@@ -432,7 +411,8 @@ export const summarize = Effect.fn("summarize")(function* ({
       }
       if (
         result instanceof RecordedEventNow ||
-        result instanceof RecordedEventOnPastDay
+        result instanceof RecordedEventOnPastDay ||
+        result instanceof RecordedEventOnDay
       ) {
         return {
           _tag: "EventsRecorded",

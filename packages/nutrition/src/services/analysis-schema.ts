@@ -120,11 +120,6 @@ export const Day = Schema.Struct({
   planId: _optionalText(
     "Plan selected for this day, or null if no daily log."
   ).annotate({ "x-mai-references": "plans.id" }),
-  waterMl: Schema.NullOr(NonNegativeNumber).annotate({
-    description:
-      "Recorded water only. Null means unknown; zero means explicitly zero. One source serving is 250 ml.",
-    "x-mai-unit": "ml",
-  }),
   entryCount: _count(
     "Number of logged meal entries, not a completeness measure."
   ),

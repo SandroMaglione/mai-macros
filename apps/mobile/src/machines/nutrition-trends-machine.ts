@@ -16,7 +16,6 @@ export const NutritionTrendMetric = Schema.Literals([
   "saturatedFatGrams",
   "saltGrams",
   "costEur",
-  "waterLiters",
 ]);
 
 export type NutritionTrendMetric = typeof NutritionTrendMetric.Type;

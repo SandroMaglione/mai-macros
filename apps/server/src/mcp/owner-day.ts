@@ -24,6 +24,8 @@ export const refuse = (options: {
   readonly message: string;
 }) => new ToolRefused(options);
 
+const MaxDaysAhead = 366;
+
 const LocalTimePattern = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 const _minutesOf = (time: string) => {
@@ -155,7 +157,17 @@ export class OwnerDay extends Context.Service<
           if (!options.allowFuture && decoded.value > owner.todayDateKey) {
             return yield* refuse({
               reason: "future-date",
-              message: `${decoded.value} is in the future: today is ${owner.todayDateKey} in the owner's time zone (${owner.timeZone}). Nothing can be recorded on a future day.`,
+              message: `${decoded.value} is in the future: today is ${owner.todayDateKey} in the owner's time zone (${owner.timeZone}). This takes only today or an earlier day.`,
+            });
+          }
+          const lastDateKey = yield* shiftDateKey({
+            dateKey: owner.todayDateKey,
+            days: MaxDaysAhead,
+          }).pipe(Effect.orDie);
+          if (decoded.value > lastDateKey) {
+            return yield* refuse({
+              reason: "future-date",
+              message: `${decoded.value} is more than a year ahead: today is ${owner.todayDateKey} in the owner's time zone (${owner.timeZone}). Use a day up to ${lastDateKey}.`,
             });
           }
           return decoded.value;

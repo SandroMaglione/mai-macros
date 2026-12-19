@@ -33,6 +33,7 @@ import * as CustomPlanMealsMigration from "../migrations/version-004-custom-plan
 import { DefaultFoods } from "../migrations/version-001-default-foods.ts";
 import * as FoodPricesMigration from "../migrations/version-007-food-prices.ts";
 import * as OrdinaryFoodsMigration from "../migrations/version-014-ordinary-foods.ts";
+import * as WaterTrackerMigration from "../migrations/version-015-water-tracker.ts";
 import { AppDataStore } from "./app-data-store.ts";
 
 export const MaiBackupFormat = Schema.Literal("mai.backup");
@@ -204,8 +205,13 @@ export class MaiBackupStores extends Schema.Class<MaiBackupStores>(
   }),
 }) {}
 
-const MaiBackupStoresV13 = Schema.Struct({
+const MaiBackupStoresV14 = Schema.Struct({
   ...MaiBackupStores.fields,
+  dailyLogs: Schema.Array(WaterTrackerMigration.DailyLogBeforeWaterTracker),
+});
+
+const MaiBackupStoresV13 = Schema.Struct({
+  ...MaiBackupStoresV14.fields,
   foods: Schema.Array(OrdinaryFoodsMigration.FoodBeforeOrdinaryFoods),
 });
 
@@ -219,7 +225,7 @@ class MaiBackupImportStoresV7 extends Schema.Class<MaiBackupImportStoresV7>(
 )({
   activeMealPlanSelections: Schema.Array(ActiveMealPlanSelection),
   bodyWeightEntries: Schema.Array(BodyWeightEntry),
-  dailyLogs: Schema.Array(DailyLog),
+  dailyLogs: Schema.Array(WaterTrackerMigration.DailyLogBeforeWaterTracker),
   foods: Schema.Array(OrdinaryFoodsMigration.FoodBeforeOrdinaryFoods),
   mealEntries: Schema.Array(CatalogMealEntry),
   plans: Schema.Array(BackupImportPlan),
@@ -230,7 +236,7 @@ class LegacyMaiBackupStoresBeforePrices extends Schema.Class<LegacyMaiBackupStor
 )({
   activeMealPlanSelections: Schema.Array(ActiveMealPlanSelection),
   bodyWeightEntries: Schema.Array(BodyWeightEntry),
-  dailyLogs: Schema.Array(DailyLog),
+  dailyLogs: Schema.Array(WaterTrackerMigration.DailyLogBeforeWaterTracker),
   foods: Schema.Array(FoodPricesMigration.FoodBeforePrices),
   mealEntries: Schema.Array(CatalogMealEntry),
   plans: Schema.Array(BackupImportPlan),
@@ -320,7 +326,7 @@ class LegacyMaiBackupStores extends Schema.Class<LegacyMaiBackupStores>(
   "LegacyMaiBackupStores"
 )({
   activeMealPlanSelections: Schema.Array(ActiveMealPlanSelection),
-  dailyLogs: Schema.Array(DailyLog),
+  dailyLogs: Schema.Array(WaterTrackerMigration.DailyLogBeforeWaterTracker),
   foods: Schema.Array(BackupLegacyFood),
   mealEntries: Schema.Array(
     CustomPlanMealsMigration.MealEntryBeforeCustomPlanMeals
@@ -332,7 +338,7 @@ class LegacyMaiBackupStoresBeforeBodyWeight extends Schema.Class<LegacyMaiBackup
   "LegacyMaiBackupStoresBeforeBodyWeight"
 )({
   activeMealPlanSelections: Schema.Array(ActiveMealPlanSelection),
-  dailyLogs: Schema.Array(DailyLog),
+  dailyLogs: Schema.Array(WaterTrackerMigration.DailyLogBeforeWaterTracker),
   foods: Schema.Array(BackupLegacyFood),
   mealEntries: Schema.Array(BackupLegacyMealEntry),
   plans: Schema.Array(BackupImportPlan),
@@ -343,7 +349,7 @@ class LegacyMaiBackupStoresBeforeMeasurements extends Schema.Class<LegacyMaiBack
 )({
   activeMealPlanSelections: Schema.Array(ActiveMealPlanSelection),
   bodyWeightEntries: Schema.Array(BodyWeightEntry),
-  dailyLogs: Schema.Array(DailyLog),
+  dailyLogs: Schema.Array(WaterTrackerMigration.DailyLogBeforeWaterTracker),
   foods: Schema.Array(BackupLegacyFood),
   mealEntries: Schema.Array(BackupLegacyMealEntry),
   plans: Schema.Array(BackupImportPlan),
@@ -485,6 +491,20 @@ class MaiBackupV1DatabaseVersion12 extends Schema.Class<MaiBackupV1DatabaseVersi
   stores: MaiBackupStoresV13,
 }) {}
 
+class MaiBackupV1DatabaseVersion14 extends Schema.Class<MaiBackupV1DatabaseVersion14>(
+  "MaiBackupV1DatabaseVersion14"
+)({
+  format: MaiBackupFormat,
+  formatVersion: MaiBackupFormatVersion,
+  integrity: MaiBackupIntegrity,
+  source: Schema.Struct({
+    databaseName: Schema.Literal(DatabaseName),
+    databaseVersion: Schema.Literal(14),
+    exportedAt: Schema.DateTimeUtcFromMillis,
+  }),
+  stores: MaiBackupStoresV14,
+}) {}
+
 class MaiBackupV1DatabaseVersion13 extends Schema.Class<MaiBackupV1DatabaseVersion13>(
   "MaiBackupV1DatabaseVersion13"
 )({
@@ -519,6 +539,7 @@ export const MaiBackupImportV1 = Schema.Union([
   MaiBackupV1DatabaseVersion11,
   MaiBackupV1DatabaseVersion12,
   MaiBackupV1DatabaseVersion13,
+  MaiBackupV1DatabaseVersion14,
   MaiBackupV1,
 ]);
 
@@ -531,7 +552,7 @@ const MaiBackupUnknownJson = Schema.fromJsonString(Schema.Unknown);
 const MaiBackupImportVersionProbe = Schema.Struct({
   source: Schema.Struct({
     databaseVersion: Schema.Literals([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
     ]),
   }),
 });
@@ -543,7 +564,8 @@ const isMaiBackupImportV10 = Schema.is(MaiBackupV1DatabaseVersion10);
 const isMaiBackupImportV11 = Schema.is(MaiBackupV1DatabaseVersion11);
 const isMaiBackupImportV12 = Schema.is(MaiBackupV1DatabaseVersion12);
 const isMaiBackupImportV13 = Schema.is(MaiBackupV1DatabaseVersion13);
-const isMaiBackupImportV14 = Schema.is(MaiBackupV1);
+const isMaiBackupImportV14 = Schema.is(MaiBackupV1DatabaseVersion14);
+const isMaiBackupImportV15 = Schema.is(MaiBackupV1);
 
 const isLegacyMaiBackupImportV1 = Schema.is(LegacyMaiBackupV1DatabaseVersion1);
 const isLegacyMaiBackupImportV2 = Schema.is(LegacyMaiBackupV1DatabaseVersion2);
@@ -700,143 +722,196 @@ export const migrateBackupToCurrent = Effect.fn("migrateBackupToCurrent")(
   function* ({ backup }: { readonly backup: MaiBackupImport }) {
     yield* validateBackupImportCounts({ backup });
 
-    if (isMaiBackupImportV14(backup)) {
+    if (isMaiBackupImportV15(backup)) {
       return backup;
     }
 
-    const backupV13 = yield* Match.value(backup).pipe(
-      Match.when(isLegacyMaiBackupImportV1, (backup) =>
-        _migrateLegacyBackupV1ToV3({ backup, normalizePlanNames: true })
-      ),
-      Match.when(isLegacyMaiBackupImportV2, (backup) =>
-        _migrateLegacyBackupV1ToV3({ backup, normalizePlanNames: false })
-      ),
-      Match.when(isLegacyMaiBackupImportV3, (backup) =>
-        _migrateLegacyBackupV1ToV3({ backup, normalizePlanNames: false })
-      ),
-      Match.when(isLegacyMaiBackupImportV4, _migrateLegacyBackupV4OrV5),
-      Match.when(isLegacyMaiBackupImportV5, _migrateLegacyBackupV4OrV5),
-      Match.when(isLegacyMaiBackupImportV6, (backup) =>
-        FoodPricesMigration.migrateFoodsToPrices({
-          foods: backup.stores.foods,
-        }).pipe(
-          Effect.flatMap((foods) => _migrateModernBackup({ backup, foods }))
-        )
-      ),
-      Match.when(isMaiBackupImportV7, (backup) =>
-        _migrateModernBackup({ backup, foods: backup.stores.foods })
-      ),
-      Match.when(isMaiBackupImportV8, (backup) =>
-        Effect.gen(function* () {
-          const stores = yield* Schema.encodeEffect(MaiBackupCatalogStores)(
-            backup.stores
-          );
-
-          return yield* Schema.decodeEffect(MaiBackupV1DatabaseVersion13)({
-            format: backup.format,
-            formatVersion: backup.formatVersion,
-            integrity: backup.integrity,
-            source: {
-              databaseName: backup.source.databaseName,
-              databaseVersion: 13,
-              exportedAt: DateTime.toEpochMillis(backup.source.exportedAt),
-            },
-            stores,
-          });
-        })
-      ),
-      Match.when(isMaiBackupImportV9, (backup) =>
-        Effect.gen(function* () {
-          const stores = yield* Schema.encodeEffect(MaiBackupCatalogStores)(
-            backup.stores
-          );
-
-          return yield* Schema.decodeEffect(MaiBackupV1DatabaseVersion13)({
-            format: backup.format,
-            formatVersion: backup.formatVersion,
-            integrity: backup.integrity,
-            source: {
-              databaseName: backup.source.databaseName,
-              databaseVersion: 13,
-              exportedAt: DateTime.toEpochMillis(backup.source.exportedAt),
-            },
-            stores,
-          });
-        })
-      ),
-      Match.when(isMaiBackupImportV10, (backup) =>
-        Effect.gen(function* () {
-          const stores = yield* Schema.encodeEffect(MaiBackupCatalogStores)(
-            backup.stores
-          );
-
-          return yield* Schema.decodeEffect(MaiBackupV1DatabaseVersion13)({
-            format: backup.format,
-            formatVersion: backup.formatVersion,
-            integrity: backup.integrity,
-            source: {
-              databaseName: backup.source.databaseName,
-              databaseVersion: 13,
-              exportedAt: DateTime.toEpochMillis(backup.source.exportedAt),
-            },
-            stores,
-          });
-        })
-      ),
-      Match.when(isMaiBackupImportV11, (backup) =>
-        Effect.gen(function* () {
-          return yield* Schema.decodeEffect(MaiBackupV1DatabaseVersion13)({
-            format: backup.format,
-            formatVersion: backup.formatVersion,
-            integrity: backup.integrity,
-            source: {
-              databaseName: backup.source.databaseName,
-              databaseVersion: 13,
-              exportedAt: DateTime.toEpochMillis(backup.source.exportedAt),
-            },
-            stores: yield* Schema.encodeEffect(MaiBackupCatalogStores)(
-              backup.stores
+    const backupV14 = isMaiBackupImportV14(backup)
+      ? backup
+      : yield* Effect.gen(function* () {
+          const backupV13 = yield* Match.value(backup).pipe(
+            Match.when(isLegacyMaiBackupImportV1, (backup) =>
+              _migrateLegacyBackupV1ToV3({ backup, normalizePlanNames: true })
             ),
-          });
-        })
-      ),
-      Match.when(isMaiBackupImportV12, (backup) =>
-        Effect.gen(function* () {
-          return yield* Schema.decodeEffect(MaiBackupV1DatabaseVersion13)({
-            format: backup.format,
-            formatVersion: backup.formatVersion,
-            integrity: backup.integrity,
-            source: {
-              databaseName: backup.source.databaseName,
-              databaseVersion: 13,
-              exportedAt: DateTime.toEpochMillis(backup.source.exportedAt),
-            },
-            stores: yield* Schema.encodeEffect(MaiBackupStoresV13)(
-              backup.stores
+            Match.when(isLegacyMaiBackupImportV2, (backup) =>
+              _migrateLegacyBackupV1ToV3({ backup, normalizePlanNames: false })
             ),
+            Match.when(isLegacyMaiBackupImportV3, (backup) =>
+              _migrateLegacyBackupV1ToV3({ backup, normalizePlanNames: false })
+            ),
+            Match.when(isLegacyMaiBackupImportV4, _migrateLegacyBackupV4OrV5),
+            Match.when(isLegacyMaiBackupImportV5, _migrateLegacyBackupV4OrV5),
+            Match.when(isLegacyMaiBackupImportV6, (backup) =>
+              FoodPricesMigration.migrateFoodsToPrices({
+                foods: backup.stores.foods,
+              }).pipe(
+                Effect.flatMap((foods) =>
+                  _migrateModernBackup({ backup, foods })
+                )
+              )
+            ),
+            Match.when(isMaiBackupImportV7, (backup) =>
+              _migrateModernBackup({ backup, foods: backup.stores.foods })
+            ),
+            Match.when(isMaiBackupImportV8, (backup) =>
+              Effect.gen(function* () {
+                const stores = yield* Schema.encodeEffect(
+                  MaiBackupCatalogStores
+                )(backup.stores);
+
+                return yield* Schema.decodeEffect(MaiBackupV1DatabaseVersion13)(
+                  {
+                    format: backup.format,
+                    formatVersion: backup.formatVersion,
+                    integrity: backup.integrity,
+                    source: {
+                      databaseName: backup.source.databaseName,
+                      databaseVersion: 13,
+                      exportedAt: DateTime.toEpochMillis(
+                        backup.source.exportedAt
+                      ),
+                    },
+                    stores,
+                  }
+                );
+              })
+            ),
+            Match.when(isMaiBackupImportV9, (backup) =>
+              Effect.gen(function* () {
+                const stores = yield* Schema.encodeEffect(
+                  MaiBackupCatalogStores
+                )(backup.stores);
+
+                return yield* Schema.decodeEffect(MaiBackupV1DatabaseVersion13)(
+                  {
+                    format: backup.format,
+                    formatVersion: backup.formatVersion,
+                    integrity: backup.integrity,
+                    source: {
+                      databaseName: backup.source.databaseName,
+                      databaseVersion: 13,
+                      exportedAt: DateTime.toEpochMillis(
+                        backup.source.exportedAt
+                      ),
+                    },
+                    stores,
+                  }
+                );
+              })
+            ),
+            Match.when(isMaiBackupImportV10, (backup) =>
+              Effect.gen(function* () {
+                const stores = yield* Schema.encodeEffect(
+                  MaiBackupCatalogStores
+                )(backup.stores);
+
+                return yield* Schema.decodeEffect(MaiBackupV1DatabaseVersion13)(
+                  {
+                    format: backup.format,
+                    formatVersion: backup.formatVersion,
+                    integrity: backup.integrity,
+                    source: {
+                      databaseName: backup.source.databaseName,
+                      databaseVersion: 13,
+                      exportedAt: DateTime.toEpochMillis(
+                        backup.source.exportedAt
+                      ),
+                    },
+                    stores,
+                  }
+                );
+              })
+            ),
+            Match.when(isMaiBackupImportV11, (backup) =>
+              Effect.gen(function* () {
+                return yield* Schema.decodeEffect(MaiBackupV1DatabaseVersion13)(
+                  {
+                    format: backup.format,
+                    formatVersion: backup.formatVersion,
+                    integrity: backup.integrity,
+                    source: {
+                      databaseName: backup.source.databaseName,
+                      databaseVersion: 13,
+                      exportedAt: DateTime.toEpochMillis(
+                        backup.source.exportedAt
+                      ),
+                    },
+                    stores: yield* Schema.encodeEffect(MaiBackupCatalogStores)(
+                      backup.stores
+                    ),
+                  }
+                );
+              })
+            ),
+            Match.when(isMaiBackupImportV12, (backup) =>
+              Effect.gen(function* () {
+                return yield* Schema.decodeEffect(MaiBackupV1DatabaseVersion13)(
+                  {
+                    format: backup.format,
+                    formatVersion: backup.formatVersion,
+                    integrity: backup.integrity,
+                    source: {
+                      databaseName: backup.source.databaseName,
+                      databaseVersion: 13,
+                      exportedAt: DateTime.toEpochMillis(
+                        backup.source.exportedAt
+                      ),
+                    },
+                    stores: yield* Schema.encodeEffect(MaiBackupStoresV13)(
+                      backup.stores
+                    ),
+                  }
+                );
+              })
+            ),
+            Match.when(isMaiBackupImportV13, (backup) =>
+              Effect.succeed(backup)
+            ),
+            Match.exhaustive
+          );
+          const foods =
+            yield* OrdinaryFoodsMigration.migrateFoodsToOrdinaryFoods({
+              foods: backupV13.stores.foods,
+              mealEntries: backupV13.stores.mealEntries,
+            });
+          const stores = {
+            ...(yield* Schema.encodeEffect(MaiBackupStoresV13)(
+              backupV13.stores
+            )),
+            foods: yield* Schema.encodeEffect(Schema.Array(Food))(foods),
+          } satisfies typeof MaiBackupStoresV14.Encoded;
+
+          return yield* Schema.decodeEffect(MaiBackupV1DatabaseVersion14)({
+            format: backupV13.format,
+            formatVersion: backupV13.formatVersion,
+            integrity: { counts: _backupCounts(stores) },
+            source: {
+              databaseName: backupV13.source.databaseName,
+              databaseVersion: 14,
+              exportedAt: DateTime.toEpochMillis(backupV13.source.exportedAt),
+            },
+            stores,
           });
-        })
-      ),
-      Match.when(isMaiBackupImportV13, (backup) => Effect.succeed(backup)),
-      Match.exhaustive
-    );
-    const foods = yield* OrdinaryFoodsMigration.migrateFoodsToOrdinaryFoods({
-      foods: backupV13.stores.foods,
-      mealEntries: backupV13.stores.mealEntries,
+        });
+    const water = yield* WaterTrackerMigration.migrateWaterToTracker({
+      dailyLogs: backupV14.stores.dailyLogs,
+      exportedAt: DateTime.toEpochMillis(backupV14.source.exportedAt),
+      recordableEvents: backupV14.stores.recordableEvents,
+      recordedEvents: backupV14.stores.recordedEvents,
     });
     const stores = {
-      ...(yield* Schema.encodeEffect(MaiBackupStoresV13)(backupV13.stores)),
-      foods: yield* Schema.encodeEffect(Schema.Array(Food))(foods),
+      ...(yield* Schema.encodeEffect(MaiBackupStoresV14)(backupV14.stores)),
+      ...water,
     } satisfies MaiBackupEncoded["stores"];
 
     return yield* Schema.decodeEffect(MaiBackupV1)({
-      format: backupV13.format,
-      formatVersion: backupV13.formatVersion,
+      format: backupV14.format,
+      formatVersion: backupV14.formatVersion,
       integrity: { counts: _backupCounts(stores) },
       source: {
-        databaseName: backupV13.source.databaseName,
+        databaseName: backupV14.source.databaseName,
         databaseVersion: CurrentDatabaseVersion,
-        exportedAt: DateTime.toEpochMillis(backupV13.source.exportedAt),
+        exportedAt: DateTime.toEpochMillis(backupV14.source.exportedAt),
       },
       stores,
     });
@@ -862,9 +937,9 @@ const _migrateModernBackup = Effect.fn("migrateModernBackup")(function* ({
   const bodyWeightEntries = yield* Schema.encodeEffect(
     Schema.Array(BodyWeightEntry)
   )(backup.stores.bodyWeightEntries);
-  const dailyLogs = yield* Schema.encodeEffect(Schema.Array(DailyLog))(
-    backup.stores.dailyLogs
-  );
+  const dailyLogs = yield* Schema.encodeEffect(
+    Schema.Array(WaterTrackerMigration.DailyLogBeforeWaterTracker)
+  )(backup.stores.dailyLogs);
   const encodedFoods = yield* Schema.encodeEffect(
     Schema.Array(OrdinaryFoodsMigration.FoodBeforeOrdinaryFoods)
   )(foods);
@@ -949,9 +1024,9 @@ const _migrateLegacyBackupV4OrV5 = Effect.fn("migrateLegacyBackupV4OrV5")(
     const bodyWeightEntries = yield* Schema.encodeEffect(
       Schema.Array(BodyWeightEntry)
     )(isVersion5 ? legacyBackup.stores.bodyWeightEntries : []);
-    const dailyLogs = yield* Schema.encodeEffect(Schema.Array(DailyLog))(
-      legacyBackup.stores.dailyLogs
-    );
+    const dailyLogs = yield* Schema.encodeEffect(
+      Schema.Array(WaterTrackerMigration.DailyLogBeforeWaterTracker)
+    )(legacyBackup.stores.dailyLogs);
     const encodedFoods = yield* Schema.encodeEffect(
       Schema.Array(OrdinaryFoodsMigration.FoodBeforeOrdinaryFoods)
     )(foods);
@@ -1557,6 +1632,9 @@ export class Backups extends Context.Service<Backups>()("Backups", {
             Schema.decodeUnknownEffect(MaiBackupV1DatabaseVersion13)(rawBackup)
           ),
           Match.when(14, () =>
+            Schema.decodeUnknownEffect(MaiBackupV1DatabaseVersion14)(rawBackup)
+          ),
+          Match.when(15, () =>
             Schema.decodeUnknownEffect(MaiBackupV1)(rawBackup)
           ),
           Match.exhaustive

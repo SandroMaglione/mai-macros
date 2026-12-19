@@ -48,6 +48,7 @@ const _rounded = (options: {
     ),
     () => decimals
   );
+  const tracker = entries.some(([key]) => key === "tracker");
   return Object.fromEntries(
     entries.map(([key, item]) => [
       key,
@@ -58,7 +59,9 @@ const _rounded = (options: {
             ? 0
             : key.endsWith("Kilograms")
               ? 1
-              : key.endsWith("Share") || key.endsWith("Litres")
+              : key.endsWith("Share") ||
+                  key.endsWith("Litres") ||
+                  (tracker && (key === "value" || key === "total"))
                 ? 2
                 : _isNutrientName(key)
                   ? nutrientDecimals(key)

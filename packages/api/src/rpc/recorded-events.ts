@@ -13,6 +13,7 @@ import {
   RecordedEventDoesNotFitTracker,
   RecordedEventNotFound,
   RecordedEventNow,
+  RecordedEventOnDay,
   RecordedEventOnPastDay,
   RecordedEventsInputSchemas,
   RecordedEventsOnPastDay,
@@ -87,6 +88,14 @@ const RecordedEventOnPastDayWire = dataClass({
   self: RecordedEventOnPastDay,
 });
 
+const RecordedEventOnDayWire = dataClass({
+  schema: Schema.TaggedStruct("RecordedEventOnDay", {
+    recordableEvent: RecordableEvent,
+    recordedEvent: RecordedEvent,
+  }),
+  self: RecordedEventOnDay,
+});
+
 const RecordedEventsOnPastDayWire = dataClass({
   schema: Schema.TaggedStruct("RecordedEventsOnPastDay", {
     recordedEvents: Schema.Array(RecordedEvent),
@@ -130,6 +139,17 @@ export const RecordedEventsRpcs = RpcGroup.make(
       RecordableEventArchivedWire,
       RecordableEventNotFoundWire,
       RecordedEventDateNotInPastWire,
+      RecordedEventDoesNotFitTrackerWire,
+      Invalid,
+    ]),
+  }).annotate(RequiredScope, "agent"),
+  Rpc.make("RecordedEvents.recordOnDay", {
+    payload: payload(RecordedEventsInputSchemas.recordOnDay),
+    success: RecordedEventOnDayWire,
+    error: Schema.Union([
+      Store,
+      RecordableEventArchivedWire,
+      RecordableEventNotFoundWire,
       RecordedEventDoesNotFitTrackerWire,
       Invalid,
     ]),

@@ -80,7 +80,6 @@ const _seed = Effect.gen(function* () {
       dateKey,
       planId,
       mode: "eating",
-      waterServings: 5,
       createdAt: 103,
       updatedAt: 104,
     })
@@ -186,7 +185,6 @@ describe("one-off entries and local backups", () => {
             dateKey: destinationDate,
             planId: "33333333-3333-4333-8333-333333333333",
             mode: "eating",
-            waterServings: 0,
             createdAt: 202,
             updatedAt: 202,
           })
@@ -428,7 +426,7 @@ describe("one-off entries and local backups", () => {
         yield* backups.importFromJson({ input: { json: before.json } });
         const after = yield* backups.exportToJson();
         assert.deepEqual(after.backup.stores, before.backup.stores);
-        assert.equal(after.backup.source.databaseVersion, 14);
+        assert.equal(after.backup.source.databaseVersion, 15);
         const restored = after.backup.stores.mealEntries.find(
           Domain.isOneOffMealEntry
         );
@@ -515,7 +513,7 @@ describe("one-off entries and local backups", () => {
               ),
             },
           },
-          { ...encoded, source: { ...encoded.source, databaseVersion: 15 } },
+          { ...encoded, source: { ...encoded.source, databaseVersion: 16 } },
           {
             ...encoded,
             integrity: {
