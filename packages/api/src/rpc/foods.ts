@@ -233,7 +233,7 @@ export const FoodsRpcs = RpcGroup.make(
       Store,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("Foods.previewFoodMassVolumeConversionEdit", {
     payload: payload(FoodsInputSchemas.previewFoodMassVolumeConversionEdit),
     success: FoodEditPreview,
@@ -253,7 +253,7 @@ export const FoodsRpcs = RpcGroup.make(
       Store,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("Foods.addFoodPortion", {
     payload: payload(FoodsInputSchemas.addFoodPortion),
     success: AddedFoodPortionWire,
@@ -287,7 +287,7 @@ export const FoodsRpcs = RpcGroup.make(
       Store,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("Foods.removeUnusedFoodPortion", {
     payload: payload(FoodsInputSchemas.removeUnusedFoodPortion),
     success: RemovedFoodPortionWire,
@@ -303,7 +303,7 @@ export const FoodsRpcs = RpcGroup.make(
     payload: payload(FoodsInputSchemas.addFoodPrice),
     success: AddedFoodPriceWire,
     error: Schema.Union([FoodNotFoundWire, Store, Invalid]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("Foods.editFoodPrice", {
     payload: payload(FoodsInputSchemas.editFoodPrice),
     success: EditedFoodPriceWire,
@@ -313,7 +313,7 @@ export const FoodsRpcs = RpcGroup.make(
       Store,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("Foods.removeFoodPrice", {
     payload: payload(FoodsInputSchemas.removeFoodPrice),
     success: RemovedFoodPriceWire,
@@ -323,7 +323,7 @@ export const FoodsRpcs = RpcGroup.make(
       Store,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("Foods.selectCurrentFoodPrice", {
     payload: payload(FoodsInputSchemas.selectCurrentFoodPrice),
     success: SelectedCurrentFoodPriceWire,
@@ -333,5 +333,5 @@ export const FoodsRpcs = RpcGroup.make(
       Store,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "log")
+  }).annotate(RequiredScope, "agent")
 );

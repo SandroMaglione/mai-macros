@@ -226,10 +226,10 @@ describe("backup database version 9", () => {
       }).pipe(Effect.provide(testContext.layer))
     );
 
-    assert.equal(result.exported.backup.source.databaseVersion, 15);
+    assert.equal(result.exported.backup.source.databaseVersion, 16);
     assert.equal(result.exported.backup.integrity.counts.recordableEvents, 1);
     assert.equal(result.exported.backup.integrity.counts.recordedEvents, 1);
-    assert.equal(result.imported.backup.source.databaseVersion, 15);
+    assert.equal(result.imported.backup.source.databaseVersion, 16);
     assert.equal(result.stores.recordableEvents[0]?.name, "Water");
     assert.equal(result.stores.recordableEvents[0]?.emoji, "💧");
     assert.equal(
@@ -278,9 +278,36 @@ describe("backup database version 9", () => {
       }).pipe(Effect.provide(testContext.layer))
     );
 
-    assert.equal(result.imported.backup.source.databaseVersion, 15);
+    assert.equal(result.imported.backup.source.databaseVersion, 16);
     assert.equal(result.stores.dailyLogs[0]?.mode, "fasting");
     assert.equal(result.stores.dailyLogs[1]?.mode, "not-recorded");
+  });
+
+  it("imports a version 15 backup without time details or attributes", async () => {
+    const testContext = _makeTestContext();
+    const rawBackup = _encodedBackup({
+      recordableEvents: [_eventFixtures.recordableEvent()],
+      recordedEvents: [_eventFixtures.recordedEvent()],
+    });
+    const json = await Effect.runPromise(
+      Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+        ...rawBackup,
+        source: { ...rawBackup.source, databaseVersion: 15 },
+      })
+    );
+    const imported = await Effect.runPromise(
+      Effect.gen(function* () {
+        const backups = yield* Backup.Backups;
+
+        return yield* backups.importFromJson({ input: { json } });
+      }).pipe(Effect.provide(testContext.layer))
+    );
+    const stores = testContext.readStores();
+
+    assert.equal(imported.backup.source.databaseVersion, 16);
+    assert.deepEqual(stores.recordableEvents[0]?.attributes, []);
+    assert.deepEqual(stores.recordedEvents[0]?.attributes, []);
+    assert.isUndefined(stores.recordedEvents[0]?.timeOffsetMinutes);
   });
 
   it("moves the water of older backups to the Water tracker", async () => {
@@ -329,7 +356,7 @@ describe("backup database version 9", () => {
     const water = stores.recordableEvents[0];
     const entry = stores.recordedEvents[0];
 
-    assert.equal(result.backup.source.databaseVersion, 15);
+    assert.equal(result.backup.source.databaseVersion, 16);
     assert.equal(stores.recordableEvents.length, 1);
     assert.equal(water?.id, `${EventDomain.WaterTracker.id}`);
     assert.equal(water?.name, "Water");
@@ -372,7 +399,7 @@ describe("backup database version 9", () => {
       }).pipe(Effect.provide(testContext.layer))
     );
 
-    assert.equal(result.backup.source.databaseVersion, 15);
+    assert.equal(result.backup.source.databaseVersion, 16);
     assert.equal(result.backup.stores.dailyLogs[0]?.mode, "eating");
     assert.equal(testContext.readStores().dailyLogs[0]?.mode, "eating");
   });
@@ -415,7 +442,7 @@ describe("backup database version 9", () => {
       }).pipe(Effect.provide(testContext.layer))
     );
 
-    assert.equal(result.backup.source.databaseVersion, 15);
+    assert.equal(result.backup.source.databaseVersion, 16);
     assert.deepEqual(result.backup.stores.recordableEvents, []);
     assert.deepEqual(result.backup.stores.recordedEvents, []);
     assert.equal(result.backup.integrity.counts.foods, 0);
@@ -462,7 +489,7 @@ describe("backup database version 9", () => {
         }).pipe(Effect.provide(testContext.layer))
       );
 
-      assert.equal(result.backup.source.databaseVersion, 15);
+      assert.equal(result.backup.source.databaseVersion, 16);
       assert.deepEqual(result.backup.stores.recordableEvents, []);
       assert.deepEqual(result.backup.stores.recordedEvents, []);
     }

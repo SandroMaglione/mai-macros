@@ -187,6 +187,16 @@ export const RecordedEventsRpcs = RpcGroup.make(
       Invalid,
     ]),
   }).annotate(RequiredScope, "agent"),
+  Rpc.make("RecordedEvents.setTime", {
+    payload: payload(RecordedEventsInputSchemas.setTime),
+    success: UpdatedRecordedEventWire,
+    error: Schema.Union([
+      Store,
+      RecordableEventNotFoundWire,
+      RecordedEventNotFoundWire,
+      Invalid,
+    ]),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("RecordedEvents.delete", {
     payload: payload(RecordedEventsInputSchemas.delete),
     success: DeletedRecordedEventWire,

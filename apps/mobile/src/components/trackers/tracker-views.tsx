@@ -1,15 +1,21 @@
-import { Button } from "@/components/ui/button";
+import { EntryAttributeInput } from "@/components/trackers/tracker-attributes";
 import { Field } from "@/components/ui/field";
-import { Sheet } from "@/components/ui/sheet";
+import { Notice } from "@/components/ui/notice";
 import { TextAction } from "@/components/ui/text-action";
-import { trackerShortDate, type TrackerCell } from "@/lib/trackers";
+import {
+  trackerEntryDates,
+  trackerEntryText,
+  trackerEntryTimeText,
+  type TrackerCell,
+} from "@/lib/trackers";
 import type { EntryDraft } from "@/machines/events-machine";
+import type { EntryAttributeDraft } from "@/machines/tracker-attribute-drafts";
 import { color, layout, radius, spacing, textStyle } from "@/theme/tokens";
 import * as EventDomain from "@mai/event-tracking/domain";
 import * as Trackers from "@mai/event-tracking/trackers";
 import { Array } from "effect";
 import { Check, Trash2 } from "lucide-react-native";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 const ScoreOptions = [1, 2, 3, 4, 5] as const;
 
@@ -58,7 +64,7 @@ export function TrackerWeekRow({
   readonly divider: boolean;
   readonly disabled: boolean;
   readonly onPress: () => void;
-  readonly ongoingNote: string | null;
+  readonly ongoingNote: string;
   readonly summary: string;
   readonly tracker: EventDomain.RecordableEvent;
 }) {
@@ -79,7 +85,7 @@ export function TrackerWeekRow({
         <Text numberOfLines={1} style={styles.weekTitle}>
           {tracker.name}
         </Text>
-        {ongoingNote === null ? null : (
+        {ongoingNote === "" ? null : (
           <Text
             numberOfLines={1}
             style={[styles.weekNote, { color: barColor }]}
@@ -96,140 +102,148 @@ export function TrackerWeekRow({
   );
 }
 
-export function TrackerEntrySheet({
+export function TrackerEntryForm({
   busy,
   draft,
+  message,
   onChangeAmount,
+  onChangeAttribute,
   onChangeNote,
   onChangeScore,
-  onClose,
-  onSave,
   onToggleOngoing,
-  saveEnabled,
   tracker,
 }: {
   readonly busy: boolean;
   readonly draft: EntryDraft;
+  readonly message: string | null;
   readonly onChangeAmount: (value: string) => void;
+  readonly onChangeAttribute: (change: EntryAttributeDraft) => void;
   readonly onChangeNote: (value: string) => void;
   readonly onChangeScore: (value: number) => void;
-  readonly onClose: () => void;
-  readonly onSave: () => void;
   readonly onToggleOngoing: () => void;
-  readonly saveEnabled: boolean;
   readonly tracker: EventDomain.RecordableEvent;
 }) {
   return (
-    <Sheet
-      actions={
-        <Button disabled={busy || !saveEnabled} onPress={onSave}>
-          Save
-        </Button>
-      }
-      dismissLabel={`Close ${tracker.name}`}
-      onDismiss={busy ? null : onClose}
-      subtitle="Today"
-      title={`${tracker.emoji} ${tracker.name}`}
-    >
-      <View style={styles.entryForm}>
-        {tracker.kind === "score" ? (
-          <View accessibilityRole="radiogroup" style={styles.scoreRow}>
-            {ScoreOptions.map((score) => {
-              const active = draft.score === score;
+    <View style={styles.entryForm}>
+      {message === null ? null : <Notice message={message} tone="danger" />}
+      {tracker.kind === "score" ? (
+        <View accessibilityRole="radiogroup" style={styles.scoreRow}>
+          {ScoreOptions.map((score) => {
+            const active = draft.score === score;
 
-              return (
-                <Pressable
-                  accessibilityLabel={`Score ${score}`}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: active, disabled: busy }}
-                  disabled={busy}
-                  key={score}
-                  onPress={() => {
-                    onChangeScore(score);
-                  }}
-                  style={({ pressed }) => [
-                    styles.scoreOption,
-                    active ? styles.scoreOptionActive : null,
-                    pressed ? styles.pressed : null,
+            return (
+              <Pressable
+                accessibilityLabel={`Score ${score}`}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active, disabled: busy }}
+                disabled={busy}
+                key={score}
+                onPress={() => {
+                  onChangeScore(score);
+                }}
+                style={({ pressed }) => [
+                  styles.scoreOption,
+                  active ? styles.scoreOptionActive : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.scoreText,
+                    active ? styles.scoreTextActive : null,
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.scoreText,
-                      active ? styles.scoreTextActive : null,
-                    ]}
-                  >
-                    {score}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
+                  {score}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
 
-        {tracker.kind === "count" ? (
-          <Field
-            editable={!busy}
-            keyboardType="decimal-pad"
-            label={
-              tracker.unit === EventDomain.MinutesUnit
-                ? "Minutes"
-                : (tracker.unit ?? "Times")
-            }
-            onChangeText={onChangeAmount}
-            placeholder="1"
-            value={draft.amountInput}
-          />
-        ) : null}
-
+      {tracker.kind === "count" ? (
         <Field
           editable={!busy}
-          label="Note"
-          maxLength={500}
-          multiline
-          onChangeText={onChangeNote}
-          placeholder={tracker.kind === "note" ? "What happened" : "Optional"}
-          value={draft.noteInput}
+          keyboardType="decimal-pad"
+          label={
+            tracker.unit === EventDomain.MinutesUnit
+              ? "Minutes"
+              : (tracker.unit ?? "Times")
+          }
+          onChangeText={onChangeAmount}
+          placeholder="1"
+          value={draft.amountInput}
         />
+      ) : null}
 
-        {tracker.kind === "note" ? (
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: draft.ongoing, disabled: busy }}
+      {tracker.attributes
+        .filter(
+          (attribute) =>
+            attribute.archived !== true ||
+            draft.attributes.some(
+              ({ attributeId }) => attributeId === attribute.id
+            )
+        )
+        .map((attribute) => (
+          <EntryAttributeInput
+            attribute={attribute}
             disabled={busy}
-            onPress={onToggleOngoing}
-            style={({ pressed }) => [
-              styles.ongoingToggle,
-              pressed ? styles.pressed : null,
-            ]}
+            draft={draft.attributes.find(
+              ({ attributeId }) => attributeId === attribute.id
+            )}
+            key={attribute.id}
+            onChange={onChangeAttribute}
+          />
+        ))}
+
+      <Field
+        editable={!busy}
+        label="Note"
+        maxLength={500}
+        multiline
+        onChangeText={onChangeNote}
+        placeholder={
+          tracker.kind === "note" &&
+          !Array.isReadonlyArrayNonEmpty(tracker.attributes)
+            ? "What happened"
+            : "Optional"
+        }
+        value={draft.noteInput}
+      />
+
+      {tracker.kind === "note" ? (
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: draft.ongoing, disabled: busy }}
+          disabled={busy}
+          onPress={onToggleOngoing}
+          style={({ pressed }) => [
+            styles.ongoingToggle,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          <View
+            style={[styles.checkbox, draft.ongoing ? styles.checkboxOn : null]}
           >
-            <View
-              style={[
-                styles.checkbox,
-                draft.ongoing ? styles.checkboxOn : null,
-              ]}
-            >
-              {draft.ongoing ? (
-                <Check color={color.primaryForeground} size={16} />
-              ) : null}
-            </View>
-            <Text style={styles.ongoingText}>Still going on</Text>
-          </Pressable>
-        ) : null}
-      </View>
-    </Sheet>
+            {draft.ongoing ? (
+              <Check color={color.primaryForeground} size={16} />
+            ) : null}
+          </View>
+          <Text style={styles.ongoingText}>Still going on</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
-export function TrackerSheet({
+export function TrackerHistory({
   barColor,
   busy,
   cells,
   entries,
-  onClose,
   onDelete,
+  onEdit,
   onEnd,
-  summary,
   todayDateKey,
   tracker,
 }: {
@@ -237,86 +251,82 @@ export function TrackerSheet({
   readonly busy: boolean;
   readonly cells: readonly TrackerCell[];
   readonly entries: readonly EventDomain.RecordedEvent[];
-  readonly onClose: () => void;
   readonly onDelete: (entry: EventDomain.RecordedEvent) => void;
+  readonly onEdit: (entry: EventDomain.RecordedEvent) => void;
   readonly onEnd: (entry: EventDomain.RecordedEvent) => void;
-  readonly summary: string;
   readonly todayDateKey: EventDomain.DateKey;
   readonly tracker: EventDomain.RecordableEvent;
 }) {
   return (
-    <Sheet
-      dismissLabel={`Close ${tracker.name}`}
-      onDismiss={busy ? null : onClose}
-      subtitle={`Last 30 days · ${summary}`}
-      title={`${tracker.emoji} ${tracker.name}`}
-    >
-      <ScrollView
-        contentContainerStyle={styles.sheetContent}
-        showsVerticalScrollIndicator={false}
-        style={styles.sheetScroll}
-      >
-        <TrackerBars barColor={barColor} cells={cells} height={72} />
-        <View style={styles.axis}>
-          <Text style={styles.axisText}>30 days ago</Text>
-          <Text style={styles.axisText}>Today</Text>
-        </View>
+    <View style={styles.sheetContent}>
+      <TrackerBars barColor={barColor} cells={cells} height={72} />
+      <View style={styles.axis}>
+        <Text style={styles.axisText}>30 days ago</Text>
+        <Text style={styles.axisText}>Today</Text>
+      </View>
 
-        {!Array.isReadonlyArrayNonEmpty(entries) ? (
-          <Text style={styles.emptyText}>Nothing in the last 30 days</Text>
-        ) : (
-          entries.map((entry, index) => {
-            const value = Trackers.formatEntryValue({ entry, tracker });
-            const last = Trackers.entryLastDateKey({ entry, todayDateKey });
+      {!Array.isReadonlyArrayNonEmpty(entries) ? (
+        <Text style={styles.emptyText}>Nothing in the last 30 days</Text>
+      ) : (
+        entries.map((entry, index) => {
+          const title = [
+            trackerEntryDates({ entry, todayDateKey }),
+            trackerEntryTimeText(entry),
+            Trackers.formatEntryValue({ entry, tracker }),
+          ]
+            .filter((part) => part !== null && part !== "")
+            .join("  ·  ");
+          const text = trackerEntryText({ entry, tracker });
 
-            return (
-              <View
-                key={entry.id}
-                style={[
-                  styles.entryRow,
-                  index > 0 ? styles.entryDivider : null,
+          return (
+            <View
+              key={entry.id}
+              style={[styles.entryRow, index > 0 ? styles.entryDivider : null]}
+            >
+              <Pressable
+                accessibilityHint="Edits this entry"
+                accessibilityLabel={`${title}${text === "" ? "" : `, ${text}`}`}
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => {
+                  onEdit(entry);
+                }}
+                style={({ pressed }) => [
+                  styles.entryMain,
+                  pressed ? styles.pressed : null,
                 ]}
               >
-                <View style={styles.entryMain}>
-                  <Text style={styles.entryDate}>
-                    {entry.ongoing
-                      ? `Since ${trackerShortDate({ dateKey: entry.dateKey })}`
-                      : last === entry.dateKey
-                        ? trackerShortDate({ dateKey: entry.dateKey })
-                        : `${trackerShortDate({ dateKey: entry.dateKey })} – ${trackerShortDate({ dateKey: last })}`}
-                    {value === "" ? "" : `  ·  ${value}`}
-                  </Text>
-                  {entry.note === undefined ? null : (
-                    <Text style={styles.entryNote}>{entry.note}</Text>
-                  )}
-                </View>
-                {entry.ongoing ? (
-                  <TextAction
-                    disabled={busy}
-                    label="End"
-                    onPress={() => {
-                      onEnd(entry);
-                    }}
-                    tone="accent"
-                  />
-                ) : (
-                  <TextAction
-                    accessibilityLabel={`Remove ${tracker.name} of ${entry.dateKey}`}
-                    disabled={busy}
-                    icon={Trash2}
-                    label=""
-                    onPress={() => {
-                      onDelete(entry);
-                    }}
-                    tone="muted"
-                  />
+                <Text style={styles.entryDate}>{title}</Text>
+                {text === "" ? null : (
+                  <Text style={styles.entryNote}>{text}</Text>
                 )}
-              </View>
-            );
-          })
-        )}
-      </ScrollView>
-    </Sheet>
+              </Pressable>
+              {entry.ongoing ? (
+                <TextAction
+                  disabled={busy}
+                  label="End"
+                  onPress={() => {
+                    onEnd(entry);
+                  }}
+                  tone="accent"
+                />
+              ) : (
+                <TextAction
+                  accessibilityLabel={`Remove ${tracker.name} of ${entry.dateKey}`}
+                  disabled={busy}
+                  icon={Trash2}
+                  label=""
+                  onPress={() => {
+                    onDelete(entry);
+                  }}
+                  tone="muted"
+                />
+              )}
+            </View>
+          );
+        })
+      )}
+    </View>
   );
 }
 
@@ -379,6 +389,7 @@ const styles = StyleSheet.create({
   },
   entryForm: {
     gap: spacing.lg,
+    paddingTop: spacing.sm,
     paddingBottom: spacing.sm,
   },
   scoreRow: {
@@ -427,9 +438,6 @@ const styles = StyleSheet.create({
   ongoingText: {
     ...textStyle.body,
   },
-  sheetScroll: {
-    maxHeight: 460,
-  },
   sheetContent: {
     gap: spacing.sm,
     paddingBottom: spacing.lg,
@@ -458,7 +466,9 @@ const styles = StyleSheet.create({
     borderTopColor: color.hairline,
   },
   entryMain: {
+    minHeight: layout.minTapTarget,
     flex: 1,
+    justifyContent: "center",
     gap: spacing.xxs,
   },
   entryDate: {

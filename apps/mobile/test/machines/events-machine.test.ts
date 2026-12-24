@@ -23,6 +23,7 @@ import {
   EventTrackerStates,
 } from "@/machines/events-machine";
 import { AppActivity } from "@/machines/services/app-activity";
+import { DataChanges } from "@/machines/services/data-changes";
 
 type EventTrackerSnapshot = Machine.Machine.Snapshot<
   Machine.Machine.States<typeof EventTrackerMachine>
@@ -134,9 +135,10 @@ const _fixtures = Effect.all({
   }),
 });
 
-const _idleAppActivity = Layer.succeed(AppActivity, {
-  activations: Stream.never,
-});
+const _idleAppActivity = Layer.mergeAll(
+  Layer.succeed(AppActivity, { activations: Stream.never }),
+  Layer.succeed(DataChanges, { changes: Stream.never })
+);
 
 const _loaded = (snapshot: EventTrackerSnapshot) =>
   Option.getOrThrow(EventTrackerStates.get(snapshot, "Loaded"));
@@ -818,6 +820,7 @@ const _startTracking = ({
           Layer.succeed(AppActivity, {
             activations: Stream.fromQueue(activations),
           }),
+          Layer.succeed(DataChanges, { changes: Stream.never }),
           Layer.mock(RecordableEventsService.RecordableEvents, {
             list: () => Effect.succeed([fixtures.coffee]),
           }),

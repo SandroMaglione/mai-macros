@@ -1,128 +1,56 @@
-import { CurrentCaller } from "@mai/api/caller";
-import { ToolRefused } from "@mai/api/mcp/errors";
-import type { ToolRefusalReason } from "@mai/api/mcp/errors";
 import {
-  CreatedTracker,
   LoggedTrackerEntry,
-  Timeline,
+  SavedTracker,
   TrackerList,
 } from "@mai/api/mcp/tools";
 import type {
   CreateTracker,
   DeleteTrackerEntry,
+  EditTracker,
   EditTrackerEntry,
   EndTrackerPeriod,
-  GetTimeline,
+  ListTrackers,
   LogTracker,
+  RemoveTrackerAttribute,
+  SetTrackerAttribute,
   TrackerEntryView,
-  TrackerView,
 } from "@mai/api/mcp/tools";
+import { attributeValueText } from "@mai/event-tracking/attributes";
 import {
-  DateKey as EventDateKey,
   EventEmoji,
   RecordedEventId,
   TrackerUnit,
 } from "@mai/event-tracking/domain";
-import type {
-  RecordableEvent,
-  RecordedEvent,
-} from "@mai/event-tracking/domain";
+import type { RecordableEvent } from "@mai/event-tracking/domain";
 import { RecordableEvents } from "@mai/event-tracking/services/recordable-events";
+import type { UpdateRecordableEventInput } from "@mai/event-tracking/services/recordable-events";
 import { RecordedEvents } from "@mai/event-tracking/services/recorded-events";
 import { EventTrackingStore } from "@mai/event-tracking/services/store";
 import {
   dayValue,
   entryLastDateKey,
   formatDayValue,
-  formatEntryValue,
   isPeriodEntry,
-  summarizeTrackerRange,
 } from "@mai/event-tracking/trackers";
-import {
-  dateKeyDayDifference,
-  dateKeyIsoWeekday,
-  shiftDateKey,
-} from "@mai/nutrition/date-key-arithmetic";
-import type { DateKey } from "@mai/nutrition/domain";
-import { BodyWeights } from "@mai/nutrition/services/body-weights";
-import { Array, DateTime, Effect, Option, Predicate, Schema } from "effect";
+import { Array, Effect, Option, Schema } from "effect";
 import type { Tool } from "effect/ai";
 
 import type { ToolServices } from "./handlers.ts";
 import { OwnerDay, refuse } from "./owner-day.ts";
+import type { ResolvedTime } from "./owner-day.ts";
 import { normalizeText } from "./text-matching.ts";
 import { runToolWrite } from "./tool-writes.ts";
-import { ownedEntryIds } from "./views.ts";
+import {
+  attributesText,
+  changedAttributes,
+  findAttribute,
+  keptAttributes,
+  newAttribute,
+  nextEntryAttributes,
+} from "./tracker-attributes.ts";
+import { trackerReads, trackerRefusals } from "./tracker-reads.ts";
 
-const MaxTimelineDays = 366;
 const MaxTrackerNameLength = 40;
-
-const Weekdays: readonly string[] = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-];
-
-const TrackerRefusals: Record<
-  string,
-  { readonly reason: ToolRefusalReason; readonly message: string }
-> = {
-  RecordableEventArchived: {
-    reason: "unknown-tracker",
-    message:
-      "That tracker is archived. list_trackers lists the trackers in use.",
-  },
-  RecordableEventNameAlreadyExists: {
-    reason: "tracker-exists",
-    message:
-      "A tracker with this name already exists. list_trackers lists it; log entries on it instead.",
-  },
-  TrackerUnitNotAllowed: {
-    reason: "invalid-input",
-    message: "Only a count tracker has a unit.",
-  },
-  RecordedEventDateNotInPast: {
-    reason: "invalid-date",
-    message: "That day is not in the past.",
-  },
-  RecordedEventNotFound: {
-    reason: "unknown-entry",
-    message:
-      "No tracker entry has this id. get_timeline lists entries with their ids.",
-  },
-};
-
-const _trackerRefusals = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.catch((error) => {
-      if (error instanceof ToolRefused) {
-        return Effect.fail(error);
-      }
-      if (
-        Predicate.hasProperty(error, "_tag") &&
-        error._tag === "RecordedEventDoesNotFitTracker" &&
-        Predicate.hasProperty(error, "reason") &&
-        Predicate.isString(error.reason)
-      ) {
-        return Effect.fail(
-          refuse({ reason: "entry-does-not-fit", message: error.reason })
-        );
-      }
-      const refusal =
-        TrackerRefusals[
-          Predicate.hasProperty(error, "_tag") && Predicate.isString(error._tag)
-            ? error._tag
-            : ""
-        ];
-      return refusal === undefined
-        ? Effect.die(error)
-        : Effect.fail(refuse(refusal));
-    })
-  );
 
 const _kindHint = (tracker: RecordableEvent): string =>
   tracker.kind === "count"
@@ -131,114 +59,95 @@ const _kindHint = (tracker: RecordableEvent): string =>
       : `${tracker.name} is a count in ${tracker.unit}: give amount in ${tracker.unit}, or leave it out for 1.`
     : tracker.kind === "score"
       ? `${tracker.name} is a score: give score, a whole number from 1 to 5.`
-      : `${tracker.name} is a note: give note with the owner's words.`;
+      : `${tracker.name} is a note: give note with the owner's words, or values for its attributes.`;
 
-const _trackerTools = (services: ToolServices) =>
+const _entryText = (entry: TrackerEntryView) => {
+  const details = [
+    ...(entry.valueText === "" ? [] : [entry.valueText]),
+    ...entry.attributes.map(attributeValueText),
+  ].join(", ");
+  return `${entry.tracker}${details === "" ? "" : ` ${details}`}`;
+};
+
+const _whenText = (entry: TrackerEntryView) =>
+  entry.time === null ? "" : `, ${entry.time}`;
+
+const _undoText = (activityId: number) =>
+  `To reverse it, call undo with activityId ${activityId}.`;
+
+const _checkName = (input: string) => {
+  const name = input.trim();
+  return name === "" || name.length > MaxTrackerNameLength
+    ? Effect.fail(
+        refuse({
+          reason: "invalid-input",
+          message: `Give a name of 1 to ${MaxTrackerNameLength} characters.`,
+        })
+      )
+    : Effect.succeed(name);
+};
+
+const _checkEmoji = (emoji: string) =>
+  Schema.decodeEffect(EventEmoji)(emoji.trim()).pipe(
+    Effect.mapError(() =>
+      refuse({
+        reason: "invalid-input",
+        message: "Give exactly one emoji, such as 🧘.",
+      })
+    )
+  );
+
+const _checkUnit = (unit: string) =>
+  Schema.decodeEffect(TrackerUnit)(unit).pipe(
+    Effect.mapError(() =>
+      refuse({
+        reason: "invalid-input",
+        message:
+          "Give a short unit of at most 16 characters, such as cups or min.",
+      })
+    )
+  );
+
+const _trackerInput = (
+  tracker: RecordableEvent
+): UpdateRecordableEventInput => ({
+  recordableEventId: tracker.id,
+  name: tracker.name,
+  emoji: tracker.emoji,
+  position: tracker.position,
+  ...(tracker.unit === undefined ? {} : { unit: tracker.unit }),
+  ...(tracker.tapAmount === undefined ? {} : { tapAmount: tracker.tapAmount }),
+});
+
+const _timeInput = (time: ResolvedTime) => ({
+  occurredAt: time.at ?? null,
+  ...time.details,
+});
+
+export const trackerReadTools = (services: ToolServices) =>
+  Effect.map(trackerReads, (reads) => ({
+    list_trackers: (params: Tool.Parameters<typeof ListTrackers>) =>
+      services.answer(TrackerList)(
+        Effect.gen(function* () {
+          const trackers = (yield* reads.allTrackers).filter(
+            (tracker) =>
+              params.includeArchived === true ||
+              tracker.archivedAt === undefined
+          );
+          return {
+            trackers: yield* Effect.forEach(trackers, reads.trackerView),
+          };
+        })
+      ),
+  }));
+
+export const trackerWriteTools = (services: ToolServices) =>
   Effect.gen(function* () {
     const ownerDay = yield* OwnerDay;
     const recordableEvents = yield* RecordableEvents;
     const recordedEvents = yield* RecordedEvents;
-    const bodyWeights = yield* BodyWeights;
     const store = yield* EventTrackingStore;
-
-    const allTrackers = recordableEvents.list().pipe(Effect.orDie);
-    const allEntries = store.listRecordedEvents.pipe(Effect.orDie);
-
-    const findTracker = (name: string) =>
-      Effect.gen(function* () {
-        const active = (yield* allTrackers).filter(
-          (tracker) => tracker.archivedAt === undefined
-        );
-        const wanted = normalizeText(name);
-        return yield* Option.match(
-          Array.findFirst(
-            active,
-            (tracker) =>
-              tracker.id === name || normalizeText(tracker.name) === wanted
-          ),
-          {
-            onNone: () =>
-              Effect.fail(
-                refuse({
-                  reason: "unknown-tracker",
-                  message: Array.isReadonlyArrayNonEmpty(active)
-                    ? `The owner has no tracker named "${name}". Trackers: ${active.map((tracker) => tracker.name).join(", ")}. If none fits, propose a new one to the owner and create it with create_tracker once they agree.`
-                    : `The owner has no trackers yet. Propose one to the owner and create it with create_tracker once they agree.`,
-                })
-              ),
-            onSome: Effect.succeed,
-          }
-        );
-      });
-
-    const ownedIds = (entries: readonly RecordedEvent[]) =>
-      Effect.gen(function* () {
-        const caller = yield* CurrentCaller;
-        return caller.kind === "session"
-          ? []
-          : yield* ownedEntryIds({
-              table: "recorded_events",
-              callerId: caller.id,
-              entryIds: entries.map((entry) => entry.id),
-            });
-      });
-
-    const entryView = ({
-      entry,
-      tracker,
-      owned,
-    }: {
-      readonly entry: RecordedEvent;
-      readonly tracker: RecordableEvent;
-      readonly owned: readonly string[];
-    }) =>
-      Effect.gen(function* () {
-        const time =
-          entry.occurredAt === undefined
-            ? null
-            : (yield* ownerDay.localDateTime(
-                DateTime.toEpochMillis(entry.occurredAt)
-              )).slice(11, 16);
-        return {
-          entryId: entry.id,
-          tracker: tracker.name,
-          emoji: tracker.emoji,
-          kind: tracker.kind,
-          date: entry.dateKey,
-          endDate: entry.endDateKey ?? null,
-          ongoing: entry.ongoing,
-          value: entry.value ?? null,
-          valueText: formatEntryValue({ entry, tracker }),
-          note: entry.note ?? null,
-          time: time === "" ? null : time,
-          loggedByThisConnection: owned.includes(entry.id),
-        } satisfies TrackerEntryView;
-      });
-
-    const entryViews = (entries: readonly RecordedEvent[]) =>
-      Effect.gen(function* () {
-        const trackers = yield* allTrackers;
-        const owned = yield* ownedIds(entries);
-        const views = yield* Effect.forEach(entries, (entry) =>
-          Option.match(
-            Array.findFirst(
-              trackers,
-              (tracker) => tracker.id === entry.recordableEventId
-            ),
-            {
-              onNone: () => Effect.succeed(Option.none<TrackerEntryView>()),
-              onSome: (tracker) =>
-                Effect.map(entryView({ entry, tracker, owned }), Option.some),
-            }
-          )
-        );
-        return Array.getSomes(views);
-      });
-
-    const listRange = (range: {
-      readonly startDateKey: string;
-      readonly endDateKey: string;
-    }) => recordedEvents.listRange({ input: range }).pipe(Effect.orDie);
+    const reads = yield* trackerReads;
 
     const dayText = ({
       tracker,
@@ -251,7 +160,7 @@ const _trackerTools = (services: ToolServices) =>
         if (tracker.kind === "note") {
           return null;
         }
-        const entries = (yield* listRange({
+        const entries = (yield* reads.listRange({
           startDateKey: dateKey,
           endDateKey: dateKey,
         })).filter((entry) => entry.recordableEventId === tracker.id);
@@ -262,7 +171,7 @@ const _trackerTools = (services: ToolServices) =>
         });
       });
 
-    const ownEntry = (entryId: string) =>
+    const findEntry = (entryId: string) =>
       Effect.gen(function* () {
         const id = yield* Schema.decodeEffect(RecordedEventId)(entryId).pipe(
           Effect.mapError(() =>
@@ -273,7 +182,7 @@ const _trackerTools = (services: ToolServices) =>
             })
           )
         );
-        const trackers = yield* allTrackers;
+        const trackers = yield* reads.allTrackers;
         const found = yield* store.findRecordedEventById(id).pipe(Effect.orDie);
         const entry = yield* Option.match(Array.head(found), {
           onNone: () =>
@@ -302,13 +211,6 @@ const _trackerTools = (services: ToolServices) =>
             onSome: Effect.succeed,
           }
         );
-        const owned = yield* ownedIds([entry]);
-        if (!owned.includes(entry.id)) {
-          return yield* refuse({
-            reason: "not-allowed",
-            message: `This ${tracker.name} entry of ${entry.dateKey} was not recorded by this connection, so it cannot be changed here. Ask the owner to change it in the Mai app.`,
-          });
-        }
         return { entry, tracker };
       });
 
@@ -370,227 +272,72 @@ const _trackerTools = (services: ToolServices) =>
             (dateKey): string => dateKey
           );
 
-    const trackerView = ({
-      tracker,
-      entries,
-      ongoing,
-    }: {
+    const saved = (options: {
       readonly tracker: RecordableEvent;
-      readonly entries: readonly RecordedEvent[];
-      readonly ongoing: readonly TrackerEntryView[];
-    }): TrackerView => {
-      const lastEntry = Array.findFirst(
-        entries,
-        (entry) => entry.recordableEventId === tracker.id
-      );
-      return {
-        name: tracker.name,
-        emoji: tracker.emoji,
-        kind: tracker.kind,
-        unit: tracker.unit ?? null,
-        lastEntryDate: Option.match(lastEntry, {
-          onNone: () => null,
-          onSome: (entry) => entry.dateKey,
-        }),
-        ongoing: ongoing.filter((entry) => entry.tracker === tracker.name),
-      };
+      readonly activityId: number;
+      readonly text: string;
+    }) =>
+      Effect.map(reads.trackerView(options.tracker), (tracker) => ({
+        tracker,
+        activityId: options.activityId,
+        replayed: false,
+        summary: `${options.text} ${_undoText(options.activityId)}`,
+      }));
+
+    const attributesSummary = (tracker: RecordableEvent) => {
+      const text = attributesText(tracker);
+      return text === ""
+        ? `${tracker.name} has no attributes now.`
+        : `${tracker.name} has these attributes now: ${text}.`;
     };
 
+    const moved = (options: {
+      readonly tracker: RecordableEvent;
+      readonly position: number;
+    }) =>
+      Effect.gen(function* () {
+        const others = (yield* reads.allTrackers).filter(
+          (tracker) =>
+            tracker.archivedAt === undefined &&
+            tracker.id !== options.tracker.id
+        );
+        const index = Math.min(options.position, others.length);
+        yield* Effect.forEach(others, (tracker, order) => {
+          const position = order < index ? order : order + 1;
+          return tracker.position === position
+            ? Effect.void
+            : recordableEvents.update({
+                input: { ..._trackerInput(tracker), position },
+              });
+        });
+        return index;
+      });
+
     return {
-      list_trackers: () =>
-        services.answer(TrackerList)(
-          Effect.gen(function* () {
-            const trackers = (yield* allTrackers).filter(
-              (tracker) => tracker.archivedAt === undefined
-            );
-            const entries = yield* allEntries;
-            const ongoing = yield* entryViews(
-              entries.filter((entry) => entry.ongoing)
-            );
-            return {
-              trackers: trackers.map((tracker) =>
-                trackerView({ tracker, entries, ongoing })
-              ),
-            };
-          })
-        ),
-
-      get_timeline: (params: Tool.Parameters<typeof GetTimeline>) =>
-        services.answer(Timeline)(
-          _trackerRefusals(
-            Effect.gen(function* () {
-              const owner = yield* ownerDay.now;
-              const endDateKey: DateKey = yield* ownerDay.resolveDate({
-                date: params.endDate,
-                allowFuture: true,
-              });
-              const startDateKey: DateKey =
-                params.startDate === undefined
-                  ? yield* shiftDateKey({ dateKey: endDateKey, days: -6 }).pipe(
-                      Effect.orDie
-                    )
-                  : yield* ownerDay.resolveDate({
-                      date: params.startDate,
-                      allowFuture: true,
-                    });
-              const span = yield* dateKeyDayDifference({
-                fromDateKey: startDateKey,
-                toDateKey: endDateKey,
-              }).pipe(Effect.orDie);
-              if (span < 0) {
-                return yield* refuse({
-                  reason: "invalid-date",
-                  message: "startDate must not come after endDate.",
-                });
-              }
-              if (span >= MaxTimelineDays) {
-                return yield* refuse({
-                  reason: "invalid-date",
-                  message: `Ask for at most ${MaxTimelineDays} days at a time.`,
-                });
-              }
-              const only =
-                params.tracker === undefined
-                  ? Option.none<RecordableEvent>()
-                  : Option.some(yield* findTracker(params.tracker));
-              const trackers = yield* allTrackers;
-              const entries = (yield* listRange({
-                startDateKey,
-                endDateKey,
-              })).filter((entry) =>
-                Option.match(only, {
-                  onNone: () => true,
-                  onSome: (tracker) => entry.recordableEventId === tracker.id,
-                })
-              );
-              const views = yield* entryViews(
-                [...entries].sort((left, right) =>
-                  left.dateKey === right.dateKey
-                    ? (left.occurredAt === undefined
-                        ? 0
-                        : DateTime.toEpochMillis(left.occurredAt)) -
-                      (right.occurredAt === undefined
-                        ? 0
-                        : DateTime.toEpochMillis(right.occurredAt))
-                    : left.dateKey.localeCompare(right.dateKey)
-                )
-              );
-              const weights = Option.isSome(only)
-                ? []
-                : yield* bodyWeights
-                    .listRange({ input: { startDateKey, endDateKey } })
-                    .pipe(Effect.orDie);
-              const single = views.filter(
-                (view) => !view.ongoing && view.endDate === null
-              );
-              const dateKeys = Array.dedupe([
-                ...single.map((view) => view.date),
-                ...weights.map((weight): string => weight.dateKey),
-              ]).sort((left, right) => right.localeCompare(left));
-              const days = yield* Effect.forEach(dateKeys, (dateKey) =>
-                Effect.gen(function* () {
-                  const weekday = yield* Schema.decodeEffect(EventDateKey)(
-                    dateKey
-                  ).pipe(
-                    Effect.flatMap((key) =>
-                      dateKeyIsoWeekday({ dateKey: key })
-                    ),
-                    Effect.orDie
-                  );
-                  return {
-                    date: dateKey,
-                    weekday: Weekdays[weekday - 1] ?? "",
-                    weightKilograms:
-                      weights.find((weight) => weight.dateKey === dateKey)
-                        ?.weightKilograms ?? null,
-                    entries: single.filter((view) => view.date === dateKey),
-                  };
-                })
-              );
-              const used = trackers.filter((tracker) =>
-                entries.some((entry) => entry.recordableEventId === tracker.id)
-              );
-              const totalDays = span + 1;
-              return {
-                startDate: startDateKey,
-                endDate: endDateKey,
-                trackers: used.map((tracker) => {
-                  const summary = summarizeTrackerRange({
-                    entries,
-                    tracker,
-                    startDateKey,
-                    endDateKey,
-                    todayDateKey: owner.todayDateKey,
-                  });
-                  const value = Option.getOrNull(summary.value);
-                  const valueText =
-                    value === null
-                      ? ""
-                      : tracker.kind === "score"
-                        ? `, average ${formatDayValue({ tracker, value })}`
-                        : `, ${formatDayValue({ tracker, value })} in all`;
-                  return {
-                    tracker: tracker.name,
-                    emoji: tracker.emoji,
-                    kind: tracker.kind,
-                    days: summary.days,
-                    entries: summary.entries,
-                    total: tracker.kind === "count" ? value : null,
-                    average:
-                      tracker.kind === "score" && value !== null
-                        ? Math.round(value * 10) / 10
-                        : null,
-                    text: `${tracker.name} on ${summary.days} of ${totalDays} days${valueText}.`,
-                  };
-                }),
-                periods: views.filter(
-                  (view) => view.ongoing || view.endDate !== null
-                ),
-                days,
-              };
-            })
-          )
-        ),
-
       create_tracker: (params: Tool.Parameters<typeof CreateTracker>) =>
-        services.answer(CreatedTracker)(
+        services.answerWrite({
+          tool: "create_tracker",
+          params,
+          success: SavedTracker,
+        })(
           Effect.gen(function* () {
-            const name = params.name.trim();
-            if (name === "" || name.length > MaxTrackerNameLength) {
-              return yield* refuse({
-                reason: "invalid-input",
-                message: `Give a name of 1 to ${MaxTrackerNameLength} characters.`,
-              });
-            }
-            const emoji = yield* Schema.decodeEffect(EventEmoji)(
-              params.emoji.trim()
-            ).pipe(
-              Effect.mapError(() =>
-                refuse({
-                  reason: "invalid-input",
-                  message: "Give exactly one emoji, such as 🧘.",
-                })
-              )
-            );
+            const name = yield* _checkName(params.name);
+            const emoji = yield* _checkEmoji(params.emoji);
             const unit =
               params.unit === undefined || params.unit.trim() === ""
                 ? undefined
-                : yield* Schema.decodeEffect(TrackerUnit)(params.unit).pipe(
-                    Effect.mapError(() =>
-                      refuse({
-                        reason: "invalid-input",
-                        message:
-                          "Give a short unit of at most 16 characters, such as cups or min.",
-                      })
-                    )
-                  );
+                : yield* _checkUnit(params.unit);
             if (unit !== undefined && params.kind !== "count") {
               return yield* refuse({
                 reason: "invalid-input",
                 message: "Only a count tracker has a unit.",
               });
             }
-            const existing = (yield* allTrackers).find(
+            const attributes = yield* Effect.forEach(
+              params.attributes ?? [],
+              newAttribute
+            );
+            const existing = (yield* reads.allTrackers).find(
               (tracker) => normalizeText(tracker.name) === normalizeText(name)
             );
             if (existing !== undefined) {
@@ -599,50 +346,248 @@ const _trackerTools = (services: ToolServices) =>
                 message:
                   existing.archivedAt === undefined
                     ? `The owner already has the tracker ${existing.name} (${existing.kind}). Log entries on it with log_tracker.`
-                    : `The owner archived a tracker named ${existing.name}. Ask them to restore it in the Mai app, or choose another name.`,
+                    : `The owner archived a tracker named ${existing.name}. Bring it back with edit_tracker and archived false, if they agree, or choose another name.`,
               });
             }
             return yield* runToolWrite({
               tool: "create_tracker",
               idempotencyKey: params.idempotencyKey,
               params,
-              success: CreatedTracker,
-              write: _trackerRefusals(
+              success: SavedTracker,
+              write: trackerRefusals(
                 recordableEvents.create({
                   input: {
                     name,
                     emoji,
                     kind: params.kind,
                     ...(unit === undefined ? {} : { unit }),
+                    attributes,
                   },
                 })
               ),
               respond: ({ result, activityId }) => {
-                const tracker = trackerView({
-                  tracker: result.recordableEvent,
-                  entries: [],
-                  ongoing: [],
-                });
-                return Effect.succeed({
+                const tracker = result.recordableEvent;
+                const details = attributesText(tracker);
+                return saved({
                   tracker,
                   activityId,
-                  replayed: false,
-                  summary: `Created the tracker ${tracker.emoji} ${tracker.name} (${tracker.kind}${tracker.unit === null ? "" : `, ${tracker.unit}`}). It shows in the Mai app now. To reverse it, call undo with activityId ${activityId}.`,
+                  text: `Created the tracker ${tracker.emoji} ${tracker.name} (${tracker.kind}${tracker.unit === undefined ? "" : `, ${tracker.unit}`})${details === "" ? "" : `, with ${details}`}. It shows in the Mai app now.`,
                 });
               },
             });
           })
         ),
 
-      log_tracker: (params: Tool.Parameters<typeof LogTracker>) =>
-        services.answer(LoggedTrackerEntry)(
+      edit_tracker: (params: Tool.Parameters<typeof EditTracker>) =>
+        services.answerWrite({
+          tool: "edit_tracker",
+          params,
+          success: SavedTracker,
+        })(
           Effect.gen(function* () {
-            const owner = yield* ownerDay.now;
+            const tracker = yield* reads.findTracker({
+              name: params.tracker,
+              archived: true,
+            });
+            const { unit, tapAmount, position } = params;
+            const name =
+              params.name === undefined
+                ? tracker.name
+                : yield* _checkName(params.name);
+            const emoji =
+              params.emoji === undefined
+                ? tracker.emoji
+                : yield* _checkEmoji(params.emoji);
+            const nextUnit =
+              unit === undefined
+                ? tracker.unit
+                : unit === null || unit.trim() === ""
+                  ? undefined
+                  : yield* _checkUnit(unit);
+            const nextTapAmount =
+              tapAmount === undefined
+                ? tracker.tapAmount
+                : tapAmount === null
+                  ? undefined
+                  : yield* Number.isFinite(tapAmount) &&
+                    tapAmount > 0 &&
+                    tapAmount <= 100_000
+                      ? Effect.succeed(tapAmount)
+                      : Effect.fail(
+                          refuse({
+                            reason: "amount-out-of-range",
+                            message: `The value must be more than 0 and at most 100000; got ${tapAmount}.`,
+                          })
+                        );
+            if (
+              position !== undefined &&
+              !(Number.isInteger(position) && position >= 0)
+            ) {
+              return yield* refuse({
+                reason: "invalid-input",
+                message: "position is a whole number, 0 for the first place.",
+              });
+            }
+            const archive =
+              params.archived !== undefined &&
+              params.archived !== (tracker.archivedAt !== undefined);
+            const edits =
+              name !== tracker.name ||
+              emoji !== tracker.emoji ||
+              nextUnit !== tracker.unit ||
+              nextTapAmount !== tracker.tapAmount ||
+              position !== undefined;
+            if (!archive && !edits) {
+              return yield* refuse({
+                reason: "invalid-input",
+                message: `Nothing changes: ${tracker.name} is already like that.`,
+              });
+            }
+            return yield* runToolWrite({
+              tool: "edit_tracker",
+              idempotencyKey: params.idempotencyKey,
+              params,
+              payload: { recordableEventId: tracker.id, params },
+              success: SavedTracker,
+              write: trackerRefusals(
+                Effect.gen(function* () {
+                  const edited = yield* recordableEvents.update({
+                    input: {
+                      recordableEventId: tracker.id,
+                      name,
+                      emoji,
+                      position:
+                        position === undefined
+                          ? tracker.position
+                          : yield* moved({ tracker, position }),
+                      ...(nextUnit === undefined ? {} : { unit: nextUnit }),
+                      ...(nextTapAmount === undefined
+                        ? {}
+                        : { tapAmount: nextTapAmount }),
+                    },
+                  });
+                  if (!archive) {
+                    return edited;
+                  }
+                  const input = { recordableEventId: tracker.id };
+                  return tracker.archivedAt === undefined
+                    ? yield* recordableEvents.archive({ input })
+                    : yield* recordableEvents.unarchive({ input });
+                })
+              ),
+              respond: ({ result, activityId }) => {
+                const next = result.recordableEvent;
+                return saved({
+                  tracker: next,
+                  activityId,
+                  text: archive
+                    ? next.archivedAt === undefined
+                      ? `${next.name} is back in the app.`
+                      : `Archived ${next.name}. Its entries stay.`
+                    : `Changed ${next.name === tracker.name ? tracker.name : `${tracker.name} to ${next.name}`}.`,
+                });
+              },
+            });
+          })
+        ),
+
+      set_tracker_attribute: (
+        params: Tool.Parameters<typeof SetTrackerAttribute>
+      ) =>
+        services.answerWrite({
+          tool: "set_tracker_attribute",
+          params,
+          success: SavedTracker,
+        })(
+          Effect.gen(function* () {
+            const tracker = yield* reads.findTracker({
+              name: params.tracker,
+              archived: false,
+            });
+            const attributes = yield* changedAttributes({
+              tracker,
+              change: params,
+            });
+            return yield* runToolWrite({
+              tool: "set_tracker_attribute",
+              idempotencyKey: params.idempotencyKey,
+              params,
+              payload: { recordableEventId: tracker.id, params },
+              success: SavedTracker,
+              write: trackerRefusals(
+                recordableEvents.update({
+                  input: { ..._trackerInput(tracker), attributes },
+                })
+              ),
+              respond: ({ result, activityId }) =>
+                saved({
+                  tracker: result.recordableEvent,
+                  activityId,
+                  text: attributesSummary(result.recordableEvent),
+                }),
+            });
+          })
+        ),
+
+      remove_tracker_attribute: (
+        params: Tool.Parameters<typeof RemoveTrackerAttribute>
+      ) =>
+        services.answerWrite({
+          tool: "remove_tracker_attribute",
+          params,
+          success: SavedTracker,
+        })(
+          Effect.gen(function* () {
+            const tracker = yield* reads.findTracker({
+              name: params.tracker,
+              archived: false,
+            });
+            const attribute = yield* findAttribute({
+              tracker,
+              name: params.name,
+            });
+            return yield* runToolWrite({
+              tool: "remove_tracker_attribute",
+              idempotencyKey: params.idempotencyKey,
+              params,
+              payload: { recordableEventId: tracker.id, params },
+              success: SavedTracker,
+              write: trackerRefusals(
+                recordableEvents.update({
+                  input: {
+                    ..._trackerInput(tracker),
+                    attributes: keptAttributes({
+                      tracker,
+                      except: attribute.id,
+                    }),
+                  },
+                })
+              ),
+              respond: ({ result, activityId }) =>
+                saved({
+                  tracker: result.recordableEvent,
+                  activityId,
+                  text: `Removed ${attribute.name}. ${attributesSummary(result.recordableEvent)}`,
+                }),
+            });
+          })
+        ),
+
+      log_tracker: (params: Tool.Parameters<typeof LogTracker>) =>
+        services.answerWrite({
+          tool: "log_tracker",
+          params,
+          success: LoggedTrackerEntry,
+        })(
+          Effect.gen(function* () {
             const dateKey = yield* ownerDay.resolveDate({
               date: params.date,
               allowFuture: true,
             });
-            const tracker = yield* findTracker(params.tracker);
+            const tracker = yield* reads.findTracker({
+              name: params.tracker,
+              archived: false,
+            });
             const value = yield* entryValue({
               tracker,
               amount: params.amount,
@@ -657,51 +602,51 @@ const _trackerTools = (services: ToolServices) =>
                 message: `${tracker.name} is a ${tracker.kind}, and only note trackers cover several days. Log one entry per day instead.`,
               });
             }
+            const attributes = yield* nextEntryAttributes({
+              tracker,
+              inputs: params.attributes ?? [],
+              previous: [],
+            });
+            const time = yield* ownerDay.resolveTime({
+              dateKey,
+              time: params.time,
+            });
             const endDateKey = yield* resolveEndDate({
               endDate: params.endDate,
               allowFuture: true,
             });
-            const fields = {
+            const input = {
+              recordableEventId: tracker.id,
+              dateKey,
               ...(value === undefined ? {} : { value }),
               ...(params.note === undefined || params.note.trim() === ""
                 ? {}
                 : { note: params.note.trim() }),
               ...(endDateKey === undefined ? {} : { endDateKey }),
               ...(params.ongoing === true ? { ongoing: true } : {}),
+              attributes,
+              ...Option.match(time, {
+                onNone: () => ({}),
+                onSome: ({ at, details }) => ({
+                  ...(at === undefined ? {} : { occurredAt: at }),
+                  ...details,
+                }),
+              }),
             };
             return yield* runToolWrite({
               tool: "log_tracker",
               idempotencyKey: params.idempotencyKey,
               params,
-              payload: { recordableEventId: tracker.id, dateKey, ...fields },
+              payload: input,
               success: LoggedTrackerEntry,
-              write: _trackerRefusals(
-                Effect.gen(function* () {
-                  return dateKey === owner.todayDateKey
-                    ? yield* recordedEvents.recordNow({
-                        input: { recordableEventId: tracker.id, ...fields },
-                      })
-                    : yield* recordedEvents.recordOnDay({
-                        input: {
-                          recordableEventId: tracker.id,
-                          dateKey,
-                          ...fields,
-                        },
-                      });
-                })
-              ),
+              write: trackerRefusals(recordedEvents.recordOnDay({ input })),
               respond: ({ result, activityId }) =>
                 Effect.gen(function* () {
-                  const entry = yield* entryView({
+                  const entry = yield* reads.entryView({
                     entry: result.recordedEvent,
                     tracker,
-                    owned: [result.recordedEvent.id],
                   });
                   const total = yield* dayText({ tracker, dateKey });
-                  const what =
-                    entry.valueText === ""
-                      ? tracker.name
-                      : `${tracker.name} ${entry.valueText}`;
                   const span = entry.ongoing
                     ? ` from ${dateKey}, ongoing`
                     : entry.endDate === null
@@ -713,7 +658,7 @@ const _trackerTools = (services: ToolServices) =>
                     dayText: total,
                     activityId,
                     replayed: false,
-                    summary: `Logged ${what}${span}.${total === null ? "" : ` ${total}.`} To reverse it, call undo with activityId ${activityId}.`,
+                    summary: `Logged ${_entryText(entry)}${span}${_whenText(entry)}.${total === null ? "" : ` ${total}.`} ${_undoText(activityId)}`,
                   };
                 }),
             });
@@ -721,15 +666,22 @@ const _trackerTools = (services: ToolServices) =>
         ),
 
       end_tracker_period: (params: Tool.Parameters<typeof EndTrackerPeriod>) =>
-        services.answer(LoggedTrackerEntry)(
+        services.answerWrite({
+          tool: "end_tracker_period",
+          params,
+          success: LoggedTrackerEntry,
+        })(
           Effect.gen(function* () {
             const owner = yield* ownerDay.now;
-            const tracker = yield* findTracker(params.tracker);
+            const tracker = yield* reads.findTracker({
+              name: params.tracker,
+              archived: false,
+            });
             const endDateKey: string = yield* ownerDay.resolveDate({
               date: params.endDate,
               allowFuture: true,
             });
-            const recent = yield* allEntries;
+            const recent = yield* reads.allEntries;
             const open = recent.filter(
               (entry) => entry.recordableEventId === tracker.id && entry.ongoing
             );
@@ -749,14 +701,14 @@ const _trackerTools = (services: ToolServices) =>
                 message: `The ${tracker.name} period started on ${entry.dateKey}, so it cannot end on ${endDateKey}.`,
               });
             }
-            const previousViews = yield* entryViews([entry]);
+            const previousViews = yield* reads.entryViews([entry]);
             return yield* runToolWrite({
               tool: "end_tracker_period",
               idempotencyKey: params.idempotencyKey,
               params,
               payload: { recordedEventId: entry.id, endDateKey },
               success: LoggedTrackerEntry,
-              write: _trackerRefusals(
+              write: trackerRefusals(
                 recordedEvents.update({
                   input: {
                     recordedEventId: entry.id,
@@ -771,7 +723,7 @@ const _trackerTools = (services: ToolServices) =>
               ),
               respond: ({ result, activityId }) =>
                 Effect.gen(function* () {
-                  const views = yield* entryViews([result.recordedEvent]);
+                  const views = yield* reads.entryViews([result.recordedEvent]);
                   const view = yield* Option.match(Array.head(views), {
                     onNone: () => Effect.die("The ended entry has no tracker."),
                     onSome: Effect.succeed,
@@ -794,9 +746,13 @@ const _trackerTools = (services: ToolServices) =>
         ),
 
       edit_tracker_entry: (params: Tool.Parameters<typeof EditTrackerEntry>) =>
-        services.answer(LoggedTrackerEntry)(
+        services.answerWrite({
+          tool: "edit_tracker_entry",
+          params,
+          success: LoggedTrackerEntry,
+        })(
           Effect.gen(function* () {
-            const { entry, tracker } = yield* ownEntry(params.entryId);
+            const { entry, tracker } = yield* findEntry(params.entryId);
             const newValue = yield* entryValue({
               tracker,
               amount: params.amount,
@@ -822,42 +778,54 @@ const _trackerTools = (services: ToolServices) =>
                 : params.note === null || params.note.trim() === ""
                   ? undefined
                   : params.note.trim();
-            const ongoing =
-              params.endDate === undefined ? entry.ongoing : false;
-            const previous = yield* entryView({
-              entry,
+            const attributes = yield* nextEntryAttributes({
               tracker,
-              owned: [entry.id],
+              inputs: params.attributes ?? [],
+              previous: entry.attributes,
             });
+            const time = yield* ownerDay.resolveTime({
+              dateKey: entry.dateKey,
+              time: params.time,
+            });
+            const input = {
+              recordedEventId: entry.id,
+              ...(value === undefined ? {} : { value }),
+              ...(note === undefined ? {} : { note }),
+              ...(endDateKey === undefined ? {} : { endDateKey }),
+              ongoing: params.endDate === undefined ? entry.ongoing : false,
+              attributes,
+            };
+            const previous = yield* reads.entryView({ entry, tracker });
             return yield* runToolWrite({
               tool: "edit_tracker_entry",
               idempotencyKey: params.idempotencyKey,
               params,
               payload: {
-                recordedEventId: entry.id,
-                value,
-                note,
-                endDateKey,
-                ongoing,
+                ...input,
+                ...Option.match(time, {
+                  onNone: () => ({}),
+                  onSome: _timeInput,
+                }),
               },
               success: LoggedTrackerEntry,
-              write: _trackerRefusals(
-                recordedEvents.update({
-                  input: {
-                    recordedEventId: entry.id,
-                    ...(value === undefined ? {} : { value }),
-                    ...(note === undefined ? {} : { note }),
-                    ...(endDateKey === undefined ? {} : { endDateKey }),
-                    ongoing,
-                  },
+              write: trackerRefusals(
+                Effect.gen(function* () {
+                  const updated = yield* recordedEvents.update({ input });
+                  return Option.isNone(time)
+                    ? updated
+                    : yield* recordedEvents.setTime({
+                        input: {
+                          recordedEventId: entry.id,
+                          ..._timeInput(time.value),
+                        },
+                      });
                 })
               ),
               respond: ({ result, activityId }) =>
                 Effect.gen(function* () {
-                  const view = yield* entryView({
+                  const view = yield* reads.entryView({
                     entry: result.recordedEvent,
                     tracker,
-                    owned: [entry.id],
                   });
                   const total = yield* dayText({
                     tracker,
@@ -869,7 +837,7 @@ const _trackerTools = (services: ToolServices) =>
                     dayText: total,
                     activityId,
                     replayed: false,
-                    summary: `Changed the ${tracker.name} entry of ${entry.dateKey}${view.valueText === "" ? "" : ` to ${view.valueText}`}.${total === null ? "" : ` ${total}.`} To reverse it, call undo with activityId ${activityId}.`,
+                    summary: `Changed the entry of ${entry.dateKey}: it is now ${_entryText(view)}${_whenText(view)}.${total === null ? "" : ` ${total}.`} ${_undoText(activityId)}`,
                   };
                 }),
             });
@@ -879,21 +847,21 @@ const _trackerTools = (services: ToolServices) =>
       delete_tracker_entry: (
         params: Tool.Parameters<typeof DeleteTrackerEntry>
       ) =>
-        services.answer(LoggedTrackerEntry)(
+        services.answerWrite({
+          tool: "delete_tracker_entry",
+          params,
+          success: LoggedTrackerEntry,
+        })(
           Effect.gen(function* () {
-            const { entry, tracker } = yield* ownEntry(params.entryId);
-            const view = yield* entryView({
-              entry,
-              tracker,
-              owned: [entry.id],
-            });
+            const { entry, tracker } = yield* findEntry(params.entryId);
+            const view = yield* reads.entryView({ entry, tracker });
             return yield* runToolWrite({
               tool: "delete_tracker_entry",
               idempotencyKey: params.idempotencyKey,
               params,
               payload: { recordedEventId: entry.id },
               success: LoggedTrackerEntry,
-              write: _trackerRefusals(
+              write: trackerRefusals(
                 recordedEvents.delete({ input: { recordedEventId: entry.id } })
               ),
               respond: ({ activityId }) =>
@@ -914,39 +882,5 @@ const _trackerTools = (services: ToolServices) =>
             });
           })
         ),
-
-      dayEntryViews: (dateKey: string) =>
-        Effect.gen(function* () {
-          const entries = yield* listRange({
-            startDateKey: dateKey,
-            endDateKey: dateKey,
-          });
-          return yield* entryViews(
-            [...entries].sort((left, right) =>
-              left.createdAt === right.createdAt
-                ? 0
-                : DateTime.toEpochMillis(left.createdAt) -
-                  DateTime.toEpochMillis(right.createdAt)
-            )
-          );
-        }),
     };
   });
-
-export const trackerReadTools = (services: ToolServices) =>
-  Effect.map(_trackerTools(services), (tools) => ({
-    list_trackers: tools.list_trackers,
-    get_timeline: tools.get_timeline,
-  }));
-
-export const trackerWriteTools = (services: ToolServices) =>
-  Effect.map(_trackerTools(services), (tools) => ({
-    create_tracker: tools.create_tracker,
-    log_tracker: tools.log_tracker,
-    end_tracker_period: tools.end_tracker_period,
-    edit_tracker_entry: tools.edit_tracker_entry,
-    delete_tracker_entry: tools.delete_tracker_entry,
-  }));
-
-export const trackerDayEntries = (services: ToolServices) =>
-  Effect.map(_trackerTools(services), (tools) => tools.dayEntryViews);

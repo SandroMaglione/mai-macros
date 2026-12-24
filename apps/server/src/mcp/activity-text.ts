@@ -1,8 +1,10 @@
 import type {
   ActivityActor,
   ActivityEntry,
+  FoodChange,
   PlainActivitySummary,
 } from "@mai/api/activity";
+import type { DailyLogMode } from "@mai/nutrition/domain";
 import { Effect, Match, Option } from "effect";
 
 import { Activities } from "../services/activity.ts";
@@ -26,6 +28,35 @@ const _kg = (kilograms: number) =>
   `${formatAmount({ value: kilograms, decimals: 1 })} kg`;
 
 const _meal = (mealName: string | null) => mealName ?? "a meal";
+
+const _foodName = (food: {
+  readonly name: string;
+  readonly brand: string | null;
+}) => (food.brand === null ? food.name : `${food.name} (${food.brand})`);
+
+const StatusWords: Record<DailyLogMode, string> = {
+  eating: "an eating day",
+  fasting: "a fasting day",
+  "not-recorded": "not recorded",
+};
+
+const DayChangeWords: Record<"opened" | "removed" | "plan-changed", string> = {
+  opened: "Day opened",
+  removed: "Day removed",
+  "plan-changed": "Day's meal plan changed",
+};
+
+const FoodChangeWords: Record<FoodChange, string> = {
+  details: "its details",
+  conversion: "how much its volume weighs",
+  "portion-added": "a portion added",
+  "portion-changed-everywhere": "a portion",
+  "portion-removed": "a portion removed",
+  "price-added": "a price added",
+  "price-edited": "a price",
+  "price-removed": "a price removed",
+  "price-selected": "its current price",
+};
 
 export const actorText = (actor: ActivityActor) =>
   Match.value(actor).pipe(
@@ -118,19 +149,69 @@ export const summaryText = (summary: PlainActivitySummary): ActivityText =>
       sentence: `Tracker ${changed.event.name} ${changed.change}`,
     })),
     Match.tag("FoodCreated", (food) => {
-      const name =
-        food.brand === null ? food.name : `${food.name} (${food.brand})`;
+      const name = _foodName(food);
       return {
         title: "Food added",
         detail: name,
         sentence: `Added the food ${name} to the catalog`,
       };
     }),
-    Match.orElse(() => ({
-      title: "Diary changed",
-      detail: "A change to the diary",
-      sentence: "Changed the diary",
-    }))
+    Match.tag("DayModeSet", (day) => ({
+      title: "Day status set",
+      detail: `${day.dateKey} is ${StatusWords[day.mode]}`,
+      sentence: `Marked ${day.dateKey} as ${StatusWords[day.mode]}${day.previousMode === null || day.previousMode === day.mode ? "" : `, before ${StatusWords[day.previousMode]}`}`,
+    })),
+    Match.tag("DayChanged", (day) => ({
+      title: DayChangeWords[day.change],
+      detail: day.dateKey,
+      sentence: `${DayChangeWords[day.change]}: ${day.dateKey}`,
+    })),
+    Match.tag("FoodChanged", (food) => {
+      const name = _foodName(food);
+      const entries =
+        food.revisedMealEntryCount === 0
+          ? ""
+          : `, with ${food.revisedMealEntryCount} past ${food.revisedMealEntryCount === 1 ? "entry" : "entries"}`;
+      return {
+        title: "Food changed",
+        detail: `${name}: ${FoodChangeWords[food.change]}${entries}`,
+        sentence: `Changed the food ${name}: ${FoodChangeWords[food.change]}${entries}`,
+      };
+    }),
+    Match.tag("FoodDeleted", (food) => ({
+      title: "Food deleted",
+      detail: _foodName(food),
+      sentence: `Deleted the food ${_foodName(food)} from the catalog`,
+    })),
+    Match.tag("PlanChanged", (plan) => ({
+      title: `Meal plan ${plan.change}`,
+      detail: plan.name,
+      sentence: `Meal plan ${plan.name} ${plan.change}`,
+    })),
+    Match.tag("WeightsImported", (imported) => ({
+      title: "Weights imported",
+      detail: `${imported.count} weights`,
+      sentence: `Imported ${imported.count} weights`,
+    })),
+    Match.tag("DataImported", () => ({
+      title: "Backup imported",
+      detail: "A backup replaced all data",
+      sentence: "Replaced all data with a backup",
+    })),
+    Match.tag("Changed", (changed) => {
+      const rows = changed.rows
+        .map(
+          (row) =>
+            `${row.table.replaceAll("_", " ")} (${row.inserted + row.updated + row.deleted})`
+        )
+        .join(", ");
+      return {
+        title: "Diary changed",
+        detail: rows === "" ? "A change to the diary" : rows,
+        sentence: `Changed the diary${rows === "" ? "" : `: ${rows}`}`,
+      };
+    }),
+    Match.exhaustive
   );
 
 export const activityText = Effect.fn("activityText")(function* (

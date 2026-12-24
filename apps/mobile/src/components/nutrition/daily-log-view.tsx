@@ -269,6 +269,26 @@ function DayHeader({ dateKey }: { readonly dateKey: Domain.DateKey }) {
   return (
     <PeriodNavigator
       anchorDateKey={dateKey}
+      dayScreens={[
+        {
+          title: "Timeline",
+          onPress: () => {
+            router.push({
+              pathname: "/days/[dateKey]/timeline",
+              params: { dateKey },
+            });
+          },
+        },
+        {
+          title: "Day details",
+          onPress: () => {
+            router.push({
+              pathname: "/days/[dateKey]/details",
+              params: { dateKey },
+            });
+          },
+        },
+      ]}
       next={{
         accessibilityLabel: "Next day",
         onPress: () => {
@@ -277,12 +297,6 @@ function DayHeader({ dateKey }: { readonly dateKey: Domain.DateKey }) {
             params: { dateKey: shiftDateKey({ dateKey, days: 1 }) },
           });
         },
-      }}
-      onOpenDayDetails={() => {
-        router.push({
-          pathname: "/days/[dateKey]/details",
-          params: { dateKey },
-        });
       }}
       period="today"
       previous={{

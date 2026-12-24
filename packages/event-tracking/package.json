@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./attributes": "./src/attributes.ts",
     "./domain": "./src/domain.ts",
+    "./event-time": "./src/event-time.ts",
     "./services/*": "./src/services/*.ts",
     "./trackers": "./src/trackers.ts"
   },

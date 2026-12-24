@@ -1,5 +1,3 @@
-import { ToolRefused } from "@mai/api/mcp/errors";
-import type { ToolRefusalReason } from "@mai/api/mcp/errors";
 import { PlanList, SavedPlan, SetDayPlanResult } from "@mai/api/mcp/tools";
 import type {
   CreatePlan,
@@ -16,11 +14,13 @@ import {
 import { DailyLogs } from "@mai/nutrition/services/daily-logs";
 import { MealPlans } from "@mai/nutrition/services/meal-plans";
 import { NutritionStore } from "@mai/nutrition/services/store";
-import { Array, Effect, Order, Predicate } from "effect";
+import { Array, Effect, Order } from "effect";
 import type { Tool } from "effect/ai";
 
 import type { ToolServices } from "./handlers.ts";
 import { OwnerDay, refuse } from "./owner-day.ts";
+import { refusalsFrom } from "./refusals.ts";
+import type { RefusalTable } from "./refusals.ts";
 import { normalizeText } from "./text-matching.ts";
 import { runToolWrite } from "./tool-writes.ts";
 import { mealViews, targetsOf, totalsOf } from "./views.ts";
@@ -30,10 +30,7 @@ const MaxMealNameLength = 40;
 const MaxMeals = 10;
 const MaxTargetGrams = 1000;
 
-const PlanRefusals: Record<
-  string,
-  { readonly reason: ToolRefusalReason; readonly message: string }
-> = {
+const PlanRefusals: RefusalTable = {
   PlanNotFound: {
     reason: "unknown-plan",
     message: "No plan has this id. list_plans lists the plans.",
@@ -59,23 +56,7 @@ const PlanRefusals: Record<
   },
 };
 
-const _planRefusals = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.catch((error) => {
-      if (error instanceof ToolRefused) {
-        return Effect.fail(error);
-      }
-      const refusal =
-        PlanRefusals[
-          Predicate.hasProperty(error, "_tag") && Predicate.isString(error._tag)
-            ? error._tag
-            : ""
-        ];
-      return refusal === undefined
-        ? Effect.die(error)
-        : Effect.fail(refuse(refusal));
-    })
-  );
+const _planRefusals = refusalsFrom(PlanRefusals);
 
 const _sortedMeals = (plan: Plan): readonly PlanMeal[] =>
   Array.sort(
@@ -285,7 +266,11 @@ const _planTools = (services: ToolServices) =>
         ),
 
       create_plan: (params: Tool.Parameters<typeof CreatePlan>) =>
-        services.answer(SavedPlan)(
+        services.answerWrite({
+          tool: "create_plan",
+          params,
+          success: SavedPlan,
+        })(
           Effect.gen(function* () {
             const name = yield* _checkName(params.name);
             const meals = yield* _checkMeals(params.meals);
@@ -346,7 +331,7 @@ const _planTools = (services: ToolServices) =>
         ),
 
       edit_plan: (params: Tool.Parameters<typeof EditPlan>) =>
-        services.answer(SavedPlan)(
+        services.answerWrite({ tool: "edit_plan", params, success: SavedPlan })(
           Effect.gen(function* () {
             const plan = yield* resolvePlan(params.plan);
             const name =
@@ -485,7 +470,11 @@ const _planTools = (services: ToolServices) =>
         ),
 
       set_day_plan: (params: Tool.Parameters<typeof SetDayPlan>) =>
-        services.answer(SetDayPlanResult)(
+        services.answerWrite({
+          tool: "set_day_plan",
+          params,
+          success: SetDayPlanResult,
+        })(
           Effect.gen(function* () {
             const owner = yield* ownerDay.now;
             const dateKey = yield* ownerDay.resolveDate({
@@ -599,7 +588,6 @@ const _planTools = (services: ToolServices) =>
               respond: ({ activityId }) =>
                 Effect.gen(function* () {
                   const after = yield* services.dayEntries(dateKey);
-                  const owned = yield* services.ownedIds(after.entries);
                   const breakdown = totalsOf({
                     entries: after.entries,
                     foods: after.foods,
@@ -622,7 +610,6 @@ const _planTools = (services: ToolServices) =>
                       plan,
                       entries: after.entries,
                       foods: after.foods,
-                      owned,
                       timeOf: yield* ownerDay.localTime,
                     }),
                     targets: targetsOf({ plan, breakdown }),

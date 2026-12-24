@@ -1,3 +1,4 @@
+import { EventTimeDetails } from "@mai/event-tracking/event-time";
 import { Effect, Schema } from "effect";
 
 export const NonEmptyString = Schema.String.check(Schema.isNonEmpty());
@@ -367,6 +368,7 @@ const MealEntryFields = {
   eatenAt: Schema.optional(Schema.DateTimeUtcFromMillis).annotate({
     description: "When the owner ate it. Absent when the time is not known.",
   }),
+  ...EventTimeDetails,
   createdAt: Schema.DateTimeUtcFromMillis,
   updatedAt: Schema.DateTimeUtcFromMillis,
 };

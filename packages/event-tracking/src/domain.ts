@@ -1,5 +1,8 @@
 import { Effect, Schema } from "effect";
 
+import { EntryAttribute, TrackerAttribute } from "./attributes.ts";
+import { EventTimeDetails } from "./event-time.ts";
+
 const _dateKeyPattern = /^\d{4}-\d{2}-\d{2}$/;
 const _emojiPattern =
   /^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*(?:[\u{E0020}-\u{E007E}]+\u{E007F})?)$/u;
@@ -138,6 +141,9 @@ export class RecordableEvent extends Schema.Class<RecordableEvent>(
   ),
   unit: Schema.optional(TrackerUnit),
   tapAmount: Schema.optional(EntryValue),
+  attributes: Schema.Array(TrackerAttribute).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([]))
+  ),
   archivedAt: Schema.optional(Schema.DateTimeUtcFromMillis),
   createdAt: Schema.DateTimeUtcFromMillis,
   updatedAt: Schema.DateTimeUtcFromMillis,
@@ -148,9 +154,16 @@ export class RecordedEvent extends Schema.Class<RecordedEvent>("RecordedEvent")(
     id: RecordedEventId,
     recordableEventId: RecordableEventId,
     dateKey: DateKey,
-    occurredAt: Schema.optional(Schema.DateTimeUtcFromMillis),
+    occurredAt: Schema.optional(Schema.DateTimeUtcFromMillis).annotate({
+      description:
+        "When it happened. Absent when the owner did not give a clock time.",
+    }),
+    ...EventTimeDetails,
     value: Schema.optional(EntryValue),
     note: Schema.optional(EntryNote),
+    attributes: Schema.Array(EntryAttribute).pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed([]))
+    ),
     endDateKey: Schema.optional(DateKey),
     ongoing: Schema.Boolean.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed(false))

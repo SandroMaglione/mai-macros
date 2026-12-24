@@ -27,7 +27,7 @@ export const OAuthRegisterPath = "/oauth/register";
 
 export const ConnectionScope = Schema.Literals(["agent", "read"]).annotate({
   description:
-    "What an approved MCP connection may do. agent: read, add entries, weights, tracker entries and foods, and change or undo only what the same connection wrote. read: read only. A connection is never given log or admin.",
+    "What an approved MCP connection may do. agent: read and change the whole diary, and undo any change. read: read only. A connection is never given log or admin.",
 });
 export type ConnectionScope = typeof ConnectionScope.Type;
 

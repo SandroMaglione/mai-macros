@@ -1,5 +1,10 @@
 import { ToolRefused } from "@mai/api/mcp/errors";
 import type { ToolRefusalReason } from "@mai/api/mcp/errors";
+import { DayPeriod, localEventTime } from "@mai/event-tracking/event-time";
+import type {
+  EventTimeDetails,
+  LocalEventTime,
+} from "@mai/event-tracking/event-time";
 import { shiftDateKey } from "@mai/nutrition/date-key-arithmetic";
 import { DateKey } from "@mai/nutrition/domain";
 import type { Plan, PlanMeal } from "@mai/nutrition/domain";
@@ -26,7 +31,7 @@ export const refuse = (options: {
 
 const MaxDaysAhead = 366;
 
-const LocalTimePattern = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const LocalTimePattern = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 
 const _minutesOf = (time: string) => {
   const match = LocalTimePattern.exec(time);
@@ -41,10 +46,24 @@ export interface OwnerNow {
   readonly timeZone: string;
 }
 
-export interface EatenTime {
-  readonly minutes: number;
-  readonly millis: number;
+export interface ResolvedTime {
+  readonly minutes: number | undefined;
+  readonly at: number | undefined;
+  readonly details: EventTimeDetails;
 }
+
+export interface StoredTime {
+  readonly at: DateTime.Utc | undefined;
+  readonly dateKey: string;
+  readonly details: EventTimeDetails;
+}
+
+export const timeText = (time: LocalEventTime): string | null =>
+  time._tag === "Clock"
+    ? `${time.approximate ? "~" : ""}${time.text}`
+    : time._tag === "Period"
+      ? time.period
+      : null;
 
 export interface ResolvedMeal {
   readonly meal: PlanMeal;
@@ -96,19 +115,19 @@ export class OwnerDay extends Context.Service<
     readonly resolveTime: (options: {
       readonly dateKey: DateKey;
       readonly time: string | undefined;
-    }) => Effect.Effect<Option.Option<EatenTime>, ToolRefused>;
+    }) => Effect.Effect<Option.Option<ResolvedTime>, ToolRefused>;
     readonly resolveMeal: (options: {
       readonly plan: Plan;
       readonly dateKey: DateKey;
       readonly meal: string | undefined;
-      readonly minutes: number | undefined;
+      readonly time: Option.Option<ResolvedTime>;
     }) => Effect.Effect<ResolvedMeal, ToolRefused>;
     readonly findMeal: (options: {
       readonly plan: Plan;
       readonly meal: string;
     }) => Effect.Effect<PlanMeal, ToolRefused>;
     readonly localDateTime: (millis: number) => Effect.Effect<string>;
-    readonly localTime: Effect.Effect<(millis: number) => string>;
+    readonly localTime: Effect.Effect<(stored: StoredTime) => LocalEventTime>;
   }
 >()("@mai/server/mcp/OwnerDay") {
   static readonly layer = Layer.effect(
@@ -216,9 +235,27 @@ export class OwnerDay extends Context.Service<
         }) {
           const input = (options.time ?? "").trim().toLowerCase();
           if (input === "") {
-            return Option.none<EatenTime>();
+            return Option.none<ResolvedTime>();
+          }
+          if (input === "unknown") {
+            return Option.some<ResolvedTime>({
+              minutes: undefined,
+              at: undefined,
+              details: {},
+            });
+          }
+          const period = Schema.decodeUnknownOption(DayPeriod)(input);
+          if (Option.isSome(period)) {
+            return Option.some<ResolvedTime>({
+              minutes: undefined,
+              at: undefined,
+              details: { dayPeriod: period.value },
+            });
           }
           const owner = yield* now;
+          const zone = yield* Effect.fromOption(
+            DateTime.zoneMakeNamed(owner.timeZone)
+          ).pipe(Effect.orDie);
           if (input === "now") {
             if (options.dateKey !== owner.todayDateKey) {
               return yield* refuse({
@@ -226,12 +263,21 @@ export class OwnerDay extends Context.Service<
                 message: `"now" is only for today, ${owner.todayDateKey}. For ${options.dateKey}, give the time as HH:MM, or leave time out when the owner does not know it.`,
               });
             }
-            return Option.some({
+            const current = yield* DateTime.now;
+            return Option.some<ResolvedTime>({
               minutes: owner.minutesOfDay,
-              millis: DateTime.toEpochMillis(yield* DateTime.now),
+              at: DateTime.toEpochMillis(current),
+              details: {
+                timeOffsetMinutes: Math.round(
+                  DateTime.zonedOffset(DateTime.setZone(current, zone)) / 60_000
+                ),
+              },
             });
           }
-          const minutes = _minutesOf(input);
+          const approximate = input.startsWith("~");
+          const minutes = _minutesOf(
+            approximate ? input.slice(1).trim() : input
+          );
           const [year, month, day] = options.dateKey.split("-").map(Number);
           const zoned = Option.flatMap(minutes, (value) =>
             DateTime.makeZoned(
@@ -243,7 +289,7 @@ export class OwnerDay extends Context.Service<
                 minute: value % 60,
               },
               {
-                timeZone: owner.timeZone,
+                timeZone: zone,
                 adjustForTimeZone: true,
                 disambiguation: "compatible",
               }
@@ -252,12 +298,18 @@ export class OwnerDay extends Context.Service<
           if (Option.isNone(minutes) || Option.isNone(zoned)) {
             return yield* refuse({
               reason: "invalid-input",
-              message: `"${options.time ?? ""}" is not a time. Use HH:MM on a 24-hour clock, such as 13:30, or now.`,
+              message: `"${options.time ?? ""}" is not a time. Use HH:MM on a 24-hour clock, such as 13:30, ~13:30 for about that time, morning, afternoon, evening or night, or now.`,
             });
           }
-          return Option.some({
+          return Option.some<ResolvedTime>({
             minutes: minutes.value,
-            millis: DateTime.toEpochMillis(zoned.value),
+            at: DateTime.toEpochMillis(zoned.value),
+            details: {
+              timeOffsetMinutes: Math.round(
+                DateTime.zonedOffset(zoned.value) / 60_000
+              ),
+              ...(approximate ? { timeApproximate: true } : {}),
+            },
           });
         }
       );
@@ -267,7 +319,7 @@ export class OwnerDay extends Context.Service<
           readonly plan: Plan;
           readonly dateKey: DateKey;
           readonly meal: string | undefined;
-          readonly minutes: number | undefined;
+          readonly time: Option.Option<ResolvedTime>;
         }) {
           if (options.meal !== undefined && options.meal.trim() !== "") {
             const meal = yield* findMeal({
@@ -277,12 +329,13 @@ export class OwnerDay extends Context.Service<
             return { meal, resolvedFrom: "named" as const };
           }
           const owner = yield* now;
-          const minutes =
-            options.minutes === undefined
-              ? options.dateKey === owner.todayDateKey
+          const minutes = Option.match(options.time, {
+            onNone: () =>
+              options.dateKey === owner.todayDateKey
                 ? Option.some(owner.minutesOfDay)
-                : Option.none()
-              : Option.some(options.minutes);
+                : Option.none(),
+            onSome: (time) => Option.fromUndefinedOr(time.minutes),
+          });
           if (Option.isNone(minutes)) {
             return yield* refuse({
               reason: "unknown-meal",
@@ -319,13 +372,22 @@ export class OwnerDay extends Context.Service<
           })
         );
 
-      const localTime = Effect.map(timeZone, (zone) => (millis: number) => {
-        const utc = DateTime.makeUnsafe(millis);
-        const parts = Option.match(DateTime.zoneMakeNamed(zone), {
-          onNone: () => DateTime.toPartsUtc(utc),
-          onSome: (named) => DateTime.toParts(DateTime.setZone(utc, named)),
-        });
-        return `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+      const localTime = Effect.map(timeZone, (zone) => {
+        const named = DateTime.zoneMakeNamed(zone);
+        return (stored: StoredTime) =>
+          localEventTime({
+            ...stored,
+            offsetMinutesAt: (millis) =>
+              Option.match(named, {
+                onNone: () => 0,
+                onSome: (found) =>
+                  Math.round(
+                    DateTime.zonedOffset(
+                      DateTime.setZone(DateTime.makeUnsafe(millis), found)
+                    ) / 60_000
+                  ),
+              }),
+          });
       });
 
       return OwnerDay.of({

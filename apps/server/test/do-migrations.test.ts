@@ -21,7 +21,7 @@ const SqlStub = Schema.Struct({
 
 const Server = TestServer.layer({ stage: "test", devLogin: true });
 
-describe("migrations 14 and 15 on the Durable Object", () => {
+describe("migrations 14 to 16 on the Durable Object", () => {
   it.effect(
     "moves water servings into Water tracker entries and keeps the old column",
     () =>
@@ -56,12 +56,29 @@ describe("migrations 14 and 15 on the Durable Object", () => {
             return yield* Effect.promise(() => stub.runSql(statement));
           });
         yield* run("DELETE FROM mai_migrations WHERE migration_id >= 14");
-        yield* Effect.forEach(["insert", "update", "delete"], (change) =>
-          run(
-            `DROP TRIGGER IF EXISTS mai_server_capture_meal_entries_${change}`
-          )
+        yield* Effect.forEach(
+          ["meal_entries", "recorded_events", "recordable_events"].flatMap(
+            (table) =>
+              ["insert", "update", "delete"].map(
+                (change) => `mai_server_capture_${table}_${change}`
+              )
+          ),
+          (trigger) => run(`DROP TRIGGER IF EXISTS ${trigger}`)
         );
-        yield* run("ALTER TABLE meal_entries DROP COLUMN eaten_at");
+        yield* Effect.forEach(
+          [
+            "meal_entries DROP COLUMN time_offset_minutes",
+            "meal_entries DROP COLUMN time_approximate",
+            "meal_entries DROP COLUMN day_period",
+            "meal_entries DROP COLUMN eaten_at",
+            "recorded_events DROP COLUMN time_offset_minutes",
+            "recorded_events DROP COLUMN time_approximate",
+            "recorded_events DROP COLUMN day_period",
+            "recorded_events DROP COLUMN attributes",
+            "recordable_events DROP COLUMN attributes",
+          ],
+          (change) => run(`ALTER TABLE ${change}`)
+        );
         yield* run(
           "UPDATE daily_logs SET water_servings = 6 WHERE date_key = '2026-06-20'"
         );
@@ -81,7 +98,7 @@ describe("migrations 14 and 15 on the Durable Object", () => {
         ]);
         expect(
           yield* run("SELECT max(migration_id) AS id FROM mai_migrations")
-        ).toEqual([{ id: 15 }]);
+        ).toEqual([{ id: 16 }]);
         expect(
           yield* run(
             "SELECT name FROM sqlite_master WHERE name LIKE 'mai_server_capture_meal_entries_%' ORDER BY name"

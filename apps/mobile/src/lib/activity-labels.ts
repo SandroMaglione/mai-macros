@@ -303,7 +303,6 @@ export const UndoRefusalMessage: Record<UndoRefusalReason, string> = {
   "would-break-references":
     "Later entries use what this would remove, so undoing it would break them.",
   "would-collide": "Putting this back would duplicate something added later.",
-  "not-own-write": "Only whoever made this change can undo it.",
 };
 
 export const timeOfDay = (at: number) => _timeFormat.format(new Date(at));

@@ -159,7 +159,7 @@ export const analysisFixture = () => {
     formatVersion: 1,
     source: {
       databaseName: "mai",
-      databaseVersion: 15,
+      databaseVersion: 16,
       exportedAt: 1788770000000,
     },
     integrity: {

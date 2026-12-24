@@ -1,12 +1,11 @@
 import { Caller, CurrentCaller } from "@mai/api/caller";
-import { Forbidden, WriteFailed } from "@mai/api/errors";
+import { WriteFailed } from "@mai/api/errors";
 import { Revision } from "@mai/api/http/api";
-import { Array, Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError } from "effect/sql/SqlError";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
-import { agentWriteViolations } from "./agent-policy.ts";
 import { Revisions } from "./revisions.ts";
 import { RowCapture } from "./row-capture.ts";
 import { Sockets } from "./sockets.ts";
@@ -75,9 +74,6 @@ export class Writes extends Context.Service<
     readonly run: <A, E, R>(
       write: WriteRequest<A, E, R>
     ) => Effect.Effect<A, E | WriteFailed, R | CurrentCaller>;
-    readonly runRpc: <A, E, R>(
-      write: WriteRequest<A, E, R>
-    ) => Effect.Effect<A, E | WriteFailed | Forbidden, R | CurrentCaller>;
   }
 >()("@mai/server/Writes") {
   static readonly layer = Layer.effect(
@@ -98,13 +94,12 @@ export class Writes extends Context.Service<
           SchemaError: Effect.die,
         })
       );
-      const runWith = <A, E, R>({
+      const run = <A, E, R>({
         operation,
         payload,
         effect,
         capture: captureRows = true,
-        agentRules,
-      }: WriteRequest<A, E, R> & { readonly agentRules: boolean }) =>
+      }: WriteRequest<A, E, R>) =>
         Effect.gen(function* () {
           const caller = yield* CurrentCaller;
           const committed = yield* sql.withTransaction(
@@ -123,26 +118,6 @@ export class Writes extends Context.Service<
               }
               if (after === before) {
                 return { value, write: Option.none<CommittedWrite>() };
-              }
-              if (
-                agentRules &&
-                captureRows &&
-                caller.scope === "agent" &&
-                operation !== UndoOperation
-              ) {
-                const violations = yield* agentWriteViolations({
-                  caller,
-                  activityId: pending,
-                  operation,
-                });
-                if (Array.isReadonlyArrayNonEmpty(violations)) {
-                  return yield* new Forbidden({
-                    message: `An agent token may change only what it wrote. Refused: ${violations
-                      .map((violation) => `${violation.table} ${violation.key}`)
-                      .join(", ")}.`,
-                    requiredScope: "log",
-                  });
-                }
               }
               const revision = yield* revisions.bump;
               const write = new CommittedWrite({
@@ -187,16 +162,7 @@ export class Writes extends Context.Service<
               )
           )
         );
-      return Writes.of({
-        run: (write) =>
-          runWith({ ...write, agentRules: false }).pipe(
-            Effect.catchIf(
-              (error): error is Forbidden => error instanceof Forbidden,
-              (error) => Effect.die(error)
-            )
-          ),
-        runRpc: (write) => runWith({ ...write, agentRules: true }),
-      });
+      return Writes.of({ run });
     })
   );
 }

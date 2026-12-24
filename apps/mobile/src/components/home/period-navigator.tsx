@@ -12,7 +12,7 @@ import {
 } from "@/machines/period-menu-machine";
 import { color, spacing } from "@/theme/tokens";
 import { AtomMachine } from "@typeonce/effect-machine/reactivity";
-import { Option } from "effect";
+import { Array, Option } from "effect";
 import { Check } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
@@ -28,9 +28,9 @@ const views = [
 
 export function PeriodNavigator({
   anchorDateKey,
+  dayScreens = [],
   detail,
   next,
-  onOpenDayDetails,
   onShowDate,
   period,
   previous,
@@ -38,9 +38,12 @@ export function PeriodNavigator({
   trailing,
 }: {
   readonly anchorDateKey: string;
+  readonly dayScreens?: readonly {
+    readonly title: string;
+    readonly onPress: () => void;
+  }[];
   readonly detail?: string;
   readonly next?: PeriodStep;
-  readonly onOpenDayDetails?: () => void;
   readonly onShowDate?: (dateKey: string) => void;
   readonly period: HomePeriod;
   readonly previous?: PeriodStep;
@@ -97,18 +100,19 @@ export function PeriodNavigator({
               />
             ))}
             <View style={styles.shortcuts}>
-              {onOpenDayDetails === undefined ? null : (
+              {dayScreens.map((screen, index) => (
                 <Row
-                  divider={false}
+                  divider={index > 0}
+                  key={screen.title}
                   onPress={() => {
                     send(PeriodMenuEvents.Close());
-                    onOpenDayDetails();
+                    screen.onPress();
                   }}
-                  title="Day details"
+                  title={screen.title}
                 />
-              )}
+              ))}
               <Row
-                divider={onOpenDayDetails !== undefined}
+                divider={Array.isReadonlyArrayNonEmpty(dayScreens)}
                 onPress={() => {
                   send(PeriodMenuEvents.Close());
                   if (onShowDate === undefined) {

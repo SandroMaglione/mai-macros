@@ -1,9 +1,11 @@
 import * as EventDomain from "@mai/event-tracking/domain";
+import { eventTimeText, localEventTime } from "@mai/event-tracking/event-time";
 import * as Trackers from "@mai/event-tracking/trackers";
 import { Option, Schema } from "effect";
 
 import { palette } from "../theme/tokens.ts";
 import { dateKeyFromDate } from "./date-keys.ts";
+import { deviceOffsetMinutes } from "./eaten-time.ts";
 
 const TrackerColors: readonly string[] = [
   palette.portionAmber,
@@ -158,7 +160,11 @@ export const trackerDayText = ({
   readonly tracker: EventDomain.RecordableEvent;
 }): string => {
   if (tracker.kind === "note") {
-    return entries[0]?.note ?? "";
+    const entry = entries[0];
+
+    return entry === undefined
+      ? ""
+      : (entry.note ?? Trackers.entryAttributeText({ entry, tracker }));
   }
 
   if (tracker.kind === "count" && tracker.unit === undefined) {
@@ -197,4 +203,44 @@ export const trackerShortDate = ({
     day: "numeric",
     month: "short",
   }).format(new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1));
+};
+
+export const trackerEntryTimeText = (
+  entry: EventDomain.RecordedEvent
+): string | null =>
+  eventTimeText(
+    localEventTime({
+      at: entry.occurredAt,
+      dateKey: entry.dateKey,
+      details: entry,
+      offsetMinutesAt: deviceOffsetMinutes,
+    })
+  );
+
+export const trackerEntryText = ({
+  entry,
+  tracker,
+}: {
+  readonly entry: EventDomain.RecordedEvent;
+  readonly tracker: EventDomain.RecordableEvent;
+}): string =>
+  [Trackers.entryAttributeText({ entry, tracker }), entry.note ?? ""]
+    .filter((part) => part !== "")
+    .join("\n");
+
+export const trackerEntryDates = ({
+  entry,
+  todayDateKey,
+}: {
+  readonly entry: EventDomain.RecordedEvent;
+  readonly todayDateKey: EventDomain.DateKey;
+}): string => {
+  const first = trackerShortDate({ dateKey: entry.dateKey });
+  const last = Trackers.entryLastDateKey({ entry, todayDateKey });
+
+  return entry.ongoing
+    ? `Since ${first}`
+    : last === entry.dateKey
+      ? first
+      : `${first} – ${trackerShortDate({ dateKey: last })}`;
 };

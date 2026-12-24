@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { IssuedCredential } from "@mai/api/http/api";
 import { Foods } from "@mai/nutrition/services/foods";
-import { MealPlans } from "@mai/nutrition/services/meal-plans";
+import { Backups } from "@mai/nutrition/services/backup";
 import { Effect, Schema } from "effect";
 import type { Scope } from "effect";
 import { Request as MiniflareRequest } from "miniflare";
@@ -281,23 +281,15 @@ describe("authentication", () => {
         _tag: "Forbidden",
         requiredScope: "agent",
       });
-      const loggerPlan = yield* Effect.gen(function* () {
+      const loggerImport = yield* Effect.gen(function* () {
         const foods = yield* Foods;
-        const mealPlans = yield* MealPlans;
+        const backups = yield* Backups;
         yield* foods.create(food);
-        return yield* mealPlans
-          .create({
-            input: {
-              name: "Cut",
-              meals: [{ name: "Lunch" }],
-              proteinTargetGrams: "1",
-              carbsTargetGrams: "1",
-              fatTargetGrams: "1",
-            },
-          })
+        return yield* backups
+          .importFromJson({ input: { json: "{}" } })
           .pipe(Effect.flip);
       }).pipe(Effect.provide(remoteServicesFor(logger.token)));
-      expect(loggerPlan.cause).toMatchObject({
+      expect(loggerImport.cause).toMatchObject({
         _tag: "Forbidden",
         requiredScope: "admin",
       });

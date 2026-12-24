@@ -52,7 +52,8 @@ const dayModeConfirmationCopy = {
   },
   fasting: {
     action: "Mark fasting",
-    message: "Left out of averages and trends. You can still log food.",
+    message:
+      "Left out of averages. The maintenance estimate counts only what you log, so nothing logged is 0 kcal.",
     title: "Mark as a fasting day?",
   },
   "not-recorded": {

@@ -5,7 +5,7 @@ import { Effect, Match, Schema } from "effect";
 import {
   InvalidEatenTimeMessage,
   eatenTimeChanged,
-  eatenTimeText,
+  eatenTimeInput,
   parseEatenTime,
 } from "../lib/eaten-time.ts";
 import { Navigation } from "./services/navigation.ts";
@@ -193,17 +193,15 @@ export const EditMealEntryMachine = Machine.make({
     }) =>
       Effect.gen(function* () {
         const mealEntries = yield* MealEntries.MealEntries;
-        const eatenAt = yield* parseEatenTime({
+        const time = yield* parseEatenTime({
           dateKey: mealEntry.dateKey,
           text: timeInput,
         });
 
         yield* mealEntries.revise({ input: revise });
-        if (
-          eatenTimeChanged({ previous: mealEntry.eatenAt, text: timeInput })
-        ) {
+        if (eatenTimeChanged({ previous: mealEntry, text: timeInput })) {
           yield* mealEntries.setEatenAt({
-            input: { mealEntryId: mealEntry.id, eatenAt },
+            input: { mealEntryId: mealEntry.id, ...time },
           });
         }
       }),
@@ -244,7 +242,7 @@ export const EditMealEntryMachine = Machine.make({
         quantity._tag === "MeasuredFoodQuantity"
           ? quantity.unit
           : quantity.portionSize.unit,
-      timeInput: eatenTimeText(input.mealEntry.eatenAt),
+      timeInput: eatenTimeInput(input.mealEntry),
     };
   },
   initial: { target: "Ready" },

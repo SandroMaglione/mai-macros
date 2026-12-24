@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
+import { AttributeId, AttributeOptionId } from "@mai/event-tracking/attributes";
 import * as EventDomain from "@mai/event-tracking/domain";
 import * as RecordableEventsService from "@mai/event-tracking/services/recordable-events";
 import * as RecordedEventsService from "@mai/event-tracking/services/recorded-events";
 import { LocalMachine, Machine } from "@typeonce/effect-machine";
+import { MachineTest } from "@typeonce/effect-machine/testing";
 import { Effect, Layer, Option, Ref, Schema, Stream } from "effect";
 
 import {
@@ -151,6 +153,8 @@ describe("draftEntryInput", () => {
         noteInput: "  by the river ",
         ongoing: true,
         score: null,
+        attributes: [],
+        recordedEvent: null,
       };
 
       expect(
@@ -165,6 +169,8 @@ describe("draftEntryInput", () => {
           value: 1.5,
           note: "by the river",
           ongoing: false,
+          attributes: [],
+          recordedEvent: null,
         })
       );
       expect(
@@ -193,6 +199,8 @@ describe("draftEntryInput", () => {
           value: 3,
           note: "by the river",
           ongoing: false,
+          attributes: [],
+          recordedEvent: null,
         })
       );
       expect(
@@ -214,6 +222,8 @@ describe("draftEntryInput", () => {
           value: null,
           note: "by the river",
           ongoing: true,
+          attributes: [],
+          recordedEvent: null,
         })
       );
     })
@@ -461,6 +471,296 @@ describe("DayTrackersMachine", () => {
 
       expect(yield* Ref.get(recorded)).toEqual([
         { dateKey: "2026-11-20", value: 0.25 },
+      ]);
+    }).pipe(Effect.scoped)
+  );
+});
+
+const _placeId = "aaaaaaaa-1111-4111-8111-111111111111";
+
+const _leftId = "aaaaaaaa-2222-4222-8222-222222222222";
+
+const _rightId = "aaaaaaaa-3333-4333-8333-333333333333";
+
+const _strongId = "aaaaaaaa-4444-4444-8444-444444444444";
+
+const _levelId = "aaaaaaaa-5555-4555-8555-555555555555";
+
+const _detailedPain = Schema.decodeEffect(EventDomain.RecordableEvent)({
+  id: _painId,
+  name: "Knee",
+  emoji: "🦵",
+  kind: "note",
+  attributes: [
+    {
+      id: _placeId,
+      name: "Place",
+      kind: "choice",
+      options: [
+        { id: _leftId, name: "Left" },
+        { id: _rightId, name: "Right" },
+      ],
+    },
+    { id: _strongId, name: "Swollen", kind: "yes-no" },
+    { id: _levelId, name: "Level", kind: "number", minimum: 0, maximum: 10 },
+  ],
+  position: 0,
+  createdAt: 100,
+  updatedAt: 100,
+}).pipe(Effect.orDie);
+
+const _loadedTracker = (
+  snapshot: Machine.Machine.Snapshot<
+    Machine.Machine.States<typeof EventTrackerMachine>
+  >
+) => Option.getOrThrow(EventTrackerStates.get(snapshot, "Loaded"));
+
+describe("EventTrackerMachine tracker details", () => {
+  it.live("records an untimed entry with details, then edits it", () =>
+    Effect.gen(function* () {
+      const tracker = yield* _detailedPain;
+      const placeId = AttributeId.make(_placeId);
+      const levelId = AttributeId.make(_levelId);
+      const strongId = AttributeId.make(_strongId);
+      const saved = yield* Schema.decodeEffect(EventDomain.RecordedEvent)({
+        id: "66666666-6666-4666-8666-666666666666",
+        recordableEventId: _painId,
+        dateKey: _todayDateKey,
+        attributes: [
+          { attributeId: _placeId, kind: "choice", optionId: _leftId },
+        ],
+        createdAt: 100,
+        updatedAt: 100,
+      });
+      const recorded = yield* Ref.make<
+        readonly RecordedEventsService.RecordNowInput[]
+      >([]);
+      const updates = yield* Ref.make<
+        readonly RecordedEventsService.UpdateRecordedEventInput[]
+      >([]);
+      const machine = yield* LocalMachine.start(EventTrackerMachine, {
+        todayDateKey: _todayDateKey,
+        openRecordableEventId: null,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            _idleServices,
+            Layer.mock(RecordableEventsService.RecordableEvents, {
+              list: () => Effect.succeed([tracker]),
+            }),
+            Layer.mock(RecordedEventsService.RecordedEvents, {
+              listRange: () => Effect.succeed([]),
+              recordNow: ({ input }) =>
+                Effect.as(
+                  Ref.update(recorded, (current) => [...current, input]),
+                  new RecordedEventsService.RecordedEventNow({
+                    recordableEvent: tracker,
+                    recordedEvent: saved,
+                  })
+                ),
+              update: ({ input }) =>
+                Effect.as(
+                  Ref.update(updates, (current) => [...current, input]),
+                  new RecordedEventsService.UpdatedRecordedEvent({
+                    previousRecordedEvent: saved,
+                    recordableEvent: tracker,
+                    recordedEvent: saved,
+                  })
+                ),
+            })
+          )
+        )
+      );
+      yield* Machine.waitFor(machine, ({ state }) =>
+        EventTrackerStates.matches(state, "Loaded.Ready")
+      );
+      const probe = yield* MachineTest.probe(EventTrackerMachine, machine);
+      const left = {
+        attributeId: placeId,
+        kind: "choice" as const,
+        optionId: AttributeOptionId.make(_leftId),
+      };
+
+      yield* probe.sendAndAwait(
+        EventTrackerEvents.OpenEntry({ recordableEventId: _painId })
+      );
+      const nothing = yield* probe.sendAndAwait(EventTrackerEvents.SaveEntry());
+      expect(nothing.handled).toBe(false);
+
+      yield* probe.sendAndAwait(
+        EventTrackerEvents.ChangeEntryAttribute({ change: left })
+      );
+      const cleared = yield* probe.sendAndAwait(
+        EventTrackerEvents.ChangeEntryAttribute({ change: left })
+      );
+      expect(_loadedTracker(cleared.after).entryDraft?.attributes).toEqual([]);
+
+      yield* probe.sendAndAwait(
+        EventTrackerEvents.ChangeEntryAttribute({ change: left })
+      );
+      yield* probe.sendAndAwait(
+        EventTrackerEvents.ChangeEntryAttribute({
+          change: { attributeId: levelId, kind: "number", text: "12" },
+        })
+      );
+      const outOfRange = yield* probe.sendAndAwait(
+        EventTrackerEvents.SaveEntry()
+      );
+      expect(outOfRange.handled).toBe(false);
+
+      yield* probe.sendAndAwait(
+        EventTrackerEvents.ChangeEntryAttribute({
+          change: { attributeId: levelId, kind: "number", text: "6,5" },
+        })
+      );
+      yield* machine.send(EventTrackerEvents.SaveEntry());
+      yield* Machine.waitFor(
+        machine,
+        ({ state }) =>
+          EventTrackerStates.matches(state, "Loaded.Ready") &&
+          _loadedTracker(state).entryDraft === null
+      );
+      expect(yield* Ref.get(recorded)).toEqual([
+        {
+          recordableEventId: _painId,
+          attributes: [
+            left,
+            { attributeId: levelId, kind: "number", value: 6.5 },
+          ],
+        },
+      ]);
+
+      yield* probe.sendAndAwait(
+        EventTrackerEvents.EditEntry({ recordedEvent: saved })
+      );
+      yield* probe.sendAndAwait(
+        EventTrackerEvents.ChangeEntryAttribute({
+          change: { attributeId: strongId, kind: "yes-no", value: false },
+        })
+      );
+      yield* machine.send(EventTrackerEvents.SaveEntry());
+      yield* Machine.waitFor(
+        machine,
+        ({ state }) =>
+          EventTrackerStates.matches(state, "Loaded.Ready") &&
+          _loadedTracker(state).entryDraft === null
+      );
+      expect(yield* Ref.get(updates)).toEqual([
+        {
+          recordedEventId: saved.id,
+          attributes: [
+            left,
+            { attributeId: strongId, kind: "yes-no", value: false },
+          ],
+        },
+      ]);
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("edits a tracker's details and keeps their ids", () =>
+    Effect.gen(function* () {
+      const tracker = yield* _detailedPain;
+      const updates = yield* Ref.make<
+        readonly RecordableEventsService.UpdateRecordableEventInput[]
+      >([]);
+      const machine = yield* LocalMachine.start(EventTrackerMachine, {
+        todayDateKey: _todayDateKey,
+        openRecordableEventId: null,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            _idleServices,
+            Layer.mock(RecordableEventsService.RecordableEvents, {
+              list: () => Effect.succeed([tracker]),
+              update: ({ input }) =>
+                Effect.as(
+                  Ref.update(updates, (current) => [...current, input]),
+                  new RecordableEventsService.UpdatedRecordableEvent({
+                    previousRecordableEvent: tracker,
+                    recordableEvent: tracker,
+                  })
+                ),
+            }),
+            Layer.mock(RecordedEventsService.RecordedEvents, {
+              listRange: () => Effect.succeed([]),
+            })
+          )
+        )
+      );
+      yield* Machine.waitFor(machine, ({ state }) =>
+        EventTrackerStates.matches(state, "Loaded.Ready")
+      );
+      const probe = yield* MachineTest.probe(EventTrackerMachine, machine);
+      const saveTracker = Effect.gen(function* () {
+        yield* machine.send(EventTrackerEvents.SaveRecordableEvent());
+        yield* Machine.waitFor(
+          machine,
+          ({ state }) =>
+            EventTrackerStates.matches(state, "Loaded.Ready") &&
+            _loadedTracker(state).editingRecordableEventId === null
+        );
+      });
+      const edit = EventTrackerEvents.EditRecordableEvent({
+        recordableEventId: _painId,
+      });
+
+      yield* probe.sendAndAwait(edit);
+      yield* saveTracker;
+      expect((yield* Ref.get(updates))[0]?.attributes).toBeUndefined();
+
+      yield* probe.sendAndAwait(edit);
+      yield* probe.sendAndAwait(EventTrackerEvents.OpenAttribute({ index: 0 }));
+      const fixedKind = yield* probe.sendAndAwait(
+        EventTrackerEvents.ChangeAttributeKind({ value: "number" })
+      );
+      expect(fixedKind.handled).toBe(false);
+      yield* probe.sendAndAwait(
+        EventTrackerEvents.RemoveAttributeOption({ index: 1 })
+      );
+      yield* probe.sendAndAwait(
+        EventTrackerEvents.ChangeAttributeText({
+          field: "optionInput",
+          value: " Both ",
+        })
+      );
+      yield* probe.sendAndAwait(EventTrackerEvents.SaveAttribute());
+      yield* probe.sendAndAwait(
+        EventTrackerEvents.OpenAttribute({ index: null })
+      );
+      yield* probe.sendAndAwait(
+        EventTrackerEvents.ChangeAttributeText({
+          field: "name",
+          value: "place",
+        })
+      );
+      yield* probe.sendAndAwait(
+        EventTrackerEvents.ChangeAttributeKind({ value: "yes-no" })
+      );
+      const duplicate = yield* probe.sendAndAwait(
+        EventTrackerEvents.SaveAttribute()
+      );
+      expect(_loadedTracker(duplicate.after).attributeEditor?.issue).toContain(
+        "named"
+      );
+      yield* probe.sendAndAwait(EventTrackerEvents.CloseAttribute());
+      yield* probe.sendAndAwait(EventTrackerEvents.OpenAttribute({ index: 1 }));
+      yield* probe.sendAndAwait(EventTrackerEvents.RemoveAttribute());
+      yield* saveTracker;
+
+      expect((yield* Ref.get(updates))[1]?.attributes).toEqual([
+        {
+          id: _placeId,
+          name: "Place",
+          kind: "choice",
+          options: [{ id: _leftId, name: "Left" }, { name: "Both" }],
+        },
+        {
+          id: _levelId,
+          name: "Level",
+          kind: "number",
+          minimum: 0,
+          maximum: 10,
+        },
       ]);
     }).pipe(Effect.scoped)
   );

@@ -7,7 +7,7 @@ import {
   FoodMatch,
   LoggedMeal,
   PeriodSummaryView,
-  CreatedTracker,
+  SavedTracker,
   LoggedTrackerEntry,
   PlanList,
   RepeatableMeals,
@@ -25,13 +25,7 @@ import { Foods } from "@mai/nutrition/services/foods";
 import { Effect, Queue, Schema } from "effect";
 import { McpClient, McpProtocol } from "effect/ai";
 
-import {
-  createFood,
-  latestActivity,
-  logGrams,
-  setupPlan,
-  undo,
-} from "./data.ts";
+import { createFood, logGrams, setupPlan, undo } from "./data.ts";
 import {
   TestServer,
   devLogin,
@@ -60,6 +54,7 @@ const noonUtc = Date.parse("2026-12-10T12:00:00Z");
 
 const ReadToolNames = [
   "search_foods",
+  "get_food",
   "get_day",
   "get_period_summary",
   "list_repeatable_meals",
@@ -72,13 +67,25 @@ const ReadToolNames = [
 const WriteToolNames = [
   "log_meal",
   "repeat_meal",
+  "set_day_status",
+  "remove_day",
   "log_weight",
+  "delete_weight",
   "create_tracker",
+  "edit_tracker",
+  "set_tracker_attribute",
+  "remove_tracker_attribute",
   "log_tracker",
   "end_tracker_period",
   "edit_tracker_entry",
   "delete_tracker_entry",
   "create_food",
+  "edit_food",
+  "delete_food",
+  "set_food_portion",
+  "remove_food_portion",
+  "set_food_price",
+  "remove_food_price",
   "edit_entry",
   "delete_entry",
   "create_plan",
@@ -377,7 +384,7 @@ describe("mcp endpoint", () => {
           expect(day.weekday).toBe("Wednesday");
           expect(day.isToday).toBe(false);
           const lunchView = day.meals.find((meal) => meal.meal === "Lunch");
-          expect(lunchView?.entries[0]?.loggedByThisConnection).toBe(true);
+          expect(lunchView?.entries[0]?.name).toBe("Rolled oats");
           expect(day.totals.energyKcal).toBe(296);
           const protein = day.targets.find(
             (target) => target.nutrient === "proteinGrams"
@@ -723,7 +730,7 @@ describe("mcp endpoint", () => {
           const day = yield* _getDay(undefined);
           expect(day).toMatchObject({
             weightKilograms: 72.4,
-            trackerEntries: [{ tracker: "Walk", loggedByThisConnection: true }],
+            trackerEntries: [{ tracker: "Walk", time: null }],
           });
         }),
       });
@@ -760,7 +767,7 @@ describe("mcp endpoint", () => {
               unit: "cups",
               idempotencyKey: "tracker-key-0001",
             },
-          }).pipe(Effect.flatMap(decodeStructured(CreatedTracker)));
+          }).pipe(Effect.flatMap(decodeStructured(SavedTracker)));
           expect(coffee.tracker).toMatchObject({
             name: "Coffee",
             kind: "count",
@@ -784,7 +791,7 @@ describe("mcp endpoint", () => {
               kind: "score",
               idempotencyKey: "tracker-key-0003",
             },
-          }).pipe(Effect.flatMap(decodeStructured(CreatedTracker)));
+          }).pipe(Effect.flatMap(decodeStructured(SavedTracker)));
           yield* callTool({
             name: "create_tracker",
             arguments: {
@@ -794,7 +801,7 @@ describe("mcp endpoint", () => {
               unit: "min",
               idempotencyKey: "tracker-key-0004",
             },
-          }).pipe(Effect.flatMap(decodeStructured(CreatedTracker)));
+          }).pipe(Effect.flatMap(decodeStructured(SavedTracker)));
 
           yield* callTool({
             name: "log_tracker",
@@ -878,14 +885,15 @@ describe("mcp endpoint", () => {
           });
           expect(corrected.previous?.value).toBe(2);
 
-          yield* _refusal({
-            name: "delete_tracker_entry",
+          const renamed = yield* callTool({
+            name: "edit_tracker_entry",
             arguments: {
               entryId: ownerSick.recordedEvent.id,
-              idempotencyKey: "delete-key-0001",
+              note: "A cold",
+              idempotencyKey: "edit-key-0002",
             },
-            expect: /was not recorded by this connection/,
-          });
+          }).pipe(Effect.flatMap(decodeStructured(LoggedTrackerEntry)));
+          expect(renamed.previous?.note).toBe("Cold");
 
           const trackers = yield* callTool({
             name: "list_trackers",
@@ -895,7 +903,7 @@ describe("mcp endpoint", () => {
             trackers.trackers.find((tracker) => tracker.name === "Sick")
               ?.ongoing
           ).toMatchObject([
-            { note: "Cold", date: "2026-12-08", ongoing: true },
+            { note: "A cold", date: "2026-12-08", ongoing: true },
           ]);
 
           const ended = yield* callTool({
@@ -934,8 +942,8 @@ describe("mcp endpoint", () => {
             "Sick",
           ]);
           expect(timeline.days.map((day) => day.date)).toEqual([
-            "2026-12-10",
             "2026-12-09",
+            "2026-12-10",
           ]);
 
           const deleted = yield* callTool({
@@ -951,122 +959,100 @@ describe("mcp endpoint", () => {
     }).pipe(Effect.scoped, Effect.provide(Server))
   );
 
-  it.effect(
-    "logs, shows, edits and undoes its own entry, and is refused on the owner's",
-    () =>
-      Effect.gen(function* () {
-        const { agent, oats, lunch, remote, session } = yield* _setup;
-        const ownerEntry = yield* logGrams({
-          dateKey: "2026-12-10",
-          mealId: lunch.id,
-          foodId: oats.id,
-          grams: 50,
-        }).pipe(Effect.provide(remote));
-        const flow = yield* _asAgent({
-          token: agent.token,
-          effect: Effect.gen(function* () {
-            const logged = yield* _logOats({
-              foodId: oats.id,
-              grams: 100,
-              key: "own-entry-1",
-              meal: "Lunch",
-            }).pipe(Effect.flatMap(decodeStructured(LoggedMeal)));
-            const entryId = logged.recorded[0]?.entryId ?? "";
-            const seen = yield* _getDay(undefined);
-            const lunchEntries =
-              seen.meals.find((meal) => meal.meal === "Lunch")?.entries ?? [];
-            expect(
-              lunchEntries.map((entry) => [
-                entry.entryId,
-                entry.loggedByThisConnection,
-              ])
-            ).toEqual([
-              [ownerEntry.id, false],
-              [entryId, true],
-            ]);
+  it.effect("logs, edits and undoes entries, the owner's too", () =>
+    Effect.gen(function* () {
+      const { agent, oats, lunch, remote, session } = yield* _setup;
+      const ownerEntry = yield* logGrams({
+        dateKey: "2026-12-10",
+        mealId: lunch.id,
+        foodId: oats.id,
+        grams: 50,
+      }).pipe(Effect.provide(remote));
+      const flow = yield* _asAgent({
+        token: agent.token,
+        effect: Effect.gen(function* () {
+          const logged = yield* _logOats({
+            foodId: oats.id,
+            grams: 100,
+            key: "own-entry-1",
+            meal: "Lunch",
+          }).pipe(Effect.flatMap(decodeStructured(LoggedMeal)));
+          const entryId = logged.recorded[0]?.entryId ?? "";
+          const seen = yield* _getDay(undefined);
+          const lunchEntries =
+            seen.meals.find((meal) => meal.meal === "Lunch")?.entries ?? [];
+          expect(
+            lunchEntries.map((entry) => [entry.entryId, entry.amount])
+          ).toEqual([
+            [ownerEntry.id, "50 g"],
+            [entryId, "100 g"],
+          ]);
 
-            const edited = yield* callTool({
-              name: "edit_entry",
-              arguments: {
-                entryId,
-                grams: 120,
-                amountAccuracy: "estimated",
-                idempotencyKey: "own-edit-1",
-              },
-            }).pipe(Effect.flatMap(decodeStructured(ChangedEntry)));
-            expect(edited.entry.amount).toBe("120 g");
-            expect(edited.entry.amountAccuracy).toBe("estimated");
-            expect(edited.previous?.amount).toBe("100 g");
-            yield* _refusal({
-              name: "edit_entry",
-              arguments: {
-                entryId: ownerEntry.id,
-                grams: 10,
-                amountAccuracy: "measured",
-                idempotencyKey: "owner-edit-1",
-              },
-              expect: /not recorded by this connection/,
-            });
-            yield* _refusal({
-              name: "delete_entry",
-              arguments: {
-                entryId: ownerEntry.id,
-                idempotencyKey: "owner-delete-1",
-              },
-              expect: /not recorded by this connection/,
-            });
+          const edited = yield* callTool({
+            name: "edit_entry",
+            arguments: {
+              entryId,
+              grams: 120,
+              amountAccuracy: "estimated",
+              idempotencyKey: "own-edit-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(ChangedEntry)));
+          expect(edited.entry.amount).toBe("120 g");
+          expect(edited.entry.amountAccuracy).toBe("estimated");
+          expect(edited.previous?.amount).toBe("100 g");
+          const undone = yield* callTool({
+            name: "undo",
+            arguments: { idempotencyKey: "undo-key-0001" },
+          }).pipe(Effect.flatMap(decodeStructured(UndoneWrite)));
+          expect(undone.undoneActivityId).toBe(edited.activityId);
+          const afterUndo = yield* _getDay(undefined);
+          expect(
+            afterUndo.meals
+              .find((meal) => meal.meal === "Lunch")
+              ?.entries.map((entry) => entry.amount)
+          ).toEqual(["50 g", "100 g"]);
 
-            const undone = yield* callTool({
-              name: "undo",
-              arguments: { idempotencyKey: "undo-key-0001" },
-            }).pipe(Effect.flatMap(decodeStructured(UndoneWrite)));
-            expect(undone.undoneActivityId).toBe(edited.activityId);
-            const afterUndo = yield* _getDay(undefined);
-            expect(
-              afterUndo.meals
-                .find((meal) => meal.meal === "Lunch")
-                ?.entries.map((entry) => entry.amount)
-            ).toEqual(["50 g", "100 g"]);
+          const deleted = yield* callTool({
+            name: "delete_entry",
+            arguments: { entryId, idempotencyKey: "own-delete-1" },
+          }).pipe(Effect.flatMap(decodeStructured(ChangedEntry)));
+          expect(deleted.entry.entryId).toBe(entryId);
+          const ownerUndone = yield* callTool({
+            name: "undo",
+            arguments: {
+              activityId: logged.activityId - 1,
+              idempotencyKey: "undo-owner-1",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(UndoneWrite)));
+          expect(ownerUndone.undoneActivityId).toBe(logged.activityId - 1);
+          const emptied = yield* _getDay(undefined);
+          expect(emptied.meals.flatMap((meal) => meal.entries)).toEqual([]);
+          return { logged, deleted };
+        }),
+      });
 
-            const deleted = yield* callTool({
-              name: "delete_entry",
-              arguments: { entryId, idempotencyKey: "own-delete-1" },
-            }).pipe(Effect.flatMap(decodeStructured(ChangedEntry)));
-            expect(deleted.entry.entryId).toBe(entryId);
-            yield* _refusal({
-              name: "undo",
-              arguments: {
-                activityId: logged.activityId - 1,
-                idempotencyKey: "undo-owner-1",
-              },
-              expect: /only its own writes/,
-            });
-            return { logged, deleted };
-          }),
-        });
-
-        const history = yield* Effect.gen(function* () {
-          const activity = yield* ActivityLog;
-          return yield* activity.list({ input: { limit: 10 } });
-        }).pipe(Effect.provide(remoteServicesFor(session)));
-        const byClaude = history.entries.filter(
-          (entry) =>
-            entry.actor._tag === "Token" && entry.actor.name === "Claude"
-        );
-        expect(byClaude.map((entry) => entry.operation)).toEqual([
-          "Mcp.delete_entry",
-          "ActivityLog.undo",
-          "Mcp.edit_entry",
-          "Mcp.log_meal",
-        ]);
-        expect(byClaude.at(-1)?.actor).toMatchObject({
-          _tag: "Token",
-          credentialId: agent.credential.id,
-          scope: "agent",
-        });
-        expect(byClaude.at(-1)?.summary._tag).toBe("MealLogged");
-        expect(flow.deleted.activityId).toBe(byClaude[0]?.id);
-      }).pipe(Effect.scoped, Effect.provide(Server))
+      const history = yield* Effect.gen(function* () {
+        const activity = yield* ActivityLog;
+        return yield* activity.list({ input: { limit: 10 } });
+      }).pipe(Effect.provide(remoteServicesFor(session)));
+      const byClaude = history.entries.filter(
+        (entry) => entry.actor._tag === "Token" && entry.actor.name === "Claude"
+      );
+      expect(byClaude.map((entry) => entry.operation)).toEqual([
+        "ActivityLog.undo",
+        "Mcp.delete_entry",
+        "ActivityLog.undo",
+        "Mcp.edit_entry",
+        "Mcp.log_meal",
+      ]);
+      expect(byClaude.at(-1)?.actor).toMatchObject({
+        _tag: "Token",
+        credentialId: agent.credential.id,
+        scope: "agent",
+      });
+      expect(byClaude.at(-1)?.summary._tag).toBe("MealLogged");
+      expect(flow.deleted.activityId).toBe(byClaude[1]?.id);
+    }).pipe(Effect.scoped, Effect.provide(Server))
   );
 
   it.effect(
@@ -1185,25 +1171,6 @@ describe("mcp endpoint", () => {
               set.targets.find((target) => target.nutrient === "proteinGrams")
                 ?.target
             ).toBe(140);
-
-            yield* _refusal({
-              name: "edit_entry",
-              arguments: {
-                entryId: ownerLunch.id,
-                grams: 10,
-                amountAccuracy: "measured",
-                idempotencyKey: "moved-edit-1",
-              },
-              expect: /not recorded by this connection/,
-            });
-            yield* _refusal({
-              name: "delete_entry",
-              arguments: {
-                entryId: ownerLunch.id,
-                idempotencyKey: "moved-delete-1",
-              },
-              expect: /not recorded by this connection/,
-            });
 
             const afterSet = yield* callTool({
               name: "list_plans",
@@ -1417,7 +1384,7 @@ describe("mcp endpoint", () => {
     }).pipe(Effect.scoped, Effect.provide(Server))
   );
 
-  it.effect("holds a log token to the agent rules over MCP", () =>
+  it.effect("gives a log token the agent tools over MCP", () =>
     Effect.gen(function* () {
       const { oats, lunch, remote, session } = yield* _setup;
       const ownerEntry = yield* logGrams({
@@ -1426,7 +1393,6 @@ describe("mcp endpoint", () => {
         foodId: oats.id,
         grams: 50,
       }).pipe(Effect.provide(remote));
-      const ownerActivity = yield* latestActivity.pipe(Effect.provide(remote));
       yield* Effect.gen(function* () {
         const bodyWeights = yield* BodyWeights;
         yield* bodyWeights.save({
@@ -1443,7 +1409,7 @@ describe("mcp endpoint", () => {
         effect: Effect.gen(function* () {
           const names = yield* toolNames;
           expect(names).toContain("edit_entry");
-          yield* _refusal({
+          const edited = yield* callTool({
             name: "edit_entry",
             arguments: {
               entryId: ownerEntry.id,
@@ -1451,39 +1417,23 @@ describe("mcp endpoint", () => {
               amountAccuracy: "measured",
               idempotencyKey: "log-token-edit-1",
             },
-            expect: /not recorded by this connection/,
-          });
-          yield* _refusal({
-            name: "delete_entry",
-            arguments: {
-              entryId: ownerEntry.id,
-              idempotencyKey: "log-token-delete-1",
-            },
-            expect: /not recorded by this connection/,
-          });
-          yield* _refusal({
-            name: "undo",
-            arguments: {
-              activityId: ownerActivity.id,
-              idempotencyKey: "log-token-undo-1",
-            },
-            expect: /only its own writes/,
-          });
-          yield* _refusal({
+          }).pipe(Effect.flatMap(decodeStructured(ChangedEntry)));
+          expect(edited.previous?.amount).toBe("50 g");
+          const weight = yield* callTool({
             name: "log_weight",
-            arguments: { kilograms: 90, idempotencyKey: "log-token-weight-1" },
-            expect: /already recorded a weight for 2026-12-10/,
-          });
+            arguments: { kilograms: 72, idempotencyKey: "log-token-weight-1" },
+          }).pipe(Effect.flatMap(decodeStructured(SavedWeight)));
+          expect(weight.summary).toMatch(/instead of 71\.8 kg/);
         }),
       });
       const day = yield* _asAgent({
         token: logger.token,
         effect: _getDay(undefined),
       });
-      expect(day.weightKilograms).toBe(71.8);
+      expect(day.weightKilograms).toBe(72);
       expect(
         day.meals.flatMap((meal) => meal.entries).map((entry) => entry.amount)
-      ).toEqual(["50 g"]);
+      ).toEqual(["10 g"]);
     }).pipe(Effect.scoped, Effect.provide(Server))
   );
 

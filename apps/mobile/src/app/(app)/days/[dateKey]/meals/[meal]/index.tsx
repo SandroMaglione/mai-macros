@@ -513,11 +513,7 @@ function MealHeader({
               mealEntry.kind === "one-off"
                 ? mealEntry.amountDescription
                 : formatLoggedFoodQuantity({ quantity: mealEntry.quantity });
-            const detail = [
-              quantity,
-              accuracy,
-              eatenTimeText(mealEntry.eatenAt),
-            ]
+            const detail = [quantity, accuracy, eatenTimeText(mealEntry)]
               .filter((part): part is string => part !== null && part !== "")
               .join(" · ");
             const name =

@@ -37,6 +37,10 @@ const noonUtc = Date.parse("2026-12-10T12:00:00Z");
 
 const ToolNames: readonly string[] = [
   "search_foods",
+  "get_food",
+  "get_timeline",
+  "list_trackers",
+  "list_plans",
   "get_day",
   "get_period_summary",
   "list_repeatable_meals",
@@ -152,97 +156,95 @@ const _unrounded = (call: ToolCall) =>
   );
 
 describe("mcp tool answers", () => {
-  it.effect(
-    "suggests only what the connection may do when the owner undid its write",
-    () =>
-      Effect.gen(function* () {
-        const { agent, remote, lentils } = yield* _setup;
-        const weight = yield* _asAgent({
-          token: agent.token,
-          effect: _call({
-            name: "log_weight",
-            arguments: { kilograms: 70.2, idempotencyKey: "owner-undo-w1" },
-          }).pipe(Effect.flatMap(decodeStructured(SavedWeight))),
-        });
-        yield* undo(weight.activityId).pipe(Effect.provide(remote));
-        yield* _asAgent({
-          token: agent.token,
-          effect: Effect.gen(function* () {
-            const refused = yield* _refused({
-              name: "undo",
-              arguments: {
-                activityId: weight.activityId,
-                idempotencyKey: "owner-undo-w2",
-              },
-              expect: /already undone by the owner/,
-            });
-            expect(refused.text).not.toMatch(/Undo that|to redo it/);
-            expect(refused.text).toMatch(/Mai app/);
-            yield* _refused({
-              name: "undo",
-              arguments: { idempotencyKey: "owner-undo-w3" },
-              expect: /already undone by the owner/,
-            });
-          }),
-        });
-
-        const logged = yield* _asAgent({
-          token: agent.token,
-          effect: _call({
-            name: "log_meal",
+  it.effect("says how to go on when the owner undid or changed its write", () =>
+    Effect.gen(function* () {
+      const { agent, remote, lentils } = yield* _setup;
+      const weight = yield* _asAgent({
+        token: agent.token,
+        effect: _call({
+          name: "log_weight",
+          arguments: { kilograms: 70.2, idempotencyKey: "owner-undo-w1" },
+        }).pipe(Effect.flatMap(decodeStructured(SavedWeight))),
+      });
+      yield* undo(weight.activityId).pipe(Effect.provide(remote));
+      yield* _asAgent({
+        token: agent.token,
+        effect: Effect.gen(function* () {
+          yield* _refused({
+            name: "undo",
             arguments: {
-              meal: "Lunch",
-              entries: [
-                {
-                  kind: "catalog",
-                  foodId: lentils.id,
-                  grams: 80,
-                  amountAccuracy: "measured",
-                },
-              ],
-              idempotencyKey: "owner-edit-l1",
+              activityId: weight.activityId,
+              idempotencyKey: "owner-undo-w2",
             },
-          }).pipe(Effect.flatMap(decodeStructured(LoggedMeal))),
-        });
-        yield* Effect.gen(function* () {
-          const mealEntries = yield* MealEntries;
-          yield* mealEntries.revise({
-            input: {
-              mealEntryId: logged.recorded[0]?.entryId ?? "",
-              quantity: {
-                _tag: "MeasuredFoodQuantity",
-                amount: "90",
-                unit: "g",
-              },
-              quantityAccuracy: "measured",
-            },
+            expect: new RegExp(
+              `already undone with activity ${weight.activityId + 1}, .* undo with activityId ${weight.activityId + 1}`
+            ),
           });
-        }).pipe(Effect.provide(remote));
-        yield* _asAgent({
-          token: agent.token,
-          effect: Effect.gen(function* () {
-            const changed = yield* _refused({
-              name: "undo",
-              arguments: {
-                activityId: logged.activityId,
-                idempotencyKey: "owner-edit-l2",
+          yield* _refused({
+            name: "undo",
+            arguments: { idempotencyKey: "owner-undo-w3" },
+            expect: /no write left to undo/,
+          });
+        }),
+      });
+
+      const logged = yield* _asAgent({
+        token: agent.token,
+        effect: _call({
+          name: "log_meal",
+          arguments: {
+            meal: "Lunch",
+            entries: [
+              {
+                kind: "catalog",
+                foodId: lentils.id,
+                grams: 80,
+                amountAccuracy: "measured",
               },
-              expect: /owner changed the same data/,
-            });
-            expect(changed.text).not.toMatch(/Undo those first/);
-            const ownerActivity = logged.activityId + 1;
-            const notOwn = yield* _refused({
-              name: "undo",
-              arguments: {
-                activityId: ownerActivity,
-                idempotencyKey: "owner-edit-l3",
-              },
-              expect: /only its own writes/,
-            });
-            expect(notOwn.text).toMatch(/Mai app/);
-          }),
+            ],
+            idempotencyKey: "owner-edit-l1",
+          },
+        }).pipe(Effect.flatMap(decodeStructured(LoggedMeal))),
+      });
+      yield* Effect.gen(function* () {
+        const mealEntries = yield* MealEntries;
+        yield* mealEntries.revise({
+          input: {
+            mealEntryId: logged.recorded[0]?.entryId ?? "",
+            quantity: {
+              _tag: "MeasuredFoodQuantity",
+              amount: "90",
+              unit: "g",
+            },
+            quantityAccuracy: "measured",
+          },
         });
-      }).pipe(Effect.scoped, Effect.provide(Server))
+      }).pipe(Effect.provide(remote));
+      yield* _asAgent({
+        token: agent.token,
+        effect: Effect.gen(function* () {
+          const ownerActivity = logged.activityId + 1;
+          yield* _refused({
+            name: "undo",
+            arguments: {
+              activityId: logged.activityId,
+              idempotencyKey: "owner-edit-l2",
+            },
+            expect: new RegExp(
+              `activity ${ownerActivity} by the owner in the Mai app`
+            ),
+          });
+          const undone = yield* _call({
+            name: "undo",
+            arguments: {
+              activityId: ownerActivity,
+              idempotencyKey: "owner-edit-l3",
+            },
+          }).pipe(Effect.flatMap(decodeStructured(UndoneWrite)));
+          expect(undone.undoneActivityId).toBe(ownerActivity);
+        }),
+      });
+    }).pipe(Effect.scoped, Effect.provide(Server))
   );
 
   it.effect("never shows a table or operation name", () =>
@@ -263,12 +265,14 @@ describe("mcp tool answers", () => {
         yield* _asAgent({
           token,
           effect: Effect.gen(function* () {
-            const refused = yield* _refused({
-              name: "log_weight",
-              arguments: { kilograms: 90, idempotencyKey: `weight-${token}` },
-              expect: /weight for 2026-12-10/,
+            yield* _refused({
+              name: "delete_weight",
+              arguments: {
+                date: "yesterday",
+                idempotencyKey: `weight-${token}`,
+              },
+              expect: /has no weight/,
             });
-            expect(refused.text).not.toMatch(/body_weight_entries/);
             const water = yield* _call({
               name: "log_tracker",
               arguments: {
@@ -588,7 +592,7 @@ describe("mcp tool answers", () => {
             },
           }).pipe(Effect.flatMap(decodeStructured(LoggedMeal)));
           expect(now.recorded.map(({ time }) => time)).toEqual(["13:00"]);
-          expect(now.summary).toMatch(/eaten at 13:00/);
+          expect(now.summary).toMatch(/eaten 13:00/);
           const breakfast = yield* _call({
             name: "log_meal",
             arguments: {
@@ -608,7 +612,7 @@ describe("mcp tool answers", () => {
             },
           }).pipe(Effect.flatMap(decodeStructured(LoggedMeal)));
           expect(untimed.recorded[0]?.time).toBeNull();
-          expect(untimed.summary).not.toMatch(/eaten at/);
+          expect(untimed.summary).not.toMatch(/eaten /);
 
           const untimedId = untimed.recorded[0]?.entryId ?? "";
           const timed = yield* _call({

@@ -25,6 +25,8 @@ export const formatAmount = (options: {
   readonly decimals: number;
 }) => String(roundTo(options));
 
+const ExactKeys = ["attributes", "tapAmount"];
+
 const _rounded = (options: {
   readonly value: unknown;
   readonly decimals: number;
@@ -49,28 +51,31 @@ const _rounded = (options: {
     () => decimals
   );
   const tracker = entries.some(([key]) => key === "tracker");
+  const storedFood = entries.some(([key]) => key === "massOfVolume");
   return Object.fromEntries(
     entries.map(([key, item]) => [
       key,
-      _rounded({
-        value: item,
-        decimals:
-          key.endsWith("Kcal") || key.endsWith("KcalPerDay")
-            ? 0
-            : key.endsWith("Kilograms")
-              ? 1
-              : key.endsWith("Share") ||
-                  key.endsWith("Litres") ||
-                  (tracker && (key === "value" || key === "total"))
-                ? 2
-                : _isNutrientName(key)
-                  ? nutrientDecimals(key)
-                  : key.endsWith("Count") ||
-                      key.endsWith("Days") ||
-                      key.endsWith("Id")
-                    ? 0
-                    : inherited,
-      }),
+      storedFood || ExactKeys.includes(key)
+        ? item
+        : _rounded({
+            value: item,
+            decimals:
+              key.endsWith("Kcal") || key.endsWith("KcalPerDay")
+                ? 0
+                : key.endsWith("Kilograms")
+                  ? 1
+                  : key.endsWith("Share") ||
+                      key.endsWith("Litres") ||
+                      (tracker && (key === "value" || key === "total"))
+                    ? 2
+                    : _isNutrientName(key)
+                      ? nutrientDecimals(key)
+                      : key.endsWith("Count") ||
+                          key.endsWith("Days") ||
+                          key.endsWith("Id")
+                        ? 0
+                        : inherited,
+          }),
     ])
   );
 };

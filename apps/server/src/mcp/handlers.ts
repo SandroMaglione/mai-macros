@@ -18,6 +18,7 @@ import {
 } from "@mai/api/mcp/tools";
 import type {
   CatalogEntryInput,
+  DayStatus,
   EntryInput,
   OneOffEntryInput,
 } from "@mai/api/mcp/tools";
@@ -70,13 +71,16 @@ import { Secrets } from "../services/secrets.ts";
 import { Writes } from "../services/writes.ts";
 import { activityText, actorText } from "./activity-text.ts";
 import { toolAnswer } from "./answers.ts";
+import { dayWriteTools, refuseFastingDay, statusOf } from "./days.ts";
+import { checkFoodValues, foodReadTools, foodWriteTools } from "./foods.ts";
 import { OwnerDay, refuse } from "./owner-day.ts";
+import type { ResolvedTime } from "./owner-day.ts";
 import { planReadTools, planWriteTools } from "./plans.ts";
-import {
-  trackerDayEntries,
-  trackerReadTools,
-  trackerWriteTools,
-} from "./trackers.ts";
+import { timelineTools } from "./timeline.ts";
+import { runOnce, runToolWrite } from "./tool-writes.ts";
+import type { OnceOptions } from "./tool-writes.ts";
+import { trackerReads } from "./tracker-reads.ts";
+import { trackerReadTools, trackerWriteTools } from "./trackers.ts";
 import {
   describeMaintenance,
   maintenanceRefusalText,
@@ -89,13 +93,11 @@ import {
   searchScorer,
   textWords,
 } from "./text-matching.ts";
-import { runToolWrite } from "./tool-writes.ts";
 import {
   entryView,
   foodMatch,
   mealViews,
   nutrientsOf,
-  ownedEntryIds,
   targetsOf,
   totalsOf,
 } from "./views.ts";
@@ -139,7 +141,8 @@ const RefusalByTag: Record<
   },
   MealEntryNotFound: {
     reason: "unknown-entry",
-    message: "No entry has this id. get_day lists entries with their ids.",
+    message:
+      "No entry has this id. get_day and get_timeline list entries with their ids.",
   },
   IncompatibleFoodMeasurement: {
     reason: "invalid-input",
@@ -149,7 +152,7 @@ const RefusalByTag: Record<
   NoMealPlans: {
     reason: "no-meal-plan",
     message:
-      "The owner has no meal plan yet, so nothing can be logged. Ask them to create one in the Mai app.",
+      "The owner has no meal plan yet, so nothing can be logged. Create one with create_plan once they agree on its meals and targets.",
   },
   ActivityNotFound: {
     reason: "unknown-activity",
@@ -197,7 +200,7 @@ const _inRange = (options: {
     : Effect.fail(
         refuse({
           reason: "amount-out-of-range",
-          message: `${options.what} must be more than ${options.min} and at most ${options.max} ${options.unit}; got ${options.value}. If the owner really means this, ask them to log it in the app.`,
+          message: `${options.what} must be more than ${options.min} and at most ${options.max} ${options.unit}; got ${options.value}. If the owner really means this, ask them again: it is likely a slip.`,
         })
       );
 
@@ -228,16 +231,18 @@ const _oneOffValues = (
 const _kcal = (value: number | null) =>
   value === null ? "unknown energy" : `${value} kcal`;
 
-const UndoTargetRow = Schema.Struct({ id: Schema.Int });
-
-const WriterRow = Schema.Struct({ callerId: Schema.String });
+const ActivityIdRow = Schema.Struct({ id: Schema.Int });
 
 const StepBackRow = Schema.Struct({
   id: Schema.Int,
   undoState: Schema.String,
-  undoneById: Schema.NullOr(Schema.Int),
-  undoneByCallerId: Schema.NullOr(Schema.String),
 });
+
+const _eatenInput = (eaten: Option.Option<ResolvedTime>) =>
+  Option.match(eaten, {
+    onNone: () => ({}),
+    onSome: (time) => ({ eatenAt: time.at, ...time.details }),
+  });
 
 const _toolContext = Effect.context<
   | Foods
@@ -270,6 +275,11 @@ const _services = Effect.gen(function* () {
     <E, R>(effect: Effect.Effect<A, E, R>) =>
       toolAnswer({ success, effect: Effect.provide(effect, context) });
 
+  const answerWrite =
+    <A extends { readonly replayed: boolean }>(options: OnceOptions<A>) =>
+    <E, R>(effect: Effect.Effect<A, E, R>) =>
+      answer(options.success)(runOnce(options)(effect));
+
   const openPlan = (dateKey: DateKey) =>
     _refusals(dailyLogs.open({ input: { dateKey } })).pipe(
       Effect.map((day) => ({ day, plan: day.selectedPlan }))
@@ -297,18 +307,6 @@ const _services = Effect.gen(function* () {
         .listForDay({ input: { dateKey } })
         .pipe(Effect.orDie);
       return { entries, foods: yield* foodsFor(entries) };
-    });
-
-  const ownedIds = (entries: readonly MealEntry[]) =>
-    Effect.gen(function* () {
-      const caller = yield* CurrentCaller;
-      return caller.kind === "session"
-        ? []
-        : yield* ownedEntryIds({
-            table: "meal_entries",
-            callerId: caller.id,
-            entryIds: entries.map((entry) => entry.id),
-          });
     });
 
   const search = (options: {
@@ -504,7 +502,7 @@ const _services = Effect.gen(function* () {
     readonly prepared: PreparedEntry;
     readonly dateKey: DateKey;
     readonly mealId: string;
-    readonly eatenAt: number | undefined;
+    readonly eaten: Option.Option<ResolvedTime>;
   }) =>
     _refusals(
       Effect.gen(function* (): Effect.fn.Return<MealEntry, unknown> {
@@ -517,7 +515,7 @@ const _services = Effect.gen(function* () {
               foodId: prepared.food.id,
               quantity: prepared.quantity,
               quantityAccuracy: prepared.entry.amountAccuracy,
-              eatenAt: options.eatenAt,
+              ..._eatenInput(options.eaten),
             },
           });
           return created.mealEntry;
@@ -530,7 +528,7 @@ const _services = Effect.gen(function* () {
             amountDescription: prepared.amountDescription,
             note: prepared.note,
             nutrients: prepared.nutrients,
-            eatenAt: options.eatenAt,
+            ..._eatenInput(options.eaten),
           },
         });
         return created.mealEntry;
@@ -546,6 +544,7 @@ const _services = Effect.gen(function* () {
     readonly recorded: readonly MealEntry[];
     readonly activityId: number;
     readonly verb: string;
+    readonly status: DayStatus;
   }) =>
     Effect.gen(function* () {
       const day = yield* dayEntries(options.dateKey);
@@ -556,7 +555,7 @@ const _services = Effect.gen(function* () {
       const recordedFoods = yield* foodsFor(options.recorded);
       const timeOf = yield* ownerDay.localTime;
       const recorded = options.recorded.map((entry) =>
-        entryView({ entry, foods: recordedFoods, own: true, timeOf })
+        entryView({ entry, foods: recordedFoods, timeOf })
       );
       const eatenAt = recorded.find((entry) => entry.time !== null)?.time;
       const recordedTotals = nutrientsOf(
@@ -577,7 +576,7 @@ const _services = Effect.gen(function* () {
         targets: targetsOf({ plan: options.plan, breakdown: dayBreakdown }),
         activityId: options.activityId,
         replayed: false,
-        summary: `${options.verb} ${recorded.length} ${recorded.length === 1 ? "item" : "items"} (${_kcal(recordedTotals.energyKcal)}) in ${options.mealName} on ${options.dateKey}${eatenAt === undefined ? "" : `, eaten at ${eatenAt}`}${options.resolvedFrom === "time-of-day" ? `, the meal chosen from the time of day` : ""}${estimatedCount > 0 ? `; ${estimatedCount} marked estimated` : ""}. To reverse it, call undo with activityId ${options.activityId}.`,
+        summary: `${options.verb} ${recorded.length} ${recorded.length === 1 ? "item" : "items"} (${_kcal(recordedTotals.energyKcal)}) in ${options.mealName} on ${options.dateKey}${eatenAt === undefined ? "" : `, eaten ${eatenAt}`}${options.resolvedFrom === "time-of-day" ? `, the meal chosen from the time of day` : ""}${estimatedCount > 0 ? `; ${estimatedCount} marked estimated` : ""}.${options.status === "not-recorded" ? ` ${options.dateKey} is marked not recorded, so its food stays out of averages.` : ""} To reverse it, call undo with activityId ${options.activityId}.`,
       };
     });
 
@@ -604,7 +603,6 @@ const _services = Effect.gen(function* () {
       const view = entryView({
         entry: options.entry,
         foods: involvedFoods,
-        own: true,
         timeOf,
       });
       return {
@@ -617,24 +615,23 @@ const _services = Effect.gen(function* () {
             : entryView({
                 entry: options.previous,
                 foods: involvedFoods,
-                own: true,
                 timeOf,
               }),
         dayTotals: nutrientsOf(breakdown),
         targets: targetsOf({ plan, breakdown }),
         activityId: options.activityId,
         replayed: false,
-        summary: `${options.verb} ${view.name} (${view.amount}${view.time === null ? "" : `, eaten at ${view.time}`}) in ${mealName} on ${dateKey}. The day is now at ${_kcal(nutrientsOf(breakdown).energyKcal)}. To reverse it, call undo with activityId ${options.activityId}.`,
+        summary: `${options.verb} ${view.name} (${view.amount}${view.time === null ? "" : `, eaten ${view.time}`}) in ${mealName} on ${dateKey}. The day is now at ${_kcal(nutrientsOf(breakdown).energyKcal)}. To reverse it, call undo with activityId ${options.activityId}.`,
       };
     });
 
-  const ownEntry = (entryId: string) =>
+  const findEntry = (entryId: string) =>
     Effect.gen(function* () {
       const id = Schema.decodeOption(MealEntryId)(entryId);
       const found = Option.isSome(id)
         ? yield* store.findMealEntryById(id.value).pipe(Effect.orDie)
         : [];
-      const entry = yield* Option.match(Array.head(found), {
+      return yield* Option.match(Array.head(found), {
         onNone: () =>
           Effect.fail(
             refuse(
@@ -646,28 +643,20 @@ const _services = Effect.gen(function* () {
           ),
         onSome: Effect.succeed,
       });
-      const owned = yield* ownedIds([entry]);
-      if (!owned.includes(entry.id)) {
-        return yield* refuse({
-          reason: "not-allowed",
-          message: `This entry (${entry.dateKey}) was not recorded by this connection, so it cannot be changed here. Ask the owner to change it in the Mai app.`,
-        });
-      }
-      return entry;
     });
 
   return {
     answer,
+    answerWrite,
     openPlan,
     foodsFor,
     dayEntries,
-    ownedIds,
     search,
     prepareEntry,
     createEntry,
     loggedMeal,
     changedEntry,
-    ownEntry,
+    findEntry,
     catalogQuantity,
     findFood,
   };
@@ -687,8 +676,10 @@ export const ReadToolsLayer = ReadTools.toLayer(
     const sql = yield* SqlClient.SqlClient;
     const { answer } = services;
     const planTools = yield* planReadTools(services);
+    const foodTools = yield* foodReadTools(services);
     const trackerTools = yield* trackerReadTools(services);
-    const dayTrackerEntries = yield* trackerDayEntries(services);
+    const timeline = yield* timelineTools(services);
+    const { dayEntryViews, periodViews } = yield* trackerReads;
 
     const resolveRange = (options: {
       readonly period: string;
@@ -768,7 +759,9 @@ export const ReadToolsLayer = ReadTools.toLayer(
 
     return {
       ...planTools,
+      ...foodTools,
       ...trackerTools,
+      ...timeline,
       search_foods: ({ query, limit }) =>
         answer(SearchFoods.successSchema)(
           Effect.gen(function* () {
@@ -793,12 +786,11 @@ export const ReadToolsLayer = ReadTools.toLayer(
               });
               const { day, plan } = yield* services.openPlan(dateKey);
               const { entries, foods } = yield* services.dayEntries(dateKey);
-              const owned = yield* services.ownedIds(entries);
               const breakdown = totalsOf({ entries, foods });
               const weight = yield* bodyWeights.findByDate({
                 input: { dateKey },
               });
-              const trackerEntries = yield* dayTrackerEntries(dateKey);
+              const trackerEntries = yield* dayEntryViews(dateKey);
               const weekday = yield* dateKeyIsoWeekday({ dateKey });
               return {
                 date: dateKey,
@@ -813,7 +805,6 @@ export const ReadToolsLayer = ReadTools.toLayer(
                   plan,
                   entries,
                   foods,
-                  owned,
                   timeOf: yield* ownerDay.localTime,
                 }),
                 totals: nutrientsOf(breakdown),
@@ -901,6 +892,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
                   summary.maintenance
                 ),
                 needsAttention: summary.needsAttention,
+                periods: yield* periodViews(range),
                 days: summary.days.map((day) => ({
                   date: day.dateKey,
                   state: day.state,
@@ -945,7 +937,6 @@ export const ReadToolsLayer = ReadTools.toLayer(
                       const view = entryView({
                         entry,
                         foods,
-                        own: false,
                         timeOf,
                       });
                       return `${view.name}, ${view.amount}`;
@@ -986,14 +977,12 @@ export const ReadToolsLayer = ReadTools.toLayer(
       recent_activity: ({ limit }) =>
         answer(RecentActivity.successSchema)(
           Effect.gen(function* () {
-            const caller = yield* CurrentCaller;
             const size = Math.min(Math.max(Math.round(limit ?? 10), 1), 50);
             const rows = yield* SqlSchema.findAll({
               Request: Schema.Struct({}),
-              Result: UndoTargetRow,
+              Result: ActivityIdRow,
               execute: () => sql`
                 SELECT id FROM mai_server_activity
-                WHERE caller_id = ${caller.id}
                 ORDER BY id DESC LIMIT ${size}
               `,
             })({}).pipe(Effect.orDie);
@@ -1008,6 +997,7 @@ export const ReadToolsLayer = ReadTools.toLayer(
                   return {
                     activityId: entry.id,
                     at: yield* ownerDay.localDateTime(entry.at),
+                    by: actorText(entry.actor),
                     title: text.title,
                     detail: text.detail,
                     undo:
@@ -1036,15 +1026,19 @@ export const WriteToolsLayer = WriteTools.toLayer(
     const activityLog = yield* ActivityLog;
     const activities = yield* Activities;
     const sql = yield* SqlClient.SqlClient;
-    const { answer } = services;
+    const { answerWrite } = services;
     const planTools = yield* planWriteTools(services);
+    const foodTools = yield* foodWriteTools(services);
+    const dayTools = yield* dayWriteTools(services);
     const trackerTools = yield* trackerWriteTools(services);
 
     return {
       ...planTools,
+      ...foodTools,
+      ...dayTools,
       ...trackerTools,
       log_meal: (params) =>
-        answer(LoggedMeal)(
+        answerWrite({ tool: "log_meal", params, success: LoggedMeal })(
           Effect.gen(function* () {
             if (
               !Array.isReadonlyArrayNonEmpty(params.entries) ||
@@ -1059,7 +1053,9 @@ export const WriteToolsLayer = WriteTools.toLayer(
               date: params.date,
               allowFuture: true,
             });
-            const { plan } = yield* services.openPlan(dateKey);
+            const { day, plan } = yield* services.openPlan(dateKey);
+            const status = statusOf(day);
+            yield* refuseFastingDay({ dateKey, status });
             const eaten = yield* ownerDay.resolveTime({
               dateKey,
               time: params.time,
@@ -1068,7 +1064,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
               plan,
               dateKey,
               meal: params.meal,
-              minutes: Option.getOrUndefined(eaten)?.minutes,
+              time: eaten,
             });
             const prepared = yield* Effect.forEach(
               params.entries,
@@ -1084,7 +1080,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   prepared: entry,
                   dateKey,
                   mealId: resolved.meal.id,
-                  eatenAt: Option.getOrUndefined(eaten)?.millis,
+                  eaten,
                 })
               ).pipe(
                 Effect.map((created) =>
@@ -1105,13 +1101,14 @@ export const WriteToolsLayer = WriteTools.toLayer(
                       ? [result.mealEntry]
                       : result.mealEntries,
                   activityId,
+                  status,
                   verb: "Logged",
                 }),
             });
           })
         ),
       repeat_meal: (params) =>
-        answer(LoggedMeal)(
+        answerWrite({ tool: "repeat_meal", params, success: LoggedMeal })(
           Effect.gen(function* () {
             const fromDateKey = yield* ownerDay.resolveDate({
               date: params.fromDate,
@@ -1135,7 +1132,9 @@ export const WriteToolsLayer = WriteTools.toLayer(
               date: params.date,
               allowFuture: true,
             });
-            const { plan } = yield* services.openPlan(dateKey);
+            const { day, plan } = yield* services.openPlan(dateKey);
+            const status = statusOf(day);
+            yield* refuseFastingDay({ dateKey, status });
             const eaten = yield* ownerDay.resolveTime({
               dateKey,
               time: params.time,
@@ -1144,7 +1143,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
               plan,
               dateKey,
               meal: params.meal ?? fromMeal.name,
-              minutes: undefined,
+              time: Option.none(),
             });
             const mealEntryIds = sourceEntries.map((entry) => entry.id);
             return yield* runToolWrite({
@@ -1159,7 +1158,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
                     dateKey,
                     mealId: resolved.meal.id,
                     mealEntryIds,
-                    eatenAt: Option.getOrUndefined(eaten)?.millis,
+                    ..._eatenInput(eaten),
                   },
                 })
               ),
@@ -1172,13 +1171,14 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   resolvedFrom: resolved.resolvedFrom,
                   recorded: result.mealEntries,
                   activityId,
+                  status,
                   verb: `Repeated ${fromMeal.name} from ${fromDateKey}:`,
                 }),
             });
           })
         ),
       log_weight: (params) =>
-        answer(SavedWeight)(
+        answerWrite({ tool: "log_weight", params, success: SavedWeight })(
           Effect.gen(function* () {
             const kilograms = yield* _inRange({
               value: params.kilograms,
@@ -1196,25 +1196,24 @@ export const WriteToolsLayer = WriteTools.toLayer(
               idempotencyKey: params.idempotencyKey,
               params,
               success: SavedWeight,
-              notOwnData: `The owner already recorded a weight for ${dateKey}, and this connection may change only a weight it recorded itself, so nothing was saved. Tell the owner the new weight; they can change it in the Mai app.`,
               write: _refusals(
                 bodyWeights.save({
                   input: { dateKey, weightKilograms: String(kilograms) },
                 })
               ),
-              respond: ({ activityId }) =>
+              respond: ({ result, activityId }) =>
                 Effect.succeed({
                   date: dateKey,
                   weightKilograms: kilograms,
                   activityId,
                   replayed: false,
-                  summary: `Recorded ${kilograms} kg on ${dateKey}. To reverse it, call undo with activityId ${activityId}.`,
+                  summary: `Recorded ${kilograms} kg on ${dateKey}${result.previousBodyWeightEntry === null ? "" : `, instead of ${result.previousBodyWeightEntry.weightKilograms} kg`}. To reverse it, call undo with activityId ${activityId}.`,
                 }),
             });
           })
         ),
       create_food: (params) =>
-        answer(CreatedFood)(
+        answerWrite({ tool: "create_food", params, success: CreatedFood })(
           Effect.gen(function* () {
             const name = params.name.trim();
             const brand =
@@ -1232,41 +1231,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
                   "A food needs a name, and name and brand may have at most 120 characters each.",
               });
             }
-            const macros = [
-              ["energyKcal", params.energyKcal, 950],
-              ["proteinGrams", params.proteinGrams, 100],
-              ["carbsGrams", params.carbsGrams, 100],
-              ["fatGrams", params.fatGrams, 100],
-              ["fiberGrams", params.fiberGrams, 100],
-              ["sugarGrams", params.sugarGrams, 100],
-              ["saturatedFatGrams", params.saturatedFatGrams, 100],
-              ["saltGrams", params.saltGrams, 100],
-            ] as const;
-            const invalid = macros.filter(
-              ([, value, max]) =>
-                value !== undefined &&
-                (!Number.isFinite(value) || value < 0 || value > max)
-            );
-            if (Array.isReadonlyArrayNonEmpty(invalid)) {
-              return yield* refuse({
-                reason: "amount-out-of-range",
-                message: `Values per 100 g are out of range: ${invalid
-                  .map(
-                    ([field, value, max]) => `${field} ${value} (0 to ${max})`
-                  )
-                  .join(", ")}. Check the label.`,
-              });
-            }
-            if (
-              params.proteinGrams + params.carbsGrams + params.fatGrams >
-              105
-            ) {
-              return yield* refuse({
-                reason: "amount-out-of-range",
-                message:
-                  "Protein, carbs and fat add up to more than 100 g per 100 g. Check that the label values are per 100 g, not per serving.",
-              });
-            }
+            yield* checkFoodValues({ values: params, per100: 1 });
             if (
               (params.servingName === undefined) !==
               (params.servingGrams === undefined)
@@ -1362,24 +1327,13 @@ export const WriteToolsLayer = WriteTools.toLayer(
           })
         ),
       edit_entry: (params) =>
-        answer(ChangedEntry)(
+        answerWrite({ tool: "edit_entry", params, success: ChangedEntry })(
           Effect.gen(function* () {
-            const entry = yield* services.ownEntry(params.entryId);
-            const timeInput = (params.time ?? "").trim().toLowerCase();
-            const newTime =
-              timeInput === ""
-                ? undefined
-                : timeInput === "unknown"
-                  ? null
-                  : Option.getOrNull(
-                      Option.map(
-                        yield* ownerDay.resolveTime({
-                          dateKey: entry.dateKey,
-                          time: timeInput,
-                        }),
-                        (eaten) => eaten.millis
-                      )
-                    );
+            const entry = yield* services.findEntry(params.entryId);
+            const newTime = yield* ownerDay.resolveTime({
+              dateKey: entry.dateKey,
+              time: params.time,
+            });
             const amountGiven =
               params.grams !== undefined ||
               params.milliliters !== undefined ||
@@ -1390,7 +1344,7 @@ export const WriteToolsLayer = WriteTools.toLayer(
               NutrientNames.some((name) => params[name] !== undefined);
             const changesEntry =
               entry.kind === "catalog" ? amountGiven : oneOffGiven;
-            if (!changesEntry && newTime === undefined) {
+            if (!changesEntry && Option.isNone(newTime)) {
               return yield* refuse({
                 reason: "invalid-input",
                 message:
@@ -1496,12 +1450,15 @@ export const WriteToolsLayer = WriteTools.toLayer(
               write: _refusals(
                 Effect.gen(function* () {
                   const revised = yield* revise;
-                  const mealEntry =
-                    newTime === undefined
-                      ? revised
-                      : (yield* mealEntries.setEatenAt({
-                          input: { mealEntryId: entry.id, eatenAt: newTime },
-                        })).mealEntry;
+                  const mealEntry = Option.isNone(newTime)
+                    ? revised
+                    : (yield* mealEntries.setEatenAt({
+                        input: {
+                          mealEntryId: entry.id,
+                          eatenAt: newTime.value.at ?? null,
+                          ...newTime.value.details,
+                        },
+                      })).mealEntry;
                   return new RevisedMealEntry({
                     mealEntry,
                     previousMealEntry: entry,
@@ -1519,9 +1476,9 @@ export const WriteToolsLayer = WriteTools.toLayer(
           })
         ),
       delete_entry: (params) =>
-        answer(ChangedEntry)(
+        answerWrite({ tool: "delete_entry", params, success: ChangedEntry })(
           Effect.gen(function* () {
-            const entry = yield* services.ownEntry(params.entryId);
+            const entry = yield* services.findEntry(params.entryId);
             return yield* runToolWrite({
               tool: "delete_entry",
               idempotencyKey: params.idempotencyKey,
@@ -1541,89 +1498,37 @@ export const WriteToolsLayer = WriteTools.toLayer(
           })
         ),
       undo: (params) =>
-        answer(UndoneWrite)(
+        answerWrite({ tool: "undo", params, success: UndoneWrite })(
           Effect.gen(function* () {
             const caller = yield* CurrentCaller;
-            const writer = (activityId: number) =>
-              SqlSchema.findOneOption({
-                Request: Schema.Int,
-                Result: WriterRow,
-                execute: (id) => sql`
-                  SELECT caller_id AS callerId FROM mai_server_activity
-                  WHERE id = ${id}
-                `,
-              })(activityId).pipe(
-                Effect.orDie,
-                Effect.map(Option.map((row) => row.callerId))
-              );
-            const isOwn = (activityId: number) =>
-              Effect.map(
-                writer(activityId),
-                (callerId) =>
-                  Option.isSome(callerId) && callerId.value === caller.id
-              );
-            const whoDid = (activityId: number) =>
-              activities.find(activityId).pipe(
-                Effect.orDie,
-                Effect.map((entry) =>
-                  Option.match(entry, {
-                    onNone: () => "someone else",
-                    onSome: (found) => actorText(found.actor),
-                  })
-                )
-              );
-            const undoneElsewhere = (options: {
-              readonly activityId: number;
-              readonly undoneBy: number;
-            }) =>
-              Effect.gen(function* () {
-                return yield* refuse({
-                  reason: "undo-refused",
-                  message: `Activity ${options.activityId} was already undone by ${yield* whoDid(options.undoneBy)}, so nothing was undone. This connection cannot bring it back; if the owner wants it back, they can restore it in the Mai app.`,
-                });
-              });
             const latest = Effect.gen(function* () {
               const rows = yield* SqlSchema.findAll({
                 Request: Schema.Struct({}),
                 Result: StepBackRow,
                 execute: () => sql`
-                  SELECT activity.id, activity.undo_state AS undoState,
-                    activity.undone_by_id AS undoneById,
-                    undoer.caller_id AS undoneByCallerId
-                  FROM mai_server_activity AS activity
-                  LEFT JOIN mai_server_activity AS undoer
-                    ON undoer.id = activity.undone_by_id
-                  WHERE activity.caller_id = ${caller.id}
-                    AND activity.undoes_id IS NULL
-                  ORDER BY activity.id DESC LIMIT 200
+                  SELECT id, undo_state AS undoState
+                  FROM mai_server_activity
+                  WHERE caller_id = ${caller.id}
+                    AND undoes_id IS NULL
+                    AND undone_by_id IS NULL
+                  ORDER BY id DESC LIMIT 1
                 `,
               })({}).pipe(Effect.orDie);
-              const next = Array.findFirst(
-                rows,
-                (row) =>
-                  row.undoneById === null || row.undoneByCallerId !== caller.id
-              );
+              const next = Array.head(rows);
               if (Option.isNone(next)) {
                 return yield* refuse({
                   reason: "nothing-to-undo",
                   message:
-                    "This connection has no write left to undo: it undid all of its writes already. To redo one, call undo with the activityId of that undo (recent_activity lists them).",
+                    "This connection has no write left to undo. To undo a change the owner or another agent made, or to redo one, pass its activityId (recent_activity lists them).",
                 });
               }
-              const row = next.value;
-              if (row.undoneById !== null) {
-                return yield* undoneElsewhere({
-                  activityId: row.id,
-                  undoneBy: row.undoneById,
-                });
-              }
-              if (row.undoState !== "available") {
+              if (next.value.undoState !== "available") {
                 return yield* refuse({
                   reason: "undo-refused",
-                  message: `This connection's latest write, activity ${row.id}, can no longer be undone, so nothing was undone. To undo an earlier write, pass its activityId (recent_activity lists them).`,
+                  message: `This connection's latest write, activity ${next.value.id}, can no longer be undone, so nothing was undone. To undo an earlier write, pass its activityId (recent_activity lists them).`,
                 });
               }
-              return row.id;
+              return next.value.id;
             });
             const target =
               params.activityId === undefined
@@ -1638,12 +1543,6 @@ export const WriteToolsLayer = WriteTools.toLayer(
             const activityId = ActivityId.make(target);
             const refusal = (error: UndoRefused) =>
               Effect.gen(function* () {
-                if (error.reason === "not-own-write") {
-                  return refuse({
-                    reason: "not-allowed",
-                    message: `Activity ${activityId} was made by ${yield* whoDid(activityId)}, and this connection may undo only its own writes (recent_activity lists them), so nothing was undone. If the owner wants it reversed, they can undo it in the Mai app.`,
-                  });
-                }
                 if (error.reason === "already-undone") {
                   const undoneBy = (yield* activities
                     .find(activityId)
@@ -1654,21 +1553,15 @@ export const WriteToolsLayer = WriteTools.toLayer(
                         : Option.none()
                     )
                   );
-                  if (Option.isNone(undoneBy)) {
-                    return refuse({
-                      reason: "undo-refused",
-                      message: `Activity ${activityId} was already undone, so nothing was undone.`,
-                    });
-                  }
-                  if (yield* isOwn(undoneBy.value)) {
-                    return refuse({
-                      reason: "undo-refused",
-                      message: `This connection already undid activity ${activityId} with activity ${undoneBy.value}, so nothing was undone. To bring the write back, call undo with activityId ${undoneBy.value}.`,
-                    });
-                  }
-                  return yield* Effect.flip(
-                    undoneElsewhere({ activityId, undoneBy: undoneBy.value })
-                  );
+                  return refuse({
+                    reason: "undo-refused",
+                    message: Option.match(undoneBy, {
+                      onNone: () =>
+                        `Activity ${activityId} was already undone, so nothing was undone.`,
+                      onSome: (undoId) =>
+                        `Activity ${activityId} was already undone with activity ${undoId}, so nothing was undone. To bring the write back, call undo with activityId ${undoId}.`,
+                    }),
+                  });
                 }
                 if (error.reason === "changed-since") {
                   const changers = Array.dedupe(
@@ -1676,33 +1569,38 @@ export const WriteToolsLayer = WriteTools.toLayer(
                       conflict.changedBy === null ? [] : [conflict.changedBy]
                     )
                   );
-                  const own = yield* Effect.filter(changers, isOwn);
-                  const allOwn =
-                    own.length === changers.length &&
-                    error.conflicts.every(
-                      (conflict) => conflict.changedBy !== null
-                    );
-                  return allOwn
-                    ? refuse({
-                        reason: "undo-refused",
-                        message: `Later writes of this connection changed the same data: activity ${Array.sort(own, Order.flip(Order.Number)).join(", activity ")}. Nothing was undone. Undo those first, newest first, then undo activity ${activityId}.`,
-                      })
-                    : refuse({
-                        reason: "undo-refused",
-                        message: `The owner changed the same data later, in the Mai app, so undoing activity ${activityId} would overwrite their change. Nothing was undone. If the owner still wants it reversed, they can change it in the Mai app.`,
-                      });
+                  const known = yield* Effect.forEach(
+                    Array.sort(changers, Order.flip(Order.Number)),
+                    (id) =>
+                      activities.find(id).pipe(
+                        Effect.orDie,
+                        Effect.map((entry) =>
+                          Option.match(entry, {
+                            onNone: () => `activity ${id}`,
+                            onSome: (found) =>
+                              `activity ${id} by ${actorText(found.actor)}`,
+                          })
+                        )
+                      )
+                  );
+                  return refuse({
+                    reason: "undo-refused",
+                    message: Array.isReadonlyArrayNonEmpty(known)
+                      ? `Later writes changed the same data: ${known.join(", ")}. Nothing was undone. If the owner wants them reversed too, undo those first, newest first, then undo activity ${activityId}.`
+                      : `The same data changed later, so undoing activity ${activityId} would overwrite it. Nothing was undone.`,
+                  });
                 }
                 return Match.value(error.reason).pipe(
                   Match.when("would-break-references", () =>
                     refuse({
                       reason: "undo-refused",
-                      message: `Data recorded later depends on what activity ${activityId} did, such as entries that use a food it created, or entries logged in the meals of a plan it put on a day, so nothing was undone. If this connection recorded that later data, delete it or undo it first; data the owner recorded can only be changed in the Mai app.`,
+                      message: `Data recorded later depends on what activity ${activityId} did, such as entries that use a food it created, or entries logged in the meals of a plan it put on a day, so nothing was undone. Delete or undo that later data first, if the owner agrees.`,
                     })
                   ),
                   Match.when("would-collide", () =>
                     refuse({
                       reason: "undo-refused",
-                      message: `Bringing back what activity ${activityId} removed would clash with data recorded since, such as another weight on the same day, so nothing was undone. Tell the owner; they can sort it out in the Mai app.`,
+                      message: `Bringing back what activity ${activityId} removed would clash with data recorded since, such as another weight on the same day, so nothing was undone. Ask the owner which one to keep.`,
                     })
                   ),
                   Match.orElse(() =>

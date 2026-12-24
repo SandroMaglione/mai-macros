@@ -15,6 +15,11 @@ import {
   PlanId,
 } from "../domain.ts";
 import {
+  EventTimeDetails,
+  NoTimeDetails,
+  storedTimeDetails,
+} from "@mai/event-tracking/event-time";
+import {
   Array,
   Context,
   Data,
@@ -51,7 +56,10 @@ export const MealEntryQuantityInput = Schema.Union([
 
 export type MealEntryQuantityInput = typeof MealEntryQuantityInput.Encoded;
 
-const _EatenAtInput = Schema.optional(Schema.DateTimeUtcFromMillis);
+const _EatenAtInput = {
+  eatenAt: Schema.optional(Schema.DateTimeUtcFromMillis),
+  ...EventTimeDetails,
+};
 
 const _CreateMealEntryInputSchema = Schema.Struct({
   dateKey: DateKey,
@@ -59,14 +67,14 @@ const _CreateMealEntryInputSchema = Schema.Struct({
   foodId: FoodId,
   quantity: MealEntryQuantityInput,
   quantityAccuracy: Schema.optional(QuantityAccuracy),
-  eatenAt: _EatenAtInput,
+  ..._EatenAtInput,
 });
 
 export const CreateOneOffEntryInput = Schema.Struct({
   dateKey: DateKey,
   mealId: MealId,
   ...OneOffDetails.fields,
-  eatenAt: _EatenAtInput,
+  ..._EatenAtInput,
 });
 export type CreateOneOffEntryInput = typeof CreateOneOffEntryInput.Encoded;
 export const ReviseOneOffEntryInput = Schema.Struct({
@@ -93,18 +101,35 @@ const _CopyMealEntriesInput = Schema.Struct({
   dateKey: DateKey,
   mealId: MealId,
   mealEntryIds: Schema.Array(MealEntryId).check(Schema.isNonEmpty()),
-  eatenAt: _EatenAtInput,
+  ..._EatenAtInput,
 });
 
 const _SetEatenAtInput = Schema.Struct({
   mealEntryId: MealEntryId,
   eatenAt: Schema.NullOr(Schema.DateTimeUtcFromMillis),
+  ...EventTimeDetails,
 });
 
 const _ListRepeatSuggestionsInput = Schema.Struct({
   dateKey: DateKey,
   planId: PlanId,
 });
+
+const _encodedEatenTime = (
+  time: {
+    readonly eatenAt?: DateTime.Utc | null | undefined;
+  } & EventTimeDetails
+) => ({
+  ...(time.eatenAt === undefined || time.eatenAt === null
+    ? {}
+    : { eatenAt: DateTime.toEpochMillis(time.eatenAt) }),
+  ...storedTimeDetails({
+    hasClockTime: time.eatenAt !== undefined && time.eatenAt !== null,
+    details: time,
+  }),
+});
+
+const _noEatenTime = { eatenAt: undefined, ...NoTimeDetails };
 
 const _mealEntryCreatedAtOrder = Order.mapInput(
   Order.Number,
@@ -211,15 +236,14 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
         if (!plan?.meals.some((meal) => meal.id === decoded.mealId))
           return yield* new MealNotFound({ mealId: decoded.mealId });
         const now = DateTime.toEpochMillis(yield* DateTime.now);
-        const { eatenAt, ...fields } = decoded;
         const entry = yield* Schema.decodeEffect(OneOffMealEntry)({
-          ...fields,
+          dateKey: decoded.dateKey,
+          mealId: decoded.mealId,
+          ...(yield* Schema.encodeEffect(OneOffDetails)(decoded)),
           name: decoded.name.trim(),
           kind: "one-off",
           id: yield* crypto.uuidV4(),
-          ...(eatenAt === undefined
-            ? {}
-            : { eatenAt: DateTime.toEpochMillis(eatenAt) }),
+          ..._encodedEatenTime(decoded),
           createdAt: now,
           updatedAt: now,
         });
@@ -422,11 +446,7 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
                     decodedInput.quantityAccuracy ?? "unspecified",
                   quantity,
                   nutritionMultiplier,
-                  ...(decodedInput.eatenAt === undefined
-                    ? {}
-                    : {
-                        eatenAt: DateTime.toEpochMillis(decodedInput.eatenAt),
-                      }),
+                  ..._encodedEatenTime(decodedInput),
                   createdAt: now,
                   updatedAt: now,
                 });
@@ -547,10 +567,10 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
         }
 
         const now = DateTime.toEpochMillis(yield* DateTime.now);
-        const eatenAt =
-          decodedInput.eatenAt === undefined
-            ? {}
-            : { eatenAt: DateTime.toEpochMillis(decodedInput.eatenAt) };
+        const eatenTime = {
+          ..._noEatenTime,
+          ..._encodedEatenTime(decodedInput),
+        };
         const mealEntries = yield* Effect.forEach(
           sourceEntries,
           (sourceEntry) =>
@@ -559,28 +579,24 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
                 id: yield* crypto.uuidV4(),
                 dateKey: decodedInput.dateKey,
                 mealId: decodedInput.mealId,
-                ...eatenAt,
+                ...eatenTime,
                 createdAt: now,
                 updatedAt: now,
               };
 
-              if (sourceEntry.kind === "one-off") {
-                const { eatenAt: _sourceEatenAt, ...encoded } =
-                  yield* Schema.encodeEffect(OneOffMealEntry)(sourceEntry);
-
-                return yield* Schema.decodeEffect(OneOffMealEntry)({
-                  ...encoded,
-                  ...target,
-                });
-              }
-
-              const { eatenAt: _sourceEatenAt, ...encoded } =
-                yield* Schema.encodeEffect(CatalogMealEntry)(sourceEntry);
-
-              return yield* Schema.decodeEffect(CatalogMealEntry)({
-                ...encoded,
-                ...target,
-              });
+              return sourceEntry.kind === "one-off"
+                ? yield* Schema.decodeEffect(OneOffMealEntry)({
+                    ...(yield* Schema.encodeEffect(OneOffMealEntry)(
+                      sourceEntry
+                    )),
+                    ...target,
+                  })
+                : yield* Schema.decodeEffect(CatalogMealEntry)({
+                    ...(yield* Schema.encodeEffect(CatalogMealEntry)(
+                      sourceEntry
+                    )),
+                    ...target,
+                  });
             })
         );
 
@@ -659,32 +675,23 @@ export class MealEntries extends Context.Service<MealEntries>()("MealEntries", {
           });
         }
         const changes = {
-          ...(decodedInput.eatenAt === null
-            ? {}
-            : { eatenAt: DateTime.toEpochMillis(decodedInput.eatenAt) }),
+          ..._noEatenTime,
+          ..._encodedEatenTime(decodedInput),
           updatedAt: DateTime.toEpochMillis(yield* DateTime.now),
         };
         const mealEntry: MealEntry =
           previousMealEntry.kind === "one-off"
-            ? yield* Effect.gen(function* () {
-                const { eatenAt: _previous, ...encoded } =
-                  yield* Schema.encodeEffect(OneOffMealEntry)(
-                    previousMealEntry
-                  );
-                return yield* Schema.decodeEffect(OneOffMealEntry)({
-                  ...encoded,
-                  ...changes,
-                });
+            ? yield* Schema.decodeEffect(OneOffMealEntry)({
+                ...(yield* Schema.encodeEffect(OneOffMealEntry)(
+                  previousMealEntry
+                )),
+                ...changes,
               })
-            : yield* Effect.gen(function* () {
-                const { eatenAt: _previous, ...encoded } =
-                  yield* Schema.encodeEffect(CatalogMealEntry)(
-                    previousMealEntry
-                  );
-                return yield* Schema.decodeEffect(CatalogMealEntry)({
-                  ...encoded,
-                  ...changes,
-                });
+            : yield* Schema.decodeEffect(CatalogMealEntry)({
+                ...(yield* Schema.encodeEffect(CatalogMealEntry)(
+                  previousMealEntry
+                )),
+                ...changes,
               });
         yield* store.upsertMealEntry(mealEntry);
         return new RevisedMealEntry({ mealEntry, previousMealEntry });

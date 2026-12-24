@@ -519,6 +519,20 @@ class MaiBackupV1DatabaseVersion13 extends Schema.Class<MaiBackupV1DatabaseVersi
   stores: MaiBackupStoresV13,
 }) {}
 
+class MaiBackupV1DatabaseVersion15 extends Schema.Class<MaiBackupV1DatabaseVersion15>(
+  "MaiBackupV1DatabaseVersion15"
+)({
+  format: MaiBackupFormat,
+  formatVersion: MaiBackupFormatVersion,
+  integrity: MaiBackupIntegrity,
+  source: Schema.Struct({
+    databaseName: Schema.Literal(DatabaseName),
+    databaseVersion: Schema.Literal(15),
+    exportedAt: Schema.DateTimeUtcFromMillis,
+  }),
+  stores: MaiBackupStores,
+}) {}
+
 export type MaiBackup = typeof MaiBackupV1.Type;
 
 export type MaiBackupEncoded = typeof MaiBackupV1.Encoded;
@@ -540,6 +554,7 @@ export const MaiBackupImportV1 = Schema.Union([
   MaiBackupV1DatabaseVersion12,
   MaiBackupV1DatabaseVersion13,
   MaiBackupV1DatabaseVersion14,
+  MaiBackupV1DatabaseVersion15,
   MaiBackupV1,
 ]);
 
@@ -552,7 +567,7 @@ const MaiBackupUnknownJson = Schema.fromJsonString(Schema.Unknown);
 const MaiBackupImportVersionProbe = Schema.Struct({
   source: Schema.Struct({
     databaseVersion: Schema.Literals([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
     ]),
   }),
 });
@@ -565,7 +580,8 @@ const isMaiBackupImportV11 = Schema.is(MaiBackupV1DatabaseVersion11);
 const isMaiBackupImportV12 = Schema.is(MaiBackupV1DatabaseVersion12);
 const isMaiBackupImportV13 = Schema.is(MaiBackupV1DatabaseVersion13);
 const isMaiBackupImportV14 = Schema.is(MaiBackupV1DatabaseVersion14);
-const isMaiBackupImportV15 = Schema.is(MaiBackupV1);
+const isMaiBackupImportV15 = Schema.is(MaiBackupV1DatabaseVersion15);
+const isMaiBackupImportV16 = Schema.is(MaiBackupV1);
 
 const isLegacyMaiBackupImportV1 = Schema.is(LegacyMaiBackupV1DatabaseVersion1);
 const isLegacyMaiBackupImportV2 = Schema.is(LegacyMaiBackupV1DatabaseVersion2);
@@ -722,8 +738,19 @@ export const migrateBackupToCurrent = Effect.fn("migrateBackupToCurrent")(
   function* ({ backup }: { readonly backup: MaiBackupImport }) {
     yield* validateBackupImportCounts({ backup });
 
-    if (isMaiBackupImportV15(backup)) {
+    if (isMaiBackupImportV16(backup)) {
       return backup;
+    }
+
+    if (isMaiBackupImportV15(backup)) {
+      return yield* Schema.decodeEffect(MaiBackupV1)({
+        ...(yield* Schema.encodeEffect(MaiBackupV1DatabaseVersion15)(backup)),
+        source: {
+          databaseName: backup.source.databaseName,
+          databaseVersion: CurrentDatabaseVersion,
+          exportedAt: DateTime.toEpochMillis(backup.source.exportedAt),
+        },
+      });
     }
 
     const backupV14 = isMaiBackupImportV14(backup)
@@ -1635,6 +1662,9 @@ export class Backups extends Context.Service<Backups>()("Backups", {
             Schema.decodeUnknownEffect(MaiBackupV1DatabaseVersion14)(rawBackup)
           ),
           Match.when(15, () =>
+            Schema.decodeUnknownEffect(MaiBackupV1DatabaseVersion15)(rawBackup)
+          ),
+          Match.when(16, () =>
             Schema.decodeUnknownEffect(MaiBackupV1)(rawBackup)
           ),
           Match.exhaustive

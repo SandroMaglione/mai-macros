@@ -349,10 +349,9 @@ export const UndoRefusalReason = Schema.Literals([
   "changed-since",
   "would-break-references",
   "would-collide",
-  "not-own-write",
 ]).annotate({
   description:
-    "already-undone: undo the undo instead. not-undoable: an import or an expired entry. changed-since: later writes changed the same rows. would-break-references: later data refers to what the undo would remove. would-collide: restoring would duplicate later data. not-own-write: an agent token may undo only its own writes.",
+    "already-undone: undo the undo instead. not-undoable: an import or an expired entry. changed-since: later writes changed the same rows. would-break-references: later data refers to what the undo would remove. would-collide: restoring would duplicate later data.",
 });
 export type UndoRefusalReason = typeof UndoRefusalReason.Type;
 

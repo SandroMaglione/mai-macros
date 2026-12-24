@@ -9,6 +9,7 @@ import { Page } from "@/components/ui/page";
 import { useMachine } from "@/hooks/use-machine";
 import { useSchemaLocalSearchParams } from "@/hooks/use-schema-local-search-params";
 import { dayBackLabel } from "@/lib/date-labels";
+import { eatenTimeText } from "@/lib/eaten-time";
 import * as FoodMeasurements from "@/lib/food-measurements";
 import { formatLoggedFoodQuantity } from "@/lib/format";
 import { MachineAtoms } from "@/lib/machine-runtime";
@@ -288,7 +289,11 @@ function ReadyEditMealEntryScreen({
         onChangeText={(time) => {
           send(EditMealEntryEvents.ChangeTime({ time }));
         }}
-        placeholder="13:30"
+        placeholder={
+          data.mealEntry.eatenAt === undefined
+            ? (eatenTimeText(data.mealEntry) ?? "13:30")
+            : "13:30"
+        }
         value={snapshot.value.timeInput}
       />
     </Page>

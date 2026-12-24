@@ -494,7 +494,6 @@ describe("ActivityMachine", () => {
       "changed-since",
       "would-break-references",
       "would-collide",
-      "not-own-write",
     ];
     return Effect.gen(function* () {
       const activity = yield* LocalMachine.start(ActivityMachine);

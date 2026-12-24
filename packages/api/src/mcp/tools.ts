@@ -6,8 +6,14 @@ import {
   PeriodNutrientSummary,
   PeriodWeight,
 } from "@mai/nutrition/period-summary";
-import { DailyLogMode, NutrientTargetSemantics } from "@mai/nutrition/domain";
+import {
+  CurrencyCode,
+  DailyLogMode,
+  MeasurementUnit,
+  NutrientTargetSemantics,
+} from "@mai/nutrition/domain";
 import { TargetOverageToleranceFraction } from "@mai/nutrition/reporting";
+import { AttributeKind } from "@mai/event-tracking/attributes";
 import { Context, Schema } from "effect";
 import { Tool, Toolkit } from "effect/ai";
 
@@ -23,9 +29,20 @@ const DateInput = Schema.String.check(Schema.isMaxLength(32)).annotate({
     "The diary day: YYYY-MM-DD, or today or yesterday. Omit for today. Today is the owner's day in the time zone stored on the server, not yours. A future day, up to a year ahead, is accepted wherever the tool says so.",
 });
 
-const EatenTimeInput = Schema.optional(InputText).annotate({
+const TimeForms =
+  "now (today only), HH:MM on a 24-hour clock in the owner's time, ~HH:MM when they only know about when, or morning, afternoon, evening or night when they only know the part of the day";
+
+const TimeInput = Schema.optional(InputText).annotate({
+  description: `When it happened: ${TimeForms}. Send now only when they tell you as it happens. Leave it out when they did not say or do not remember: an unknown time is normal, so never guess one.`,
+});
+
+const NewTimeInput = Schema.optional(InputText).annotate({
+  description: `The new time: ${TimeForms}, or unknown to remove the time.`,
+});
+
+const TimeView = Schema.NullOr(Schema.String).annotate({
   description:
-    "When the owner ate it: now when they are eating it or just ate it (today only), or HH:MM on a 24-hour clock in the owner's time when they said a time, such as 13:30. Leave it out when they did not say or do not remember; never guess a time. It is saved on every entry of the call.",
+    "When it happened, where the owner was: HH:MM, ~HH:MM when they only knew about when, or morning, afternoon, evening or night. Null when the time is not known.",
 });
 
 const MealInput = InputText.annotate({
@@ -83,13 +100,7 @@ export const RecordedEntry = Schema.Struct({
   amountAccuracy: Schema.Literals(["measured", "estimated", "unspecified"]),
   nutrientsEstimated: Schema.Boolean,
   nutrients: Nutrients,
-  time: Schema.NullOr(Schema.String).annotate({
-    description:
-      "When the owner ate it, HH:MM in the owner's time zone. Null when the time is not known.",
-  }),
-  loggedByThisConnection: Schema.Boolean.annotate({
-    description: "Only these entries can be edited or deleted with this tool.",
-  }),
+  time: TimeView,
 });
 export type RecordedEntry = typeof RecordedEntry.Type;
 
@@ -145,6 +156,27 @@ const TrackerKindView = Schema.Literals(["count", "score", "note"]).annotate({
     "count: an amount in the tracker's unit, 1 when not said (Trained, Coffee in cups, Stretching in min). A day adds its amounts up. score: a whole number from 1 to 5 (Hunger, Energy). A day averages its scores. note: text only (Decision, Sick, Travel); a note can cover several days.",
 });
 
+const AttributeValue = Schema.Union([
+  Schema.String,
+  Schema.Number,
+  Schema.Boolean,
+]).annotate({
+  description:
+    "The option's name for a choice, true or false for a yes-no, a number for a number.",
+});
+
+export const TrackerAttributeView = Schema.Struct({
+  name: Schema.String,
+  kind: AttributeKind,
+  options: Schema.Array(Schema.String).annotate({
+    description: "A choice's options. Empty for the other kinds.",
+  }),
+  unit: Schema.NullOr(Schema.String),
+  minimum: Schema.NullOr(Schema.Number),
+  maximum: Schema.NullOr(Schema.Number),
+});
+export type TrackerAttributeView = typeof TrackerAttributeView.Type;
+
 export const TrackerEntryView = Schema.Struct({
   entryId: Schema.String,
   tracker: Schema.String,
@@ -170,13 +202,16 @@ export const TrackerEntryView = Schema.Struct({
       "The value as the app shows it, such as 2 cups, 1h 40 or 4/5. Empty when there is none.",
   }),
   note: Schema.NullOr(Schema.String),
-  time: Schema.NullOr(Schema.String).annotate({
+  time: TimeView,
+  attributes: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      value: AttributeValue,
+      unit: Schema.NullOr(Schema.String),
+    })
+  ).annotate({
     description:
-      "HH:MM in the owner's time zone when the entry was logged at the moment it happened.",
-  }),
-  loggedByThisConnection: Schema.Boolean.annotate({
-    description:
-      "Only these entries can be edited or deleted with this connection.",
+      "The entry's values for its tracker's attributes, such as Type espresso. Only the ones that were given.",
   }),
 });
 export type TrackerEntryView = typeof TrackerEntryView.Type;
@@ -189,6 +224,15 @@ export const TrackerView = Schema.Struct({
     description:
       "The unit of a count's amount, such as cups or min (minutes). Null for a plain count, a score or a note.",
   }),
+  tapAmount: Schema.NullOr(Schema.Number).annotate({
+    description:
+      "For a count, the amount one tap in the app records. Null means 1.",
+  }),
+  attributes: Schema.Array(TrackerAttributeView).annotate({
+    description:
+      "The details an entry of this tracker can carry, always optional, such as Type (espresso or americano). log_tracker takes their values.",
+  }),
+  archived: Schema.Boolean,
   lastEntryDate: Schema.NullOr(Schema.String),
   ongoing: Schema.Array(TrackerEntryView).annotate({
     description: "This tracker's periods that have not ended.",
@@ -222,13 +266,59 @@ export const TrackerRangeView = Schema.Struct({
 });
 export type TrackerRangeView = typeof TrackerRangeView.Type;
 
+export const DayStatus = Schema.Literals([
+  "eating",
+  "fasting",
+  "not-recorded",
+  "no-record",
+]).annotate({
+  description:
+    "eating: food is logged and counts in averages. fasting: the owner ate nothing on purpose. not-recorded: the food log is missing or partial, so the day stays out of averages. no-record: the owner did not open this day.",
+});
+export type DayStatus = typeof DayStatus.Type;
+
+export const TimelineFood = Schema.Struct({
+  type: Schema.Literal("food"),
+  time: TimeView,
+  meal: Schema.String,
+  entryId: Schema.String,
+  name: Schema.String,
+  brand: Schema.NullOr(Schema.String),
+  amount: Schema.String,
+  estimated: Schema.Boolean.annotate({
+    description: "True when the amount or the values are estimated.",
+  }),
+  energyKcal: Schema.NullOr(Schema.Number),
+  nutrients: Schema.optional(Nutrients).annotate({
+    description: "Only when the call asked for nutrients.",
+  }),
+});
+export type TimelineFood = typeof TimelineFood.Type;
+
+export const TimelineTrackerEntry = Schema.Struct({
+  type: Schema.Literal("tracker"),
+  ...TrackerEntryView.fields,
+});
+export type TimelineTrackerEntry = typeof TimelineTrackerEntry.Type;
+
+export const TimelineEvent = Schema.Union([TimelineFood, TimelineTrackerEntry]);
+export type TimelineEvent = typeof TimelineEvent.Type;
+
 export const TimelineDay = Schema.Struct({
   date: Schema.String,
   weekday: Schema.String,
+  status: DayStatus,
   weightKilograms: Schema.NullOr(Schema.Number),
-  entries: Schema.Array(TrackerEntryView).annotate({
+  energyKcal: Schema.NullOr(Schema.Number).annotate({
     description:
-      "The day's single-day entries, oldest first. Periods are listed once, in periods.",
+      "The day's known energy. Null when there is no food or no known value.",
+  }),
+  nutrients: Schema.optional(Nutrients).annotate({
+    description: "The day's totals, only when the call asked for nutrients.",
+  }),
+  events: Schema.Array(TimelineEvent).annotate({
+    description:
+      "Food and single-day tracker entries in the order they happened. A part of the day comes after the clock times in it. Events without a time come last, and say nothing about the order.",
   }),
 });
 export type TimelineDay = typeof TimelineDay.Type;
@@ -242,11 +332,10 @@ export const Timeline = Schema.Struct({
   }),
   periods: Schema.Array(TrackerEntryView).annotate({
     description:
-      "Note entries that cover several days and overlap the range, such as being sick or travelling.",
+      "What was going on for several days and overlaps the range, such as being sick or travelling. They are not repeated in the days.",
   }),
   days: Schema.Array(TimelineDay).annotate({
-    description:
-      "The days with a single-day entry or a weight, newest first. Days without either are left out.",
+    description: "Oldest first. Days with nothing recorded are left out.",
   }),
 });
 export type Timeline = typeof Timeline.Type;
@@ -255,7 +344,10 @@ export const DayView = Schema.Struct({
   date: Schema.String,
   weekday: Schema.String,
   isToday: Schema.Boolean,
-  mode: DailyLogMode,
+  mode: DailyLogMode.annotate({
+    description:
+      "The day's status. A day the owner never opened reads as not-recorded.",
+  }),
   planName: Schema.String,
   meals: Schema.Array(MealView),
   totals: Nutrients,
@@ -287,6 +379,51 @@ export const FoodMatch = Schema.Struct({
   lastLogged: Schema.NullOr(Schema.String),
 });
 export type FoodMatch = typeof FoodMatch.Type;
+
+const MeasuredAmount = Schema.Struct({
+  amount: Schema.Number,
+  unit: MeasurementUnit,
+});
+
+export const FoodView = Schema.Struct({
+  foodId: Schema.String,
+  name: Schema.String,
+  brand: Schema.NullOr(Schema.String),
+  per: MeasuredAmount.annotate({
+    description: "The amount the nutrients refer to, usually 100 g.",
+  }),
+  nutrients: Nutrients,
+  massOfVolume: Schema.NullOr(
+    Schema.Struct({ mass: MeasuredAmount, volume: MeasuredAmount })
+  ).annotate({
+    description:
+      "How much a volume of it weighs, so it can be logged in both. Null when not set.",
+  }),
+  portions: Schema.Array(
+    Schema.Struct({
+      portionId: Schema.String,
+      name: Schema.String,
+      size: MeasuredAmount,
+      loggedEntries: Schema.Number,
+    })
+  ),
+  prices: Schema.Array(
+    Schema.Struct({
+      priceId: Schema.String,
+      price: Schema.Number,
+      currency: Schema.String,
+      per: MeasuredAmount,
+      current: Schema.Boolean.annotate({
+        description: "True for the price the app uses for costs.",
+      }),
+    })
+  ),
+  loggedEntries: Schema.Number.annotate({
+    description:
+      "How many diary entries use this food. Editing its values changes them all.",
+  }),
+});
+export type FoodView = typeof FoodView.Type;
 
 const Receipt = {
   activityId: Schema.Number.annotate({
@@ -331,6 +468,43 @@ export const SavedWeight = Schema.Struct({
 });
 export type SavedWeight = typeof SavedWeight.Type;
 
+export const DeletedWeight = Schema.Struct({
+  date: Schema.String,
+  weightKilograms: Schema.Number,
+  ...Receipt,
+});
+export type DeletedWeight = typeof DeletedWeight.Type;
+
+export const ChangedDayStatus = Schema.Struct({
+  date: Schema.String,
+  status: DayStatus,
+  previousStatus: DayStatus,
+  ...Receipt,
+});
+export type ChangedDayStatus = typeof ChangedDayStatus.Type;
+
+export const RemovedDay = Schema.Struct({
+  date: Schema.String,
+  ...Receipt,
+});
+export type RemovedDay = typeof RemovedDay.Type;
+
+export const ChangedFood = Schema.Struct({
+  food: FoodView,
+  changedEntries: Schema.Number.annotate({
+    description: "Diary entries whose values changed with the food.",
+  }),
+  ...Receipt,
+});
+export type ChangedFood = typeof ChangedFood.Type;
+
+export const DeletedFood = Schema.Struct({
+  foodId: Schema.String,
+  name: Schema.String,
+  ...Receipt,
+});
+export type DeletedFood = typeof DeletedFood.Type;
+
 export const LoggedTrackerEntry = Schema.Struct({
   entry: TrackerEntryView,
   previous: Schema.NullOr(TrackerEntryView).annotate({
@@ -344,11 +518,11 @@ export const LoggedTrackerEntry = Schema.Struct({
 });
 export type LoggedTrackerEntry = typeof LoggedTrackerEntry.Type;
 
-export const CreatedTracker = Schema.Struct({
+export const SavedTracker = Schema.Struct({
   tracker: TrackerView,
   ...Receipt,
 });
-export type CreatedTracker = typeof CreatedTracker.Type;
+export type SavedTracker = typeof SavedTracker.Type;
 
 export const CreatedFood = Schema.Struct({
   food: FoodMatch,
@@ -381,11 +555,14 @@ export const ActivityItem = Schema.Struct({
   at: Schema.String.annotate({
     description: "Local date and time in the owner's time zone.",
   }),
+  by: Schema.String.annotate({
+    description: "Who made the write: the owner in the Mai app, or an agent.",
+  }),
   title: Schema.String,
   detail: Schema.String,
   undo: Schema.Literals(["available", "undone", "unavailable"]).annotate({
     description:
-      "available: undo can reverse it. undone: it was reversed already, by this connection or by the owner. unavailable: it can no longer be reversed.",
+      "available: undo can reverse it. undone: it was reversed already. unavailable: it can no longer be reversed.",
   }),
 });
 export type ActivityItem = typeof ActivityItem.Type;
@@ -446,6 +623,10 @@ export const PeriodSummaryView = Schema.Struct({
   maintenance: MaintenanceView,
   maintenanceExplanation: Schema.String,
   needsAttention: PeriodNeedsAttention,
+  periods: Schema.Array(TrackerEntryView).annotate({
+    description:
+      "What was going on for several days during the range, such as being sick or travelling. Take it into account when you explain the numbers.",
+  }),
   days: Schema.Array(
     Schema.Struct({
       date: Schema.String,
@@ -693,7 +874,7 @@ export const ListRepeatableMeals = Tool.make("list_repeatable_meals", {
 
 export const RecentActivity = Tool.make("recent_activity", {
   description:
-    "The latest writes made through this connection, newest first, with their activity ids for undo. Its undos are listed too, titled Undo or Redo, with the activity they reversed.",
+    "The latest changes to the diary, newest first, by the owner and by agents, with their activity ids for undo. Undos are listed too, titled Undo or Redo, with the activity they reversed.",
   parameters: Schema.Struct({
     limit: Schema.optional(Schema.Number).annotate({
       description: "1 to 50. Default 10.",
@@ -708,11 +889,11 @@ export const RecentActivity = Tool.make("recent_activity", {
 
 export const LogMeal = Tool.make("log_meal", {
   description:
-    "Record one or more entries in one meal of one day, in a single write. The day may be a future one when the owner plans ahead, such as a dinner they will eat tomorrow. An entry is a catalog food (a foodId from search_foods with grams, milliliters or a named portion) or a one-off with its own name and nutrients for the whole amount. Mark each amount honestly: measured only when the owner stated, weighed or read it; estimated when you judged it from a photo or a description. Never record a guessed amount as measured. When a photo does not show the amount clearly, ask the owner instead of inventing one. Save when it was eaten with time when the owner says so, or now when they tell you right as they eat; leave it out otherwise. Without meal, the meal is chosen from time, or from the current time for today. The result has what was recorded, the meal's and the day's new totals, what remains against the targets, and the activityId to undo it.",
+    "Record one or more entries in one meal of one day, in a single write. The day may be a future one when the owner plans ahead, such as a dinner they will eat tomorrow. An entry is a catalog food (a foodId from search_foods with grams, milliliters or a named portion) or a one-off with its own name and nutrients for the whole amount. Mark each amount honestly: measured only when the owner stated, weighed or read it; estimated when you judged it from a photo or a description. Never record a guessed amount as measured. When a photo does not show the amount clearly, ask the owner instead of inventing one. Send time when the owner says when they ate, even roughly; leave it out otherwise. Without meal, the meal is chosen from the clock time, or from the current time for today. A day marked fasting takes no food: when the owner did eat, set the day to eating first with set_day_status. The result has what was recorded, the meal's and the day's new totals, what remains against the targets, and the activityId to undo it.",
   parameters: Schema.Struct({
     date: Schema.optional(DateInput),
     meal: Schema.optional(MealInput),
-    time: EatenTimeInput,
+    time: TimeInput,
     entries: Schema.Array(EntryInput).annotate({
       description: "1 to 20 entries.",
     }),
@@ -735,7 +916,7 @@ export const RepeatMeal = Tool.make("repeat_meal", {
     }),
     date: Schema.optional(DateInput),
     meal: Schema.optional(MealInput),
-    time: EatenTimeInput,
+    time: TimeInput,
     idempotencyKey: IdempotencyKey,
   }),
   success: LoggedMeal,
@@ -747,7 +928,7 @@ export const RepeatMeal = Tool.make("repeat_meal", {
 
 export const LogWeight = Tool.make("log_weight", {
   description:
-    "Record the owner's body weight for today or an earlier day. A day the owner already recorded cannot be changed here.",
+    "Record the owner's body weight for today or an earlier day. It replaces the weight of a day that already has one.",
   parameters: Schema.Struct({
     kilograms: Schema.Number,
     date: Schema.optional(DateInput),
@@ -777,7 +958,24 @@ const EntryScore = Schema.optional(Schema.Number).annotate({
 
 const EntryNoteInput = NoteText.annotate({
   description:
-    "The owner's words in a short sentence, up to 500 characters. Required for a note tracker, optional for the others. Keep the owner's meaning; do not add your own interpretation.",
+    "The owner's words in a short sentence, up to 500 characters. A note tracker needs it, unless the entry has attribute values; the others take it when there is something to say. Keep the owner's meaning; do not add your own interpretation.",
+});
+
+const AttributeInputs = Schema.optional(
+  Schema.Array(
+    Schema.Struct({
+      name: InputText.annotate({
+        description: "The attribute's name as list_trackers gives it.",
+      }),
+      value: Schema.NullOr(AttributeValue).annotate({
+        description:
+          "The option's name for a choice, true or false for a yes-no, a number for a number. In an edit, null removes the value.",
+      }),
+    })
+  )
+).annotate({
+  description:
+    "Values for the tracker's own attributes, such as Type espresso. Only what the owner said. A value the tracker does not know is refused, with the ones it has.",
 });
 
 const EndDateInput = Schema.String.check(Schema.isMaxLength(32)).annotate({
@@ -787,7 +985,13 @@ const EndDateInput = Schema.String.check(Schema.isMaxLength(32)).annotate({
 
 export const ListTrackers = Tool.make("list_trackers", {
   description:
-    "The owner's trackers: what they record besides food and weight, such as Water, Trained, Coffee, Stretching, Hunger, Decision or Sick. Each tracker has a kind that decides what an entry holds. Call this before logging, to use an existing tracker's exact name. The answer also lists periods that have not ended, such as being sick.",
+    "The owner's trackers: what they record besides food and weight, such as Water, Trained, Coffee, Stretching, Hunger, Decision or Sick. Each tracker has a kind that decides what an entry holds, and can have attributes: structured details such as Type (espresso or americano). Call this before logging, to use the exact names. The answer also lists periods that have not ended, such as being sick.",
+  parameters: Schema.Struct({
+    includeArchived: Schema.optional(Schema.Boolean).annotate({
+      description:
+        "Also list archived trackers. edit_tracker brings one back. Default false.",
+    }),
+  }),
   success: TrackerList,
   failure: ToolRefused,
   dependencies: [CurrentCaller],
@@ -797,7 +1001,7 @@ export const ListTrackers = Tool.make("list_trackers", {
 
 export const GetTimeline = Tool.make("get_timeline", {
   description:
-    "What the owner recorded over a range of days: every tracker entry and the morning weight, with a summary of each tracker over the range (days trained, cups of coffee, the average hunger) and the periods, such as a holiday, that overlap it. Use it to answer questions about what happened in a week or a month, and to look back before a decision. For intake, targets and the maintenance estimate, use get_period_summary. Default: the last 7 days up to today.",
+    "What happened, in order, over a range of days: food, tracker entries, weight and each day's status, with a summary of each tracker over the range (days trained, cups of coffee, the average hunger) and the periods, such as a holiday, that overlap it. Use it to see what came before or after something, to answer what happened in a week or a month, and to look back before a decision. For averages, targets and the maintenance estimate, use get_period_summary. Default: the last 7 days up to today.",
   parameters: Schema.Struct({
     startDate: Schema.optional(InputText).annotate({
       description:
@@ -807,8 +1011,18 @@ export const GetTimeline = Tool.make("get_timeline", {
       description:
         "YYYY-MM-DD, today or yesterday. Default today. A future day shows what is already planned, such as a trip.",
     }),
-    tracker: Schema.optional(TrackerInput).annotate({
-      description: "Only this tracker's entries. Omit for all of them.",
+    trackers: Schema.optional(Schema.Array(InputText)).annotate({
+      description:
+        "Only these trackers, by name. Omit for all of them. Naming trackers leaves food and weight out unless include asks for them.",
+    }),
+    include: Schema.optional(
+      Schema.Array(Schema.Literals(["food", "trackers", "weight"]))
+    ).annotate({
+      description: "What to return. Default: everything.",
+    }),
+    nutrients: Schema.optional(Schema.Boolean).annotate({
+      description:
+        "Add protein, carbs, fat and the other nutrients to food and days. Default false: only energy.",
     }),
   }),
   success: Timeline,
@@ -818,9 +1032,32 @@ export const GetTimeline = Tool.make("get_timeline", {
   .annotate(Tool.Title, "Get timeline")
   .annotateMerge(ReadAnnotations);
 
+const AttributeDefinitionInput = Schema.Struct({
+  name: InputText.annotate({
+    description: "A short name, such as Type. At most 40 characters.",
+  }),
+  kind: AttributeKind.annotate({
+    description:
+      "choice: exactly one of a few options. yes-no: true or false, such as Caffeinated. number: a value, such as a consistency from 1 to 7.",
+  }),
+  options: Schema.optional(Schema.Array(InputText)).annotate({
+    description:
+      "For a choice, all of its options in the order the app shows them. They exclude each other.",
+  }),
+  unit: Schema.optional(InputText).annotate({
+    description: "Only for a number: a short unit, such as g.",
+  }),
+  minimum: Schema.optional(Schema.Number).annotate({
+    description: "Only for a number: the lowest value.",
+  }),
+  maximum: Schema.optional(Schema.Number).annotate({
+    description: "Only for a number: the highest value.",
+  }),
+});
+
 export const CreateTracker = Tool.make("create_tracker", {
   description:
-    "Add a tracker for something the owner wants to record that no tracker in list_trackers covers. First propose the name, kind and unit to the owner and create it only after they agree; never create a second tracker for something an existing one covers, such as Espresso next to Coffee. Pick kind from what an entry holds: count for things that happen or add up (with a unit such as cups, km or min when there is an amount), score for a rating from 1 to 5, note for text such as decisions, sickness or travel.",
+    "Add a tracker for something the owner wants to record that no tracker in list_trackers covers. First propose the name, kind and unit to the owner and create it only after they agree; never create a second tracker for something an existing one covers, such as Espresso next to Coffee. Pick kind from what an entry holds: count for things that happen or add up (with a unit such as cups, km or min when there is an amount), score for a rating from 1 to 5, note for text such as decisions, sickness or travel. Details of one thing are attributes of its tracker, not trackers of their own: Coffee with the choice Type (espresso, americano), not two trackers. Options that exclude each other belong in one choice; things that can be true together are separate attributes or trackers, such as Travel and Sick.",
   parameters: Schema.Struct({
     name: InputText.annotate({
       description: "A short name, such as Stretching. At most 40 characters.",
@@ -833,9 +1070,15 @@ export const CreateTracker = Tool.make("create_tracker", {
       description:
         "Only for a count with an amount: a short unit such as cups, km or min. Use min for durations; the app shows minutes as 1h 40.",
     }),
+    attributes: Schema.optional(
+      Schema.Array(AttributeDefinitionInput)
+    ).annotate({
+      description:
+        "The details its entries can carry. set_tracker_attribute adds one later too.",
+    }),
     idempotencyKey: IdempotencyKey,
   }),
-  success: CreatedTracker,
+  success: SavedTracker,
   failure: ToolRefused,
   dependencies: [CurrentCaller],
 })
@@ -844,13 +1087,15 @@ export const CreateTracker = Tool.make("create_tracker", {
 
 export const LogTracker = Tool.make("log_tracker", {
   description:
-    "Record an entry on one of the owner's trackers (list_trackers), on any day: today, an earlier day, or a future day up to a year ahead when the owner plans something, such as a trip or a training. What to send depends on the tracker's kind: a count takes an optional amount, a score takes score, a note takes note. A note can cover several days: send ongoing when the period has not ended (Got a cold), or endDate when it has. Any entry can carry a short note with the owner's words. Several things in one message, such as two coffees and a stretch, are separate calls, one per tracker.",
+    "Record an entry on one of the owner's trackers (list_trackers), on any day: today, an earlier day, or a future day up to a year ahead when the owner plans something, such as a trip or a training. What to send depends on the tracker's kind: a count takes an optional amount, a score takes score, a note takes note. A note can cover several days: send ongoing when the period has not ended (Got a cold), or endDate when it has. Any entry can carry a short note with the owner's words, values for the tracker's attributes, and a time. A tracker's periods never overlap: when one is already going on, edit it instead. Several things in one message, such as two coffees and a stretch, are separate calls, one per tracker.",
   parameters: Schema.Struct({
     tracker: TrackerInput,
     date: Schema.optional(DateInput),
+    time: TimeInput,
     amount: EntryAmount,
     score: EntryScore,
     note: Schema.optional(EntryNoteInput),
+    attributes: AttributeInputs,
     endDate: Schema.optional(EndDateInput),
     ongoing: Schema.optional(Schema.Boolean).annotate({
       description:
@@ -867,7 +1112,7 @@ export const LogTracker = Tool.make("log_tracker", {
 
 export const EndTrackerPeriod = Tool.make("end_tracker_period", {
   description:
-    "End a period that is still going on, such as being sick, when the owner says it is over. It works on periods the owner started in the app too. list_trackers shows the ongoing periods.",
+    "End a period that is still going on, such as being sick, when the owner says it is over. list_trackers shows the ongoing periods.",
   parameters: Schema.Struct({
     tracker: TrackerInput,
     endDate: Schema.optional(DateInput).annotate({
@@ -885,14 +1130,16 @@ export const EndTrackerPeriod = Tool.make("end_tracker_period", {
 
 export const EditTrackerEntry = Tool.make("edit_tracker_entry", {
   description:
-    "Correct a tracker entry this connection recorded (loggedByThisConnection in get_timeline or get_day): its amount, score, note or end day. Leave out what stays the same. Entries the owner recorded cannot be changed here.",
+    "Correct any tracker entry (get_timeline and get_day give its entryId): its amount, score, note, time, attributes or end day. Leave out what stays the same; attributes you do not name keep their values.",
   parameters: Schema.Struct({
     entryId: InputText,
     amount: EntryAmount,
     score: EntryScore,
     note: Schema.optional(Schema.NullOr(EntryNoteInput)).annotate({
-      description: "The new note. null removes the note of a count or a score.",
+      description: "The new note. null removes the note.",
     }),
+    time: NewTimeInput,
+    attributes: AttributeInputs,
     endDate: Schema.optional(Schema.NullOr(EndDateInput)).annotate({
       description:
         "Only for a note: the new last day of the period. null makes it a single day.",
@@ -907,8 +1154,7 @@ export const EditTrackerEntry = Tool.make("edit_tracker_entry", {
   .annotateMerge(ChangingAnnotations);
 
 export const DeleteTrackerEntry = Tool.make("delete_tracker_entry", {
-  description:
-    "Delete a tracker entry this connection recorded. Entries the owner recorded cannot be deleted here. Undo brings it back.",
+  description: "Delete a tracker entry. Undo brings it back.",
   parameters: Schema.Struct({
     entryId: InputText,
     idempotencyKey: IdempotencyKey,
@@ -955,13 +1201,10 @@ export const CreateFood = Tool.make("create_food", {
 
 export const EditEntry = Tool.make("edit_entry", {
   description:
-    "Change the amount of an entry this connection recorded (loggedByThisConnection in get_day), a one-off's description and values, or when it was eaten. Give only what changes. Entries the owner recorded cannot be changed here.",
+    "Change a food entry (get_day and get_timeline give its entryId): its amount, a one-off's description and values, or when it was eaten. Give only what changes.",
   parameters: Schema.Struct({
     entryId: InputText,
-    time: Schema.optional(InputText).annotate({
-      description:
-        "The new time eaten: now (today only), HH:MM on a 24-hour clock in the owner's time, or unknown to remove the time.",
-    }),
+    time: NewTimeInput,
     grams: Schema.optional(Amount),
     milliliters: Schema.optional(Amount),
     portion: Schema.optional(InputText),
@@ -988,8 +1231,7 @@ export const EditEntry = Tool.make("edit_entry", {
   .annotateMerge(ChangingAnnotations);
 
 export const DeleteEntry = Tool.make("delete_entry", {
-  description:
-    "Delete an entry this connection recorded. Entries the owner recorded cannot be deleted here. Undo brings it back.",
+  description: "Delete a food entry. Undo brings it back.",
   parameters: Schema.Struct({
     entryId: InputText,
     idempotencyKey: IdempotencyKey,
@@ -1003,7 +1245,7 @@ export const DeleteEntry = Tool.make("delete_entry", {
 
 export const UndoWrite = Tool.make("undo", {
   description:
-    "Reverse a write this connection made. With activityId, it reverses that activity; when the activity is itself an undo, that redoes the write it had undone. Without activityId, it reverses this connection's latest write that is not an undo and that this connection has not undone yet, so calling it again steps back one more write; it never redoes. To redo, call undo with the activityId of the undo, which every undo answer gives. It refuses, with the reason, when the owner changed or undid the same data in the Mai app.",
+    "Reverse a change to the diary, made by an agent or by the owner in the app. With activityId, it reverses that activity; when the activity is itself an undo, that redoes the write it had undone. Without activityId, it reverses this connection's latest write that is not an undo and that was not undone yet, so calling it again steps back one more write; it never redoes. To redo, call undo with the activityId of the undo, which every undo answer gives. It refuses, with the reason, when later writes changed the same data.",
   parameters: Schema.Struct({
     activityId: Schema.optional(Schema.Number).annotate({
       description:
@@ -1140,8 +1382,279 @@ export const SetDayPlan = Tool.make("set_day_plan", {
   .annotate(Tool.Title, "Set day plan")
   .annotateMerge(ChangingAnnotations);
 
+export const SetDayStatus = Tool.make("set_day_status", {
+  description:
+    "Say how to read a day's food log. eating: the food is logged and counts in averages, which is how every day starts. fasting: the owner ate nothing on purpose that day; it takes no food entries and counts as 0 kcal in the maintenance estimate. not-recorded: the log is missing or only part of the day, so the day keeps its food but stays out of averages. Mark a day not-recorded when the owner says they did not log everything. Never decide a status from missing entries: ask.",
+  parameters: Schema.Struct({
+    date: Schema.optional(DateInput),
+    status: DailyLogMode,
+    idempotencyKey: IdempotencyKey,
+  }),
+  success: ChangedDayStatus,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Set day status")
+  .annotateMerge(ChangingAnnotations);
+
+export const RemoveDay = Tool.make("remove_day", {
+  description:
+    "Remove a day from the food diary, with its plan and status, as if it was never opened. Only for a day without food entries. Weight and tracker entries of the day stay.",
+  parameters: Schema.Struct({
+    date: DateInput,
+    idempotencyKey: IdempotencyKey,
+  }),
+  success: RemovedDay,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Remove day")
+  .annotateMerge(ChangingAnnotations);
+
+export const DeleteWeight = Tool.make("delete_weight", {
+  description: "Delete the weight of a day. Undo brings it back.",
+  parameters: Schema.Struct({
+    date: DateInput,
+    idempotencyKey: IdempotencyKey,
+  }),
+  success: DeletedWeight,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Delete weight")
+  .annotateMerge(ChangingAnnotations);
+
+const OptionalNutrient = Schema.NullOr(Schema.Number).annotate({
+  description: "null means unknown.",
+});
+
+const FoodIdInput = InputText.annotate({
+  description: "A foodId from search_foods.",
+});
+
+export const GetFood = Tool.make("get_food", {
+  description:
+    "One catalog food in full: its values, portions and prices with their ids, and how many diary entries use it. Read it before you edit a food.",
+  parameters: Schema.Struct({ foodId: FoodIdInput }),
+  success: FoodView,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Get food")
+  .annotateMerge(ReadAnnotations);
+
+export const EditFood = Tool.make("edit_food", {
+  description:
+    "Correct a catalog food: its name, brand, values, or how much a volume of it weighs. Leave out what stays the same. Values refer to the amount get_food gives as per. This rewrites every past entry of the food, so use it to correct a mistake; when the product itself changed, create a new food instead.",
+  parameters: Schema.Struct({
+    foodId: FoodIdInput,
+    name: Schema.optional(InputText),
+    brand: Schema.optional(Schema.NullOr(InputText)).annotate({
+      description: "null removes the brand.",
+    }),
+    energyKcal: Schema.optional(Schema.Number),
+    proteinGrams: Schema.optional(Schema.Number),
+    carbsGrams: Schema.optional(Schema.Number),
+    fatGrams: Schema.optional(Schema.Number),
+    fiberGrams: Schema.optional(OptionalNutrient),
+    sugarGrams: Schema.optional(OptionalNutrient),
+    saturatedFatGrams: Schema.optional(OptionalNutrient),
+    saltGrams: Schema.optional(OptionalNutrient),
+    gramsPer100Ml: Schema.optional(Schema.NullOr(Schema.Number)).annotate({
+      description:
+        "How many grams 100 ml of it weigh, so it can be logged in both. null removes it.",
+    }),
+    idempotencyKey: IdempotencyKey,
+  }),
+  success: ChangedFood,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Edit food")
+  .annotateMerge(ChangingAnnotations);
+
+export const DeleteFood = Tool.make("delete_food", {
+  description:
+    "Delete a catalog food that no diary entry uses. Undo brings it back.",
+  parameters: Schema.Struct({
+    foodId: FoodIdInput,
+    idempotencyKey: IdempotencyKey,
+  }),
+  success: DeletedFood,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Delete food")
+  .annotateMerge(ChangingAnnotations);
+
+const FoodPortionInput = InputText.annotate({
+  description: "A portion of the food, by its name or portionId.",
+});
+
+export const SetFoodPortion = Tool.make("set_food_portion", {
+  description:
+    "Add a named portion to a food, such as Slice of 30 g, or change one. To change a portion, name it in portion. Changing a portion's size rewrites every past entry that used it.",
+  parameters: Schema.Struct({
+    foodId: FoodIdInput,
+    portion: Schema.optional(FoodPortionInput).annotate({
+      description:
+        "The portion to change, by its name or portionId. Omit to add a new one.",
+    }),
+    name: Schema.optional(InputText).annotate({
+      description: "The portion's name. Required for a new one.",
+    }),
+    amount: Schema.optional(Amount).annotate({
+      description: "The size of one portion. Required for a new one.",
+    }),
+    unit: Schema.optional(MeasurementUnit).annotate({
+      description: "The unit of amount. Default g for a new portion.",
+    }),
+    idempotencyKey: IdempotencyKey,
+  }),
+  success: ChangedFood,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Set food portion")
+  .annotateMerge(ChangingAnnotations);
+
+export const RemoveFoodPortion = Tool.make("remove_food_portion", {
+  description: "Remove a portion that no diary entry uses from a food.",
+  parameters: Schema.Struct({
+    foodId: FoodIdInput,
+    portion: FoodPortionInput,
+    idempotencyKey: IdempotencyKey,
+  }),
+  success: ChangedFood,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Remove food portion")
+  .annotateMerge(ChangingAnnotations);
+
+export const SetFoodPrice = Tool.make("set_food_price", {
+  description:
+    "Add a price to a food, such as 3.20 EUR for 500 g, or change one. The current price is the one the app uses for costs; a new price becomes the current one unless current is false.",
+  parameters: Schema.Struct({
+    foodId: FoodIdInput,
+    priceId: Schema.optional(InputText).annotate({
+      description: "The price to change, from get_food. Omit to add one.",
+    }),
+    price: Schema.optional(Amount).annotate({
+      description: "In whole currency units, such as 3.20. Required to add.",
+    }),
+    currency: Schema.optional(CurrencyCode).annotate({
+      description: "Required to add.",
+    }),
+    amount: Schema.optional(Amount).annotate({
+      description: "How much food the price is for. Required to add.",
+    }),
+    unit: Schema.optional(MeasurementUnit).annotate({
+      description: "The unit of amount. Default g.",
+    }),
+    current: Schema.optional(Schema.Boolean),
+    idempotencyKey: IdempotencyKey,
+  }),
+  success: ChangedFood,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Set food price")
+  .annotateMerge(ChangingAnnotations);
+
+export const RemoveFoodPrice = Tool.make("remove_food_price", {
+  description: "Remove a price from a food.",
+  parameters: Schema.Struct({
+    foodId: FoodIdInput,
+    priceId: InputText.annotate({ description: "A priceId from get_food." }),
+    idempotencyKey: IdempotencyKey,
+  }),
+  success: ChangedFood,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Remove food price")
+  .annotateMerge(ChangingAnnotations);
+
+export const EditTracker = Tool.make("edit_tracker", {
+  description:
+    "Change a tracker's name, emoji, unit, tap amount or place in the list, or archive it. An archived tracker keeps its entries and leaves the app's lists. A tracker's kind never changes. Its attributes have their own tools.",
+  parameters: Schema.Struct({
+    tracker: TrackerInput.annotate({
+      description:
+        "The tracker by its name. An archived one is found by its name too.",
+    }),
+    name: Schema.optional(InputText),
+    emoji: Schema.optional(InputText),
+    unit: Schema.optional(Schema.NullOr(InputText)).annotate({
+      description:
+        "Only for a count. It changes how every entry reads, not the amounts. null removes it.",
+    }),
+    tapAmount: Schema.optional(Schema.NullOr(Schema.Number)).annotate({
+      description:
+        "Only for a count: the amount one tap in the app records, such as 0.25 for a glass of water in L. null goes back to 1.",
+    }),
+    position: Schema.optional(Schema.Number).annotate({
+      description: "Its place in the app's list, 0 for the first.",
+    }),
+    archived: Schema.optional(Schema.Boolean).annotate({
+      description: "true archives the tracker, false brings it back.",
+    }),
+    idempotencyKey: IdempotencyKey,
+  }),
+  success: SavedTracker,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Edit tracker")
+  .annotateMerge(ChangingAnnotations);
+
+export const SetTrackerAttribute = Tool.make("set_tracker_attribute", {
+  description:
+    "Add an attribute to a tracker, or change one it has. An attribute is a structured detail its entries can carry: one option of a choice, yes or no, or a number. Look at list_trackers first and extend what is there, such as a new option of an existing choice, instead of adding something close to it. Propose it to the owner before you add it. For a choice, send all of its options: one you leave out is removed from the list, but entries that used it keep it. The kind of an attribute never changes.",
+  parameters: Schema.Struct({
+    tracker: TrackerInput,
+    ...AttributeDefinitionInput.fields,
+    kind: Schema.optional(AttributeKind).annotate({
+      description:
+        "Required for a new attribute. choice: exactly one of a few options. yes-no: true or false, such as Caffeinated. number: a value, such as a consistency from 1 to 7.",
+    }),
+    newName: Schema.optional(InputText).annotate({
+      description: "Renames an attribute, in every entry too.",
+    }),
+    renameOptions: Schema.optional(
+      Schema.Array(Schema.Struct({ from: InputText, to: InputText }))
+    ).annotate({
+      description:
+        "Renames options of a choice, in every entry too. Use it instead of leaving out the old name.",
+    }),
+    idempotencyKey: IdempotencyKey,
+  }),
+  success: SavedTracker,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Set tracker attribute")
+  .annotateMerge(ChangingAnnotations);
+
+export const RemoveTrackerAttribute = Tool.make("remove_tracker_attribute", {
+  description:
+    "Remove an attribute from a tracker. New entries can no longer use it; entries that have a value keep it.",
+  parameters: Schema.Struct({
+    tracker: TrackerInput,
+    name: InputText,
+    idempotencyKey: IdempotencyKey,
+  }),
+  success: SavedTracker,
+  failure: ToolRefused,
+  dependencies: [CurrentCaller],
+})
+  .annotate(Tool.Title, "Remove tracker attribute")
+  .annotateMerge(ChangingAnnotations);
+
 export const ReadTools = Toolkit.make(
   SearchFoods,
+  GetFood,
   GetDay,
   GetPeriodSummary,
   ListRepeatableMeals,
@@ -1154,13 +1667,25 @@ export const ReadTools = Toolkit.make(
 export const WriteTools = Toolkit.make(
   LogMeal,
   RepeatMeal,
+  SetDayStatus,
+  RemoveDay,
   LogWeight,
+  DeleteWeight,
   CreateTracker,
+  EditTracker,
+  SetTrackerAttribute,
+  RemoveTrackerAttribute,
   LogTracker,
   EndTrackerPeriod,
   EditTrackerEntry,
   DeleteTrackerEntry,
   CreateFood,
+  EditFood,
+  DeleteFood,
+  SetFoodPortion,
+  RemoveFoodPortion,
+  SetFoodPrice,
+  RemoveFoodPrice,
   EditEntry,
   DeleteEntry,
   CreatePlan,
