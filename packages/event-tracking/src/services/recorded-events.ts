@@ -10,6 +10,7 @@ import {
 } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { EntryAttribute, entryAttributesMisfit } from "../attributes.ts";
 import {
   DateKey,
   EntryNote,
@@ -19,45 +20,54 @@ import {
   RecordedEvent,
   RecordedEventId,
 } from "../domain.ts";
-import { entryMisfit } from "../trackers.ts";
+import {
+  EventTimeDetails,
+  NoTimeDetails,
+  storedTimeDetails,
+} from "../event-time.ts";
+import { entryMisfit, isPeriodEntry, periodsOverlap } from "../trackers.ts";
 import { RecordableEventNotFound } from "./recordable-events.ts";
 import { EventTrackingStore } from "./store.ts";
 import { EventTrackingTimeZone } from "./time-zone.ts";
 
 export { RecordableEventNotFound } from "./recordable-events.ts";
 
-const _RecordNowInput = Schema.Struct({
-  recordableEventId: RecordableEventId,
+const _EntryInputFields = {
   value: Schema.optional(EntryValue),
   note: Schema.optional(EntryNote),
   endDateKey: Schema.optional(DateKey),
   ongoing: Schema.optional(Schema.Boolean),
+  attributes: Schema.optional(Schema.Array(EntryAttribute)),
+};
+
+const _RecordNowInput = Schema.Struct({
+  recordableEventId: RecordableEventId,
+  ..._EntryInputFields,
 });
 
 const _RecordOnPastDayInput = Schema.Struct({
   recordableEventId: RecordableEventId,
   dateKey: DateKey,
-  value: Schema.optional(EntryValue),
-  note: Schema.optional(EntryNote),
-  endDateKey: Schema.optional(DateKey),
-  ongoing: Schema.optional(Schema.Boolean),
+  ..._EntryInputFields,
 });
 
 const _RecordOnDayInput = Schema.Struct({
   recordableEventId: RecordableEventId,
   dateKey: DateKey,
-  value: Schema.optional(EntryValue),
-  note: Schema.optional(EntryNote),
-  endDateKey: Schema.optional(DateKey),
-  ongoing: Schema.optional(Schema.Boolean),
+  ..._EntryInputFields,
+  occurredAt: Schema.optional(Schema.DateTimeUtcFromMillis),
+  ...EventTimeDetails,
 });
 
 const _UpdateRecordedEventInput = Schema.Struct({
   recordedEventId: RecordedEventId,
-  value: Schema.optional(EntryValue),
-  note: Schema.optional(EntryNote),
-  endDateKey: Schema.optional(DateKey),
-  ongoing: Schema.optional(Schema.Boolean),
+  ..._EntryInputFields,
+});
+
+const _SetRecordedEventTimeInput = Schema.Struct({
+  recordedEventId: RecordedEventId,
+  occurredAt: Schema.NullOr(Schema.DateTimeUtcFromMillis),
+  ...EventTimeDetails,
 });
 
 const _RecordManyOnPastDayInput = Schema.Struct({
@@ -98,11 +108,15 @@ export type DeleteRecordedEventInput = typeof _DeleteRecordedEventInput.Encoded;
 
 export type UpdateRecordedEventInput = typeof _UpdateRecordedEventInput.Encoded;
 
+export type SetRecordedEventTimeInput =
+  typeof _SetRecordedEventTimeInput.Encoded;
+
 type _EntryFields = {
   readonly value?: EntryValue | undefined;
   readonly note?: EntryNote | undefined;
   readonly endDateKey?: DateKey | undefined;
   readonly ongoing?: boolean | undefined;
+  readonly attributes?: readonly EntryAttribute[] | undefined;
 };
 
 export class RecordedEventNow extends Data.TaggedClass("RecordedEventNow")<{
@@ -233,6 +247,18 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
           })
         );
       });
+      const findRecordedEvent = Effect.fn("RecordedEvents.findRecordedEvent")(
+        function* (recordedEventId: RecordedEventId) {
+          return yield* Array.head(
+            yield* store.findRecordedEventById(recordedEventId)
+          ).pipe(
+            Option.match({
+              onNone: () => new RecordedEventNotFound({ recordedEventId }),
+              onSome: Effect.succeed,
+            })
+          );
+        }
+      );
       const ensureRecordable = Effect.fn("RecordedEvents.ensureRecordable")(
         function* (recordableEventId: RecordableEventId) {
           const recordableEvent = yield* findRecordableEvent(recordableEventId);
@@ -247,21 +273,51 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
       const ensureFits = Effect.fn("RecordedEvents.ensureFits")(function* ({
         dateKey,
         fields,
+        previous,
         recordableEvent,
       }: {
         readonly dateKey: DateKey;
         readonly fields: _EntryFields;
+        readonly previous: RecordedEvent | null;
         readonly recordableEvent: RecordableEvent;
       }) {
+        const details = { dateKey, ...fields };
         const misfit = entryMisfit({
           kind: recordableEvent.kind,
-          details: { dateKey, ...fields },
-        });
+          details,
+        }).pipe(
+          Option.orElse(() =>
+            entryAttributesMisfit({
+              attributes: recordableEvent.attributes,
+              previous: previous?.attributes ?? [],
+              values: fields.attributes ?? [],
+            })
+          )
+        );
 
         if (Option.isSome(misfit)) {
           return yield* new RecordedEventDoesNotFitTracker({
             recordableEventId: recordableEvent.id,
             reason: misfit.value,
+          });
+        }
+
+        if (fields.ongoing !== true && fields.endDateKey === undefined) {
+          return;
+        }
+
+        const overlapping = (yield* store.listRecordedEvents).find(
+          (recordedEvent) =>
+            recordedEvent.recordableEventId === recordableEvent.id &&
+            recordedEvent.id !== previous?.id &&
+            isPeriodEntry(recordedEvent) &&
+            periodsOverlap({ first: recordedEvent, second: details })
+        );
+
+        if (overlapping !== undefined) {
+          return yield* new RecordedEventDoesNotFitTracker({
+            recordableEventId: recordableEvent.id,
+            reason: `${recordableEvent.name} is already recorded from ${overlapping.dateKey}${overlapping.endDateKey === undefined ? " and still going" : ` to ${overlapping.endDateKey}`}. Edit that entry instead.`,
           });
         }
       });
@@ -270,28 +326,42 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
           dateKey,
           fields,
           now,
-          occurredAt,
           recordableEvent,
+          time,
         }: {
           readonly dateKey: DateKey;
           readonly fields: _EntryFields;
           readonly now: number;
-          readonly occurredAt: number | undefined;
           readonly recordableEvent: RecordableEvent;
+          readonly time: {
+            readonly occurredAt?: DateTime.Utc | undefined;
+          } & EventTimeDetails;
         }) {
-          yield* ensureFits({ dateKey, fields, recordableEvent });
+          yield* ensureFits({
+            dateKey,
+            fields,
+            previous: null,
+            recordableEvent,
+          });
 
           return yield* Schema.decodeEffect(RecordedEvent)({
             id: yield* crypto.uuidV4(),
             recordableEventId: recordableEvent.id,
             dateKey,
-            ...(occurredAt === undefined ? {} : { occurredAt }),
+            ...(time.occurredAt === undefined
+              ? {}
+              : { occurredAt: DateTime.toEpochMillis(time.occurredAt) }),
+            ...storedTimeDetails({
+              hasClockTime: time.occurredAt !== undefined,
+              details: time,
+            }),
             ...(fields.value === undefined ? {} : { value: fields.value }),
             ...(fields.note === undefined ? {} : { note: fields.note }),
             ...(fields.endDateKey === undefined
               ? {}
               : { endDateKey: fields.endDateKey }),
             ongoing: fields.ongoing === true,
+            attributes: fields.attributes ?? [],
             createdAt: now,
             updatedAt: now,
           });
@@ -323,8 +393,8 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
             dateKey,
             fields: decodedInput,
             now,
-            occurredAt: now,
             recordableEvent,
+            time: {},
           });
 
           yield* store.insertRecordedEvent(recordedEvent);
@@ -365,8 +435,8 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
               dateKey: decodedInput.dateKey,
               fields: decodedInput,
               now,
-              occurredAt: undefined,
               recordableEvent,
+              time: {},
             });
 
             yield* store.insertRecordedEvent(recordedEvent);
@@ -393,8 +463,8 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
             dateKey: decodedInput.dateKey,
             fields: decodedInput,
             now,
-            occurredAt: undefined,
             recordableEvent,
+            time: decodedInput,
           });
 
           yield* store.insertRecordedEvent(recordedEvent);
@@ -436,8 +506,8 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
                   dateKey: decodedInput.dateKey,
                   fields: {},
                   now,
-                  occurredAt: undefined,
                   recordableEvent,
+                  time: {},
                 })
             );
 
@@ -492,26 +562,20 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
           const decodedInput = yield* Schema.decodeEffect(
             _UpdateRecordedEventInput
           )(input);
-          const previousRecordedEvent = yield* Array.head(
-            yield* store.findRecordedEventById(decodedInput.recordedEventId)
-          ).pipe(
-            Option.match({
-              onNone: () =>
-                Effect.fail(
-                  new RecordedEventNotFound({
-                    recordedEventId: decodedInput.recordedEventId,
-                  })
-                ),
-              onSome: Effect.succeed,
-            })
+          const previousRecordedEvent = yield* findRecordedEvent(
+            decodedInput.recordedEventId
           );
           const recordableEvent = yield* findRecordableEvent(
             previousRecordedEvent.recordableEventId
           );
 
+          const attributes =
+            decodedInput.attributes ?? previousRecordedEvent.attributes;
+
           yield* ensureFits({
             dateKey: previousRecordedEvent.dateKey,
-            fields: decodedInput,
+            fields: { ...decodedInput, attributes },
+            previous: previousRecordedEvent,
             recordableEvent,
           });
 
@@ -524,6 +588,50 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
             note: decodedInput.note,
             endDateKey: decodedInput.endDateKey,
             ongoing: decodedInput.ongoing === true,
+            attributes,
+            updatedAt: Math.max(
+              DateTime.toEpochMillis(yield* DateTime.now),
+              encodedPreviousRecordedEvent.createdAt
+            ),
+          });
+
+          yield* store.updateRecordedEvent(recordedEvent);
+
+          return new UpdatedRecordedEvent({
+            previousRecordedEvent,
+            recordableEvent,
+            recordedEvent,
+          });
+        }),
+
+        setTime: Effect.fn("RecordedEvents.setTime")(function* ({
+          input,
+        }: {
+          readonly input: SetRecordedEventTimeInput;
+        }) {
+          const decodedInput = yield* Schema.decodeEffect(
+            _SetRecordedEventTimeInput
+          )(input);
+          const previousRecordedEvent = yield* findRecordedEvent(
+            decodedInput.recordedEventId
+          );
+          const recordableEvent = yield* findRecordableEvent(
+            previousRecordedEvent.recordableEventId
+          );
+          const encodedPreviousRecordedEvent = yield* Schema.encodeEffect(
+            RecordedEvent
+          )(previousRecordedEvent);
+          const recordedEvent = yield* Schema.decodeEffect(RecordedEvent)({
+            ...encodedPreviousRecordedEvent,
+            ...NoTimeDetails,
+            occurredAt:
+              decodedInput.occurredAt === null
+                ? undefined
+                : DateTime.toEpochMillis(decodedInput.occurredAt),
+            ...storedTimeDetails({
+              hasClockTime: decodedInput.occurredAt !== null,
+              details: decodedInput,
+            }),
             updatedAt: Math.max(
               DateTime.toEpochMillis(yield* DateTime.now),
               encodedPreviousRecordedEvent.createdAt
@@ -547,17 +655,8 @@ export class RecordedEvents extends Context.Service<RecordedEvents>()(
           const decodedInput = yield* Schema.decodeEffect(
             _DeleteRecordedEventInput
           )(input);
-          const recordedEvents = yield* store.findRecordedEventById(
+          const recordedEvent = yield* findRecordedEvent(
             decodedInput.recordedEventId
-          );
-          const recordedEvent = yield* Array.head(recordedEvents).pipe(
-            Option.match({
-              onNone: () =>
-                new RecordedEventNotFound({
-                  recordedEventId: decodedInput.recordedEventId,
-                }),
-              onSome: Effect.succeed,
-            })
           );
 
           yield* store.deleteRecordedEvent(recordedEvent.id);
@@ -579,5 +678,6 @@ export const RecordedEventsInputSchemas = {
   listRecent: _ListRecentRecordedEventsInput,
   listRange: _ListRecordedEventsRangeInput,
   update: _UpdateRecordedEventInput,
+  setTime: _SetRecordedEventTimeInput,
   delete: _DeleteRecordedEventInput,
 };

@@ -20,13 +20,67 @@ const encodeJson = Schema.encodeUnknownEffect(
   Schema.fromJsonString(Schema.Unknown)
 );
 
+export interface OnceOptions<A> {
+  readonly tool: string;
+  readonly params: { readonly idempotencyKey: string };
+  readonly success: Schema.Codec<A, unknown>;
+}
+
+const _requestHash = Effect.fnUntraced(function* (options: {
+  readonly tool: string;
+  readonly params: unknown;
+}) {
+  const secrets = yield* Secrets;
+  const encodedParams = yield* encodeJson(options.params).pipe(Effect.orDie);
+  return yield* secrets.hash(`${options.tool}\u0000${encodedParams}`);
+});
+
+export const runOnce =
+  <A extends { readonly replayed: boolean }>(options: OnceOptions<A>) =>
+  <E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const caller = yield* CurrentCaller;
+      const now = yield* Clock.currentTimeMillis;
+      yield* sql`
+        DELETE FROM mai_server_mcp_idempotency
+        WHERE created_at <= ${now - IdempotencyRetentionMillis}
+      `.pipe(Effect.orDie);
+      const existing = yield* SqlSchema.findOneOption({
+        Request: Schema.Struct({}),
+        Result: IdempotencyRow,
+        execute: () => sql`
+          SELECT tool, request_hash AS requestHash, response
+          FROM mai_server_mcp_idempotency
+          WHERE principal_id = ${caller.id}
+            AND idempotency_key = ${options.params.idempotencyKey}
+        `,
+      })({}).pipe(Effect.orDie);
+      if (Option.isNone(existing)) {
+        return yield* effect;
+      }
+      if (
+        existing.value.tool !== options.tool ||
+        existing.value.requestHash !== (yield* _requestHash(options))
+      ) {
+        return yield* refuse({
+          reason: "idempotency-key-reused",
+          message:
+            "This idempotencyKey was already used for a different call in the last 24 hours. Use a new key for a new action; reuse a key only to retry the exact same call.",
+        });
+      }
+      const stored = yield* Schema.decodeEffect(
+        Schema.fromJsonString(options.success)
+      )(existing.value.response).pipe(Effect.orDie);
+      return { ...stored, replayed: true };
+    });
+
 export interface ToolWrite<A, D, R, R2> {
   readonly tool: string;
   readonly idempotencyKey: string;
   readonly params: unknown;
   readonly payload?: unknown;
   readonly success: Schema.Codec<A, unknown>;
-  readonly notOwnData?: string;
   readonly write: Effect.Effect<D, ToolRefused, R>;
   readonly respond: (options: {
     readonly result: D;
@@ -45,47 +99,13 @@ export const runToolWrite = <
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const writes = yield* Writes;
-    const secrets = yield* Secrets;
     const caller = yield* CurrentCaller;
     const now = yield* Clock.currentTimeMillis;
     const responseJson = Schema.fromJsonString(options.success);
-    const encodedParams = yield* encodeJson(options.params).pipe(Effect.orDie);
-    const requestHash = yield* secrets.hash(
-      `${options.tool}\u0000${encodedParams}`
-    );
-    yield* sql`
-      DELETE FROM mai_server_mcp_idempotency
-      WHERE created_at <= ${now - IdempotencyRetentionMillis}
-    `.pipe(Effect.orDie);
-    const existing = yield* SqlSchema.findOneOption({
-      Request: Schema.Struct({}),
-      Result: IdempotencyRow,
-      execute: () => sql`
-        SELECT tool, request_hash AS requestHash, response
-        FROM mai_server_mcp_idempotency
-        WHERE principal_id = ${caller.id}
-          AND idempotency_key = ${options.idempotencyKey}
-      `,
-    })({}).pipe(Effect.orDie);
-    if (Option.isSome(existing)) {
-      if (
-        existing.value.tool !== options.tool ||
-        existing.value.requestHash !== requestHash
-      ) {
-        return yield* refuse({
-          reason: "idempotency-key-reused",
-          message:
-            "This idempotencyKey was already used for a different call in the last 24 hours. Use a new key for a new action; reuse a key only to retry the exact same call.",
-        });
-      }
-      const stored = yield* Schema.decodeEffect(responseJson)(
-        existing.value.response
-      ).pipe(Effect.orDie);
-      return { ...stored, replayed: true };
-    }
+    const requestHash = yield* _requestHash(options);
     const captured = yield* Ref.make(Option.none<A>());
     yield* writes
-      .runRpc({
+      .run({
         operation:
           options.tool === "undo" ? UndoOperation : `Mcp.${options.tool}`,
         payload: options.payload ?? options.params,
@@ -115,15 +135,6 @@ export const runToolWrite = <
       })
       .pipe(
         Effect.catchTags({
-          Forbidden: () =>
-            Effect.fail(
-              refuse({
-                reason: "not-allowed",
-                message:
-                  options.notOwnData ??
-                  "This would change data the owner recorded, and this connection may change only what it recorded itself, so nothing was saved. If the owner wants this change, they can make it in the Mai app.",
-              })
-            ),
           SqlError: () =>
             Effect.fail(
               refuse({

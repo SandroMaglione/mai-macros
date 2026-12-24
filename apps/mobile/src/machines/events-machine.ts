@@ -1,3 +1,9 @@
+import {
+  EntryAttribute,
+  TrackerAttributeInput,
+  activeAttributes,
+  entryAttributesMisfit,
+} from "@mai/event-tracking/attributes";
 import * as EventDomain from "@mai/event-tracking/domain";
 import * as RecordableEventsService from "@mai/event-tracking/services/recordable-events";
 import * as RecordedEventsService from "@mai/event-tracking/services/recorded-events";
@@ -17,6 +23,21 @@ import {
 
 import { dateKeyFromDate } from "../lib/date-keys.ts";
 import { AppActivity } from "./services/app-activity.ts";
+import { reloadOnDataChange } from "./services/data-changes.ts";
+import {
+  AttributeForm,
+  AttributeTextField,
+  EmptyAttributeForm,
+  EntryAttributeDraft,
+  attributeForm,
+  attributeFormsIssue,
+  attributeInputs,
+  draftedEntryAttributes,
+  entryAttributeDrafts,
+  nextEntryAttributeDrafts,
+  replaceForm,
+  withTypedOption,
+} from "./tracker-attribute-drafts.ts";
 
 export const EventTimelinePageSize = 30;
 
@@ -42,6 +63,8 @@ const RecordEntryInput = Schema.Struct({
   value: Schema.NullOr(Schema.Number),
   note: Schema.NullOr(Schema.String),
   ongoing: Schema.Boolean,
+  attributes: Schema.Array(EntryAttribute),
+  recordedEvent: Schema.NullOr(EventDomain.RecordedEvent),
 });
 
 const EndPeriodInput = Schema.Struct({
@@ -54,6 +77,8 @@ const EntryDraft = Schema.Struct({
   noteInput: Schema.String,
   ongoing: Schema.Boolean,
   score: Schema.NullOr(Schema.Int),
+  attributes: Schema.Array(EntryAttributeDraft),
+  recordedEvent: Schema.NullOr(EventDomain.RecordedEvent),
 });
 
 export type EntryDraft = typeof EntryDraft.Type;
@@ -76,6 +101,7 @@ const SaveRecordableEventInput = Schema.Union([
     kind: EventDomain.TrackerKind,
     unit: Schema.NullOr(Schema.String),
     tapAmount: Schema.NullOr(Schema.Number),
+    attributes: Schema.NullOr(Schema.Array(TrackerAttributeInput)),
   }),
   Schema.TaggedStruct("Update", {
     emoji: Schema.String,
@@ -84,6 +110,7 @@ const SaveRecordableEventInput = Schema.Union([
     recordableEventId: EventDomain.RecordableEventId,
     unit: Schema.NullOr(Schema.String),
     tapAmount: Schema.NullOr(Schema.Number),
+    attributes: Schema.NullOr(Schema.Array(TrackerAttributeInput)),
   }),
 ]);
 
@@ -91,6 +118,14 @@ const ToggleRecordableEventInput = Schema.Struct({
   action: Schema.Literals(["archive", "unarchive"]),
   recordableEventId: EventDomain.RecordableEventId,
 });
+
+const AttributeEditor = Schema.Struct({
+  index: Schema.NullOr(Schema.Int),
+  form: AttributeForm,
+  issue: Schema.NullOr(Schema.String),
+});
+
+export type AttributeEditor = typeof AttributeEditor.Type;
 
 const PastEventSelection = Schema.Struct({
   count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -244,6 +279,18 @@ const _tapAmount = ({
     ? null
     : Option.getOrNull(parseEntryAmount(tapAmountInput));
 
+const EmptyTrackerForm = {
+  editingRecordableEventId: null,
+  emojiInput: "",
+  nameInput: "",
+  kindInput: "count" as const,
+  unitInput: "",
+  tapAmountInput: "",
+  attributeForms: [],
+  attributesChanged: false,
+  attributeEditor: null,
+};
+
 export const draftEntryInput = ({
   draft,
   recordableEvent,
@@ -272,24 +319,40 @@ export const draftEntryInput = ({
         : null;
   const note = draft.noteInput.trim() === "" ? null : draft.noteInput.trim();
   const ongoing = recordableEvent.kind === "note" && draft.ongoing;
-  const misfit = Trackers.entryMisfit({
-    kind: recordableEvent.kind,
-    details: {
-      dateKey: todayDateKey,
-      ...(value === null ? {} : { value }),
-      ...(note === null ? {} : { note }),
-      ongoing,
-    },
-  });
 
-  return Option.isSome(misfit) || (note !== null && note.length > 500)
-    ? Option.none()
-    : Option.some({
-        recordableEventId: recordableEvent.id,
-        value,
-        note,
-        ongoing,
-      });
+  return draftedEntryAttributes(draft.attributes).pipe(
+    Option.filter(
+      (attributes) =>
+        (note === null || note.length <= 500) &&
+        Option.isNone(
+          Trackers.entryMisfit({
+            kind: recordableEvent.kind,
+            details: {
+              dateKey: draft.recordedEvent?.dateKey ?? todayDateKey,
+              ...(value === null ? {} : { value }),
+              ...(note === null ? {} : { note }),
+              ongoing,
+              attributes,
+            },
+          })
+        ) &&
+        Option.isNone(
+          entryAttributesMisfit({
+            attributes: recordableEvent.attributes,
+            previous: draft.recordedEvent?.attributes ?? [],
+            values: attributes,
+          })
+        )
+    ),
+    Option.map((attributes) => ({
+      recordableEventId: recordableEvent.id,
+      value,
+      note,
+      ongoing,
+      attributes,
+      recordedEvent: draft.recordedEvent,
+    }))
+  );
 };
 
 const _danger = (message: string) => ({
@@ -337,6 +400,9 @@ export const EventTrackerStates = Machine.state({
         kindInput: EventDomain.TrackerKind,
         unitInput: Schema.String,
         tapAmountInput: Schema.String,
+        attributeForms: Schema.Array(AttributeForm),
+        attributesChanged: Schema.Boolean,
+        attributeEditor: Schema.NullOr(AttributeEditor),
         entryDraft: Schema.NullOr(EntryDraft),
         focusRecordableEventId: Schema.NullOr(EventDomain.RecordableEventId),
         notice: Schema.NullOr(TrackerNotice),
@@ -365,7 +431,17 @@ export const EventTrackerEvents = Machine.events({
   ChangeKind: { value: EventDomain.TrackerKind },
   ChangeUnit: { value: Schema.String },
   ChangeTapAmount: { value: Schema.String },
+  OpenAttribute: { index: Schema.NullOr(Schema.Int) },
+  ChangeAttributeText: { field: AttributeTextField, value: Schema.String },
+  ChangeAttributeKind: { value: AttributeForm.fields.kind },
+  AddAttributeOption: {},
+  RemoveAttributeOption: { index: Schema.Int },
+  SaveAttribute: {},
+  RemoveAttribute: {},
+  CloseAttribute: {},
   OpenEntry: RecordEventInput.fields,
+  EditEntry: EndPeriodInput.fields,
+  ChangeEntryAttribute: { change: EntryAttributeDraft },
   ChangeEntryAmount: { value: Schema.String },
   ChangeEntryNote: { value: Schema.String },
   ChangeEntryScore: { value: Schema.Int },
@@ -454,17 +530,47 @@ export const EventTrackerMachine = Machine.make({
           })
         )
       ),
-    recordNow: (input: typeof RecordEntryInput.Type) =>
+    recordEntry: ({
+      input,
+      todayDateKey,
+    }: {
+      readonly input: typeof RecordEntryInput.Type;
+      readonly todayDateKey: EventDomain.DateKey;
+    }) =>
       Effect.gen(function* () {
         const recordedEvents = yield* RecordedEventsService.RecordedEvents;
-        const recorded = yield* recordedEvents.recordNow({
-          input: {
-            recordableEventId: input.recordableEventId,
-            ...(input.value === null ? {} : { value: input.value }),
-            ...(input.note === null ? {} : { note: input.note }),
-            ...(input.ongoing ? { ongoing: true } : {}),
-          },
-        });
+        const previous = input.recordedEvent;
+        const fields = {
+          ...(input.value === null ? {} : { value: input.value }),
+          ...(input.note === null ? {} : { note: input.note }),
+          ...(input.ongoing ? { ongoing: true } : {}),
+        };
+        const lastDateKey =
+          previous === null || input.ongoing
+            ? undefined
+            : previous.ongoing
+              ? todayDateKey
+              : previous.endDateKey;
+        const recorded = yield* previous === null
+          ? recordedEvents.recordNow({
+              input: {
+                recordableEventId: input.recordableEventId,
+                ...fields,
+                ...(Array.isReadonlyArrayNonEmpty(input.attributes)
+                  ? { attributes: input.attributes }
+                  : {}),
+              },
+            })
+          : recordedEvents.update({
+              input: {
+                recordedEventId: previous.id,
+                ...fields,
+                ...(lastDateKey === undefined || lastDateKey <= previous.dateKey
+                  ? {}
+                  : { endDateKey: lastDateKey }),
+                attributes: input.attributes,
+              },
+            });
 
         return {
           _tag: "Recorded" as const,
@@ -482,6 +588,11 @@ export const EventTrackerMachine = Machine.make({
             Effect.succeed({
               _tag: "Failed" as const,
               message: "This event no longer exists.",
+            }),
+          RecordedEventNotFound: () =>
+            Effect.succeed({
+              _tag: "Failed" as const,
+              message: "This entry no longer exists.",
             }),
           RecordedEventDoesNotFitTracker: (error) =>
             Effect.succeed({
@@ -608,6 +719,9 @@ export const EventTrackerMachine = Machine.make({
               ...(input.tapAmount === null || input.kind !== "count"
                 ? {}
                 : { tapAmount: input.tapAmount }),
+              ...(input.attributes === null
+                ? {}
+                : { attributes: input.attributes }),
             },
           });
 
@@ -626,6 +740,9 @@ export const EventTrackerMachine = Machine.make({
             recordableEventId: input.recordableEventId,
             ...(input.unit === null ? {} : { unit: input.unit }),
             ...(input.tapAmount === null ? {} : { tapAmount: input.tapAmount }),
+            ...(input.attributes === null
+              ? {}
+              : { attributes: input.attributes }),
           },
         });
 
@@ -645,6 +762,11 @@ export const EventTrackerMachine = Machine.make({
             Effect.succeed({
               _tag: "Failed" as const,
               message: "This event no longer exists.",
+            }),
+          InvalidTrackerAttributes: (error) =>
+            Effect.succeed({
+              _tag: "Failed" as const,
+              message: error.reason,
             }),
           TrackerUnitNotAllowed: () =>
             Effect.succeed({
@@ -723,6 +845,27 @@ export const EventTrackerMachine = Machine.make({
       ),
   },
   streams: {
+    reloadEventTracker: (range: {
+      readonly startDateKey: EventDomain.DateKey;
+      readonly endDateKey: EventDomain.DateKey;
+    }) =>
+      reloadOnDataChange(
+        Effect.gen(function* () {
+          const recordableEvents =
+            yield* RecordableEventsService.RecordableEvents;
+          const recordedEvents = yield* RecordedEventsService.RecordedEvents;
+
+          const loaded = yield* Effect.all(
+            {
+              recordableEvents: recordableEvents.list(),
+              recordedEvents: recordedEvents.listRange({ input: range }),
+            },
+            { concurrency: "unbounded" }
+          );
+
+          return { ...loaded, range };
+        })
+      ),
     trackToday: Stream.unwrap(
       Effect.gen(function* () {
         const appActivity = yield* AppActivity;
@@ -761,12 +904,7 @@ export const EventTrackerMachine = Machine.make({
             detailDateKey: null,
             detailRecordableEventId: null,
             editingDateKey: null,
-            editingRecordableEventId: null,
-            emojiInput: "",
-            nameInput: "",
-            kindInput: "count" as const,
-            unitInput: "",
-            tapAmountInput: "",
+            ...EmptyTrackerForm,
             entryDraft: null,
             focusRecordableEventId: root.openRecordableEventId,
             notice: null,
@@ -784,6 +922,33 @@ export const EventTrackerMachine = Machine.make({
     },
     Loaded: {
       initial: { target: "Loaded.Ready" },
+      invoke: {
+        src: "reloadEventTracker",
+        input: ({ root, state }) => ({
+          startDateKey: state.data.loadedStartDateKey,
+          endDateKey: root.todayDateKey,
+        }),
+        onElement: {
+          update: {
+            Loaded: ({ element, state }) => ({
+              ...state,
+              data: {
+                ...state.data,
+                recordableEvents: element.recordableEvents,
+                recordedEvents: _mergeRecordedEvents({
+                  current: state.data.recordedEvents.filter(
+                    ({ dateKey }) =>
+                      dateKey < element.range.startDateKey ||
+                      dateKey > element.range.endDateKey
+                  ),
+                  incoming: element.recordedEvents,
+                }),
+              },
+            }),
+          },
+        },
+        onDone: { stay: true },
+      },
       states: {
         Ready: {
           invoke: {
@@ -816,12 +981,7 @@ export const EventTrackerMachine = Machine.make({
               update: {
                 Loaded: ({ ancestors }) => ({
                   ...ancestors.Loaded,
-                  editingRecordableEventId: null,
-                  emojiInput: "",
-                  nameInput: "",
-                  kindInput: "count" as const,
-                  unitInput: "",
-                  tapAmountInput: "",
+                  ...EmptyTrackerForm,
                   notice: null,
                 }),
               },
@@ -830,12 +990,7 @@ export const EventTrackerMachine = Machine.make({
               update: {
                 Loaded: ({ ancestors }) => ({
                   ...ancestors.Loaded,
-                  editingRecordableEventId: null,
-                  emojiInput: "",
-                  nameInput: "",
-                  kindInput: "count" as const,
-                  unitInput: "",
-                  tapAmountInput: "",
+                  ...EmptyTrackerForm,
                 }),
               },
             },
@@ -881,8 +1036,201 @@ export const EventTrackerMachine = Machine.make({
                     noteInput: "",
                     ongoing: false,
                     score: null,
+                    attributes: [],
+                    recordedEvent: null,
                   },
                   notice: null,
+                }),
+              },
+            },
+            EditEntry: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  entryDraft: {
+                    recordableEventId: event.recordedEvent.recordableEventId,
+                    amountInput:
+                      event.recordedEvent.value === undefined
+                        ? ""
+                        : `${event.recordedEvent.value}`,
+                    noteInput: event.recordedEvent.note ?? "",
+                    ongoing: event.recordedEvent.ongoing,
+                    score: event.recordedEvent.value ?? null,
+                    attributes: entryAttributeDrafts(
+                      event.recordedEvent.attributes
+                    ),
+                    recordedEvent: event.recordedEvent,
+                  },
+                  notice: null,
+                }),
+              },
+            },
+            ChangeEntryAttribute: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  entryDraft:
+                    ancestors.Loaded.entryDraft === null
+                      ? null
+                      : {
+                          ...ancestors.Loaded.entryDraft,
+                          attributes: nextEntryAttributeDrafts({
+                            change: event.change,
+                            drafts: ancestors.Loaded.entryDraft.attributes,
+                          }),
+                        },
+                }),
+              },
+            },
+            OpenAttribute: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  attributeEditor: {
+                    index: event.index,
+                    form:
+                      (event.index === null
+                        ? undefined
+                        : ancestors.Loaded.attributeForms[event.index]) ??
+                      EmptyAttributeForm,
+                    issue: null,
+                  },
+                }),
+              },
+            },
+            ChangeAttributeText: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  attributeEditor:
+                    ancestors.Loaded.attributeEditor === null
+                      ? null
+                      : {
+                          ...ancestors.Loaded.attributeEditor,
+                          form: {
+                            ...ancestors.Loaded.attributeEditor.form,
+                            [event.field]: event.value,
+                          },
+                          issue: null,
+                        },
+                }),
+              },
+            },
+            ChangeAttributeKind: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  attributeEditor:
+                    ancestors.Loaded.attributeEditor === null
+                      ? null
+                      : {
+                          ...ancestors.Loaded.attributeEditor,
+                          form: {
+                            ...ancestors.Loaded.attributeEditor.form,
+                            kind: event.value,
+                          },
+                          issue: null,
+                        },
+                }),
+              },
+              guard: ({ ancestors }) =>
+                ancestors.Loaded.attributeEditor?.form.id === null,
+            },
+            AddAttributeOption: {
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  attributeEditor:
+                    ancestors.Loaded.attributeEditor === null
+                      ? null
+                      : {
+                          ...ancestors.Loaded.attributeEditor,
+                          form: withTypedOption(
+                            ancestors.Loaded.attributeEditor.form
+                          ),
+                          issue: null,
+                        },
+                }),
+              },
+            },
+            RemoveAttributeOption: {
+              update: {
+                Loaded: ({ ancestors, event }) => ({
+                  ...ancestors.Loaded,
+                  attributeEditor:
+                    ancestors.Loaded.attributeEditor === null
+                      ? null
+                      : {
+                          ...ancestors.Loaded.attributeEditor,
+                          form: {
+                            ...ancestors.Loaded.attributeEditor.form,
+                            options:
+                              ancestors.Loaded.attributeEditor.form.options.filter(
+                                (_, index) => index !== event.index
+                              ),
+                          },
+                          issue: null,
+                        },
+                }),
+              },
+            },
+            SaveAttribute: {
+              update: {
+                Loaded: ({ ancestors }) => {
+                  const loaded = ancestors.Loaded;
+                  const editor = loaded.attributeEditor;
+
+                  if (editor === null) {
+                    return loaded;
+                  }
+
+                  const form = withTypedOption(editor.form);
+                  const forms = replaceForm({
+                    form,
+                    forms: loaded.attributeForms,
+                    index: editor.index,
+                  });
+                  const issue = attributeFormsIssue({
+                    forms,
+                    previous:
+                      loaded.data.recordableEvents.find(
+                        (recordableEvent) =>
+                          recordableEvent.id === loaded.editingRecordableEventId
+                      )?.attributes ?? [],
+                  });
+
+                  return issue === null
+                    ? {
+                        ...loaded,
+                        attributeEditor: null,
+                        attributeForms: forms,
+                        attributesChanged: true,
+                      }
+                    : {
+                        ...loaded,
+                        attributeEditor: { ...editor, form, issue },
+                      };
+                },
+              },
+            },
+            RemoveAttribute: {
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  attributeEditor: null,
+                  attributeForms: ancestors.Loaded.attributeForms.filter(
+                    (_, index) =>
+                      index !== ancestors.Loaded.attributeEditor?.index
+                  ),
+                  attributesChanged: true,
+                }),
+              },
+            },
+            CloseAttribute: {
+              update: {
+                Loaded: ({ ancestors }) => ({
+                  ...ancestors.Loaded,
+                  attributeEditor: null,
                 }),
               },
             },
@@ -977,7 +1325,7 @@ export const EventTrackerMachine = Machine.make({
                       select.target("Loaded.RecordingNow", {
                         data: input,
                         update: {
-                          Loaded: { ...loaded, entryDraft: null, notice: null },
+                          Loaded: { ...loaded, notice: null },
                         },
                       }),
                   })
@@ -1092,6 +1440,11 @@ export const EventTrackerMachine = Machine.make({
                           recordableEvent.tapAmount === undefined
                             ? ""
                             : `${recordableEvent.tapAmount}`,
+                        attributeForms: activeAttributes(
+                          recordableEvent.attributes
+                        ).map(attributeForm),
+                        attributesChanged: false,
+                        attributeEditor: null,
                         notice: null,
                       }),
                     })
@@ -1156,6 +1509,8 @@ export const EventTrackerMachine = Machine.make({
                 value: null,
                 note: null,
                 ongoing: false,
+                attributes: [],
+                recordedEvent: null,
               }),
             },
             RecordPastEvents: {
@@ -1181,6 +1536,9 @@ export const EventTrackerMachine = Machine.make({
               resolve: ({ ancestors, select }) => {
                 const loaded = ancestors.Loaded;
                 const update = { Loaded: { ...loaded, notice: null } };
+                const attributes = loaded.attributesChanged
+                  ? Option.getOrNull(attributeInputs(loaded.attributeForms))
+                  : null;
 
                 if (loaded.editingRecordableEventId === null) {
                   return select.target("Loaded.SavingRecordableEvent", {
@@ -1195,6 +1553,7 @@ export const EventTrackerMachine = Machine.make({
                             ? null
                             : loaded.unitInput.trim(),
                         tapAmount: _tapAmount(loaded),
+                        attributes,
                       },
                     },
                     update,
@@ -1222,6 +1581,7 @@ export const EventTrackerMachine = Machine.make({
                                 ? null
                                 : loaded.unitInput.trim(),
                             tapAmount: _tapAmount(loaded),
+                            attributes,
                           },
                         },
                         update,
@@ -1280,12 +1640,10 @@ export const EventTrackerMachine = Machine.make({
         },
         RecordingNow: {
           invoke: {
-            src: "recordNow",
-            input: ({ state }) => ({
-              recordableEventId: state.recordableEventId,
-              value: state.value,
-              note: state.note,
-              ongoing: state.ongoing,
+            src: "recordEntry",
+            input: ({ root, state }) => ({
+              input: state,
+              todayDateKey: root.todayDateKey,
             }),
             onDone: {
               target: "Loaded.Ready",
@@ -1295,6 +1653,7 @@ export const EventTrackerMachine = Machine.make({
                     ? { ...ancestors.Loaded, notice: _danger(output.message) }
                     : {
                         ...ancestors.Loaded,
+                        entryDraft: null,
                         data: {
                           ...ancestors.Loaded.data,
                           recordedEvents: _mergeRecordedEvents({
@@ -1406,12 +1765,7 @@ export const EventTrackerMachine = Machine.make({
                           data: ancestors.Loaded.data,
                           recordableEvent: output.recordableEvent,
                         }),
-                        editingRecordableEventId: null,
-                        emojiInput: "",
-                        nameInput: "",
-                        kindInput: "count" as const,
-                        unitInput: "",
-                        tapAmountInput: "",
+                        ...EmptyTrackerForm,
                         notice: null,
                       },
               },
@@ -1437,12 +1791,7 @@ export const EventTrackerMachine = Machine.make({
                           data: ancestors.Loaded.data,
                           recordableEvent: output.recordableEvent,
                         }),
-                        editingRecordableEventId: null,
-                        emojiInput: "",
-                        nameInput: "",
-                        kindInput: "count" as const,
-                        unitInput: "",
-                        tapAmountInput: "",
+                        ...EmptyTrackerForm,
                         notice: null,
                       },
               },

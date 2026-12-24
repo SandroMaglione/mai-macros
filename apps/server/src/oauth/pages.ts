@@ -70,7 +70,7 @@ export const messagePage = (options: {
 
 const Capabilities: Record<ConnectionScope, string> = {
   agent:
-    "Read your diary, foods and summaries. Add meal entries, weights, tracker entries and foods. Change, delete or undo only what this connection added.",
+    "Read and change your whole diary: days, meals, weights, trackers, foods, prices and plans, and undo any change. It cannot restore a backup or manage sign-ins.",
   read: "Read your diary, foods and summaries. It cannot change anything.",
 };
 
@@ -124,7 +124,7 @@ export const consentPage = (options: {
 <input type="hidden" name="request" value="${_escape(request.id)}">
 <input type="hidden" name="csrf" value="${_escape(csrf)}">
 <div class="box">
-${_scopeOption({ scope: "agent", label: "Log food and read", checked: options.scope === "agent" })}
+${_scopeOption({ scope: "agent", label: "Read and change the diary", checked: options.scope === "agent" })}
 ${_scopeOption({ scope: "read", label: "Read only", checked: options.scope === "read" })}
 </div>
 ${

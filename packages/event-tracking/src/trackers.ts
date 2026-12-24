@@ -1,5 +1,6 @@
 import { Array, Match, Option } from "effect";
 
+import { entryAttributesText, type EntryAttribute } from "./attributes.ts";
 import {
   MaxScore,
   MinScore,
@@ -16,6 +17,7 @@ export type EntryDetails = {
   readonly note?: string | undefined;
   readonly endDateKey?: string | undefined;
   readonly ongoing?: boolean | undefined;
+  readonly attributes?: readonly EntryAttribute[] | undefined;
 };
 
 export const entryMisfit = ({
@@ -57,8 +59,9 @@ export const entryMisfit = ({
     Match.when("note", () =>
       details.value !== undefined
         ? Option.some("A note tracker holds text, not a number.")
-        : details.note === undefined
-          ? Option.some("A note tracker needs the note's text.")
+        : details.note === undefined &&
+            !Array.isReadonlyArrayNonEmpty(details.attributes ?? [])
+          ? Option.some("A note tracker needs the note's text or an attribute.")
           : Option.none<string>()
     ),
     Match.exhaustive
@@ -93,6 +96,30 @@ export const entryCoversDate = ({
 
 export const isPeriodEntry = (entry: RecordedEvent): boolean =>
   entry.ongoing || entry.endDateKey !== undefined;
+
+export const periodsOverlap = ({
+  first,
+  second,
+}: {
+  readonly first: EntryDetails;
+  readonly second: EntryDetails;
+}): boolean =>
+  (first.ongoing === true ||
+    second.dateKey <= (first.endDateKey ?? first.dateKey)) &&
+  (second.ongoing === true ||
+    first.dateKey <= (second.endDateKey ?? second.dateKey));
+
+export const entryAttributeText = ({
+  entry,
+  tracker,
+}: {
+  readonly entry: RecordedEvent;
+  readonly tracker: RecordableEvent;
+}): string =>
+  entryAttributesText({
+    attributes: tracker.attributes,
+    values: entry.attributes,
+  });
 
 export const entryAmount = (entry: RecordedEvent): number => entry.value ?? 1;
 

@@ -296,17 +296,20 @@ describe("EditMealEntryMachine", () => {
           EditMealEntryStates.matches(state, "Saved")
         );
 
+        const eatenAt = new Date(
+          Number(pastDateKey.slice(0, 4)),
+          Number(pastDateKey.slice(5, 7)) - 1,
+          Number(pastDateKey.slice(8, 10)),
+          8,
+          5
+        );
+
         expect(revised).toHaveLength(1);
         expect(timed).toEqual([
           {
             mealEntryId,
-            eatenAt: new Date(
-              Number(pastDateKey.slice(0, 4)),
-              Number(pastDateKey.slice(5, 7)) - 1,
-              Number(pastDateKey.slice(8, 10)),
-              8,
-              5
-            ).getTime(),
+            eatenAt: eatenAt.getTime(),
+            timeOffsetMinutes: -eatenAt.getTimezoneOffset(),
           },
         ]);
       }).pipe(Effect.scoped)

@@ -77,7 +77,7 @@ export const MealPlansRpcs = RpcGroup.make(
       PlanNameAlreadyExistsWire,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "admin"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("MealPlans.revise", {
     payload: payload(MealPlansInputSchemas.revise),
     success: RevisedMealPlanWire,
@@ -88,10 +88,10 @@ export const MealPlansRpcs = RpcGroup.make(
       PlanNotFoundWire,
       Invalid,
     ]),
-  }).annotate(RequiredScope, "admin"),
+  }).annotate(RequiredScope, "agent"),
   Rpc.make("MealPlans.setActive", {
     payload: payload(MealPlansInputSchemas.setActive),
     success: SetActiveMealPlanWire,
     error: Schema.Union([Store, PlanNotFoundWire, Invalid]),
-  }).annotate(RequiredScope, "admin")
+  }).annotate(RequiredScope, "agent")
 );

@@ -364,7 +364,7 @@ describe("ordinary foods", () => {
           const imported = yield* backups.importFromJson({
             input: { json: yield* json },
           });
-          assert.equal(imported.backup.source.databaseVersion, 15);
+          assert.equal(imported.backup.source.databaseVersion, 16);
           assert.equal(imported.backup.integrity.counts.foods, 4);
           _assertTotals(yield* _dayTotals);
           const exported = yield* backups.exportToJson();

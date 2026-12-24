@@ -50,7 +50,7 @@ const _forbidden = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 
 describe("agent scope", () => {
-  it.effect("adds, and changes only what it wrote", () =>
+  it.effect("changes what the owner wrote, and imports nothing", () =>
     Effect.gen(function* () {
       const session = yield* devLogin;
       const phone = yield* seedPhoneData(day).pipe(
@@ -136,88 +136,33 @@ describe("agent scope", () => {
         });
         yield* mealEntries.delete({ input: { mealEntryId: own.id } });
 
-        yield* _forbidden(
-          mealEntries.revise({
-            input: { mealEntryId: phone.entry.id, quantity: _quantity(100) },
-          })
-        );
-        yield* _forbidden(
-          mealEntries.delete({ input: { mealEntryId: phone.entry.id } })
-        );
-        yield* _forbidden(
-          bodyWeights.save({ input: { dateKey: day, weightKilograms: "80" } })
-        );
-        yield* _forbidden(bodyWeights.delete({ input: { dateKey: day } }));
-        yield* _forbidden(
-          recordableEvents.update({
-            input: {
-              recordableEventId: phone.walk.id,
-              emoji: "🚶",
-              name: "Stroll",
-              position: phone.walk.position,
-            },
-          })
-        );
-        yield* _forbidden(
-          recordableEvents.archive({
-            input: { recordableEventId: phone.walk.id },
-          })
-        );
-        yield* _forbidden(
-          foods.addFoodPortion({
-            input: {
-              foodId: phone.rice.id,
-              name: "Cup",
-              size: { amount: "180", unit: "g" },
-            },
-          })
-        );
-        yield* _forbidden(
-          foods.deleteUnused({ input: { foodId: phone.butter.id } })
-        );
-
-        const scoped = yield* _forbidden(
-          foods.editFoodDetails({
-            input: {
-              foodId: yogurt.id,
-              name: "Yogurt",
-              energyKcal: "60",
-              proteinGrams: "10",
-              carbsGrams: "4",
-              fatGrams: "0",
-            },
-          })
-        );
-        expect(scoped).toMatchObject({ requiredScope: "log" });
-        const portions = (yield* foods.get({ input: { foodId: yogurt.id } }))
-          .portions;
-        const [pot] = portions;
-        if (pot === undefined) {
-          return yield* Effect.die("The portion was added.");
-        }
-        yield* _forbidden(
-          foods.editFoodPortionEverywhere({
-            input: {
-              foodId: yogurt.id,
-              portionId: pot.id,
-              name: "Pot",
-              size: { amount: "125", unit: "g" },
-            },
-          })
-        );
-        yield* _forbidden(
-          dailyLogs.setMode({ input: { dateKey: day, mode: "fasting" } })
-        );
-        yield* _forbidden(dailyLogs.remove({ input: { dateKey: day } }));
+        yield* mealEntries.revise({
+          input: { mealEntryId: phone.entry.id, quantity: _quantity(100) },
+        });
+        yield* bodyWeights.save({
+          input: { dateKey: day, weightKilograms: "80" },
+        });
+        yield* undo((yield* latestActivity).id);
+        yield* recordableEvents.archive({
+          input: { recordableEventId: phone.walk.id },
+        });
+        yield* foods.editFoodDetails({
+          input: {
+            foodId: phone.rice.id,
+            name: "Basmati rice",
+            energyKcal: "355",
+            proteinGrams: "9",
+            carbsGrams: "78",
+            fatGrams: "1",
+          },
+        });
+        yield* foods.deleteUnused({ input: { foodId: phone.butter.id } });
+        yield* dailyLogs.setMode({
+          input: { dateKey: day, mode: "not-recorded" },
+        });
         yield* _forbidden(
           bodyWeights.importBatch({ input: { text: "2026-12-01,75" } })
         );
-
-        const notOwn = yield* undo(phone.entryActivity.id).pipe(Effect.flip);
-        expect(notOwn).toMatchObject({
-          _tag: "UndoRefused",
-          reason: "not-own-write",
-        });
       }).pipe(Effect.provide(remoteServicesFor(agent.token)));
 
       yield* Effect.gen(function* () {
@@ -228,7 +173,7 @@ describe("agent scope", () => {
         const phoneEntry = entries.find((entry) => entry.id === phone.entry.id);
         expect(
           phoneEntry?.kind === "catalog" && phoneEntry.quantity
-        ).toMatchObject({ amount: 80 });
+        ).toMatchObject({ amount: 100 });
         const bodyWeights = yield* BodyWeights;
         expect(
           (yield* bodyWeights.findByDate({ input: { dateKey: day } }))
@@ -237,16 +182,16 @@ describe("agent scope", () => {
         const dailyLogs = yield* DailyLogs;
         const opened = yield* dailyLogs.open({ input: { dateKey: day } });
         expect(opened._tag === "OpenedDay" && opened.dailyLog).toMatchObject({
-          mode: "eating",
+          mode: "not-recorded",
         });
         const latest = yield* latestActivity;
         expect(latest.id).toBeGreaterThan(before.id);
-        expect(latest.operation).toBe("MealEntries.delete");
+        expect(latest.operation).toBe("DailyLogs.setMode");
       }).pipe(Effect.provide(remoteServicesFor(session)));
     }).pipe(Effect.provide(Server))
   );
 
-  it.effect("loses a row once someone else changes it", () =>
+  it.effect("refuses an undo that would overwrite a later change", () =>
     Effect.gen(function* () {
       const session = yield* devLogin;
       const agent = yield* issueToken({
@@ -278,12 +223,6 @@ describe("agent scope", () => {
       }).pipe(Effect.provide(remoteServicesFor(session)));
 
       yield* Effect.gen(function* () {
-        const mealEntries = yield* MealEntries;
-        yield* _forbidden(
-          mealEntries.revise({
-            input: { mealEntryId: entry.id, quantity: _quantity(70) },
-          })
-        );
         const refused = yield* undo(agentWrite.id).pipe(Effect.flip);
         expect(refused).toMatchObject({ reason: "changed-since" });
       }).pipe(Effect.provide(remoteServicesFor(agent.token)));

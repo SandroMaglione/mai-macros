@@ -16,7 +16,7 @@ import { Array, Effect, Schema } from "effect";
 import {
   InvalidEatenTime,
   InvalidEatenTimeMessage,
-  eatenTimeText,
+  eatenTimeInput,
   parseEatenTime,
 } from "../lib/eaten-time.ts";
 import { Navigation } from "./services/navigation.ts";
@@ -157,7 +157,7 @@ export const OneOffEntryMachine = Machine.make({
     }) =>
       Effect.gen(function* () {
         const details = yield* decodeOneOffEntryForm(values);
-        const eatenAt = yield* parseEatenTime({
+        const time = yield* parseEatenTime({
           dateKey: route.dateKey,
           text: timeInput,
         });
@@ -176,7 +176,7 @@ export const OneOffEntryMachine = Machine.make({
           });
           if (timeInput.trim() !== savedTimeInput) {
             yield* service.setEatenAt({
-              input: { mealEntryId: route.mealEntryId, eatenAt },
+              input: { mealEntryId: route.mealEntryId, ...time },
             });
           }
         }
@@ -234,8 +234,10 @@ export const OneOffEntryMachine = Machine.make({
                 history: output.history,
                 query: root.historyQuery,
               }),
-              savedTimeInput: eatenTimeText(output.entry?.eatenAt),
-              timeInput: eatenTimeText(output.entry?.eatenAt),
+              savedTimeInput:
+                output.entry === null ? "" : eatenTimeInput(output.entry),
+              timeInput:
+                output.entry === null ? "" : eatenTimeInput(output.entry),
             }),
           },
         },

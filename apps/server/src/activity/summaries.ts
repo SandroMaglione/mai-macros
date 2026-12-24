@@ -10,7 +10,11 @@ import type {
   RecordableEventId,
   RecordedEvent,
 } from "@mai/event-tracking/domain";
-import { formatEntryValue } from "@mai/event-tracking/trackers";
+import { eventTimeText, localEventTime } from "@mai/event-tracking/event-time";
+import {
+  entryAttributeText,
+  formatEntryValue,
+} from "@mai/event-tracking/trackers";
 import {
   ArchivedRecordableEvent,
   CreatedRecordableEvent,
@@ -183,7 +187,23 @@ const _entryItem = ({
       : entry.note.length > 60
         ? `${entry.note.slice(0, 59)}…`
         : entry.note;
-  const detail = [formatEntryValue({ entry, tracker }), note]
+  const time =
+    entry.occurredAt !== undefined && entry.timeOffsetMinutes === undefined
+      ? null
+      : eventTimeText(
+          localEventTime({
+            at: entry.occurredAt,
+            dateKey: entry.dateKey,
+            details: entry,
+            offsetMinutesAt: () => 0,
+          })
+        );
+  const detail = [
+    time ?? "",
+    formatEntryValue({ entry, tracker }),
+    entryAttributeText({ entry, tracker }),
+    note,
+  ]
     .filter((part) => part !== "")
     .join(" · ");
 
@@ -556,7 +576,10 @@ export const summarize = Effect.fn("summarize")(function* ({
           revisedMealEntryCount: 0,
         });
       }
-      if (write.operation === "Foods.deleteUnused") {
+      if (
+        write.operation === "Foods.deleteUnused" ||
+        write.operation === "Mcp.delete_food"
+      ) {
         const deleted = changes.find(
           (change) => change.table === "foods" && change.after === null
         );

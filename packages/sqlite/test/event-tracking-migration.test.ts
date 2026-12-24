@@ -216,6 +216,7 @@ describe("event tracking SQLite migration", () => {
       { id: 13, name: "trackers" },
       { id: 14, name: "water-tracker" },
       { id: 15, name: "meal-entry-times" },
+      { id: 16, name: "entry-times-and-attributes" },
     ]);
     assert.deepStrictEqual(
       result.schemaObjects.map(({ name, type }) => ({ name, type })),
@@ -248,6 +249,7 @@ describe("event tracking SQLite migration", () => {
         "kind",
         "unit",
         "tap_amount",
+        "attributes",
       ]
     );
     assert.deepStrictEqual(
@@ -263,6 +265,10 @@ describe("event tracking SQLite migration", () => {
         "note",
         "end_date_key",
         "ongoing",
+        "time_offset_minutes",
+        "time_approximate",
+        "day_period",
+        "attributes",
       ]
     );
     assert.deepStrictEqual(result.foreignKeys, [
@@ -323,6 +329,7 @@ describe("event tracking SQLite migration", () => {
       { id: 13, name: "trackers" },
       { id: 14, name: "water-tracker" },
       { id: 15, name: "meal-entry-times" },
+      { id: 16, name: "entry-times-and-attributes" },
     ]);
   });
 
@@ -440,6 +447,11 @@ describe("event tracking SQLite migration", () => {
           )
         `;
 
+        yield* sql`ALTER TABLE recordable_events DROP COLUMN attributes`;
+        yield* sql`ALTER TABLE recorded_events DROP COLUMN attributes`;
+        yield* sql`ALTER TABLE recorded_events DROP COLUMN day_period`;
+        yield* sql`ALTER TABLE recorded_events DROP COLUMN time_approximate`;
+        yield* sql`ALTER TABLE recorded_events DROP COLUMN time_offset_minutes`;
         yield* sql`ALTER TABLE recordable_events DROP COLUMN tap_amount`;
         yield* sql`ALTER TABLE recordable_events DROP COLUMN unit`;
         yield* sql`ALTER TABLE recordable_events DROP COLUMN kind`;
@@ -499,6 +511,7 @@ describe("event tracking SQLite migration", () => {
       { id: 13, name: "trackers" },
       { id: 14, name: "water-tracker" },
       { id: 15, name: "meal-entry-times" },
+      { id: 16, name: "entry-times-and-attributes" },
     ]);
   });
 

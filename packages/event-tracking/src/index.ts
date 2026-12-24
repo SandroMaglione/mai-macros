@@ -3,7 +3,9 @@ import * as RecordedEventsService from "./services/recorded-events.ts";
 import * as StoreService from "./services/store.ts";
 import * as TimeZoneService from "./services/time-zone.ts";
 
+export * as Attributes from "./attributes.ts";
 export * as Domain from "./domain.ts";
+export * as EventTime from "./event-time.ts";
 export * as Trackers from "./trackers.ts";
 export {
   RecordableEventsService as RecordableEvents,

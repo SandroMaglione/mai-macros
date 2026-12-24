@@ -252,7 +252,10 @@ export const MaintenanceEstimateAvailable = Schema.TaggedStruct(
   "MaintenanceEstimateAvailable",
   {
     maintenanceKcalPerDay: Schema.Finite,
-    averageIntakeKcal: Schema.Finite,
+    averageIntakeKcal: Schema.Finite.annotate({
+      description:
+        "Average energy over the counted days and the past fasting days. A fasting day counts with the energy logged on it, 0 when nothing was.",
+    }),
     intakeDayCount: Count,
     weightChangeKilograms: Schema.Finite,
     weightSpanDays: Count,
@@ -684,13 +687,36 @@ export const summarizeNutritionPeriod = Effect.fn("summarizeNutritionPeriod")(
       })),
     };
 
+    const intakeDays = [
+      ...countedReportDays,
+      ...nutrition.days.filter(
+        (day) =>
+          day.dailyLog.mode === "fasting" &&
+          day.dateKey < todayDateKey &&
+          isInPeriod(day)
+      ),
+    ].filter((day) => day.nutrition.missing.energyKcal === 0);
+    const intakeTotal = _sum(
+      intakeDays.map((day) => day.nutrition.totals.energyKcal)
+    );
+    const intakeEstimated = _sum(
+      intakeDays.map((day) => day.nutrition.estimated.energyKcal)
+    );
+
     return {
       dayAccounting,
       days,
       endDateKey,
       maintenance: estimateMaintenance({
         dayAccounting,
-        energy: nutrients.energyKcal,
+        energy: {
+          average: Array.isReadonlyArrayNonEmpty(intakeDays)
+            ? intakeTotal / intakeDays.length
+            : null,
+          dayCount: intakeDays.length,
+          estimatedShare:
+            intakeTotal > 0 ? Math.min(1, intakeEstimated / intakeTotal) : null,
+        },
         weight: periodWeight,
       }),
       needsAttention,
@@ -728,7 +754,10 @@ export const estimateMaintenance = ({
   weight,
 }: {
   readonly dayAccounting: PeriodDayAccounting;
-  readonly energy: PeriodNutrientSummary;
+  readonly energy: Pick<
+    PeriodNutrientSummary,
+    "average" | "dayCount" | "estimatedShare"
+  >;
   readonly weight: PeriodWeight;
 }): MaintenanceEstimate => {
   const minimumWeighIns = requiredMaintenanceWeighIns({

@@ -11,6 +11,11 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import {
+  TrackerAttributeInput,
+  attributeInputsMisfit,
+  nextTrackerAttributes,
+} from "../attributes.ts";
+import {
   EventEmoji,
   RecordableEvent,
   RecordableEventId,
@@ -29,6 +34,7 @@ const _CreateRecordableEventInput = Schema.Struct({
   kind: Schema.optional(TrackerKind),
   unit: Schema.optional(TrackerUnit),
   tapAmount: Schema.optional(EntryValue),
+  attributes: Schema.optional(Schema.Array(TrackerAttributeInput)),
 });
 
 const _UpdateRecordableEventInput = Schema.Struct({
@@ -38,6 +44,7 @@ const _UpdateRecordableEventInput = Schema.Struct({
   position: RecordableEventPosition,
   unit: Schema.optional(TrackerUnit),
   tapAmount: Schema.optional(EntryValue),
+  attributes: Schema.optional(Schema.Array(TrackerAttributeInput)),
 });
 
 const _RecordableEventIdInput = Schema.Struct({
@@ -95,6 +102,12 @@ export class TrackerUnitNotAllowed extends Data.TaggedError(
   "TrackerUnitNotAllowed"
 )<{
   readonly kind: TrackerKind;
+}> {}
+
+export class InvalidTrackerAttributes extends Data.TaggedError(
+  "InvalidTrackerAttributes"
+)<{
+  readonly reason: string;
 }> {}
 
 export class RecordableEventAlreadyArchived extends Data.TaggedError(
@@ -170,6 +183,41 @@ export class RecordableEvents extends Context.Service<RecordableEvents>()(
         }
       );
 
+      const resolveAttributes = Effect.fn("RecordableEvents.resolveAttributes")(
+        function* ({
+          inputs,
+          previous,
+        }: {
+          readonly inputs: readonly TrackerAttributeInput[];
+          readonly previous: RecordableEvent | null;
+        }) {
+          const known = previous?.attributes ?? [];
+          const misfit = attributeInputsMisfit({ inputs, previous: known });
+
+          if (Option.isSome(misfit)) {
+            return yield* new InvalidTrackerAttributes({
+              reason: misfit.value,
+            });
+          }
+
+          const recordedEvents =
+            previous === null || !Array.isReadonlyArrayNonEmpty(known)
+              ? []
+              : yield* store.listRecordedEvents;
+
+          return yield* nextTrackerAttributes({
+            inputs,
+            makeId: crypto.uuidV4(),
+            previous: known,
+            usedValues: recordedEvents.flatMap((recordedEvent) =>
+              recordedEvent.recordableEventId === previous?.id
+                ? recordedEvent.attributes
+                : []
+            ),
+          });
+        }
+      );
+
       return {
         list: Effect.fn("RecordableEvents.list")(function* () {
           return _sortRecordableEvents(yield* store.listRecordableEvents);
@@ -222,6 +270,10 @@ export class RecordableEvents extends Context.Service<RecordableEvents>()(
             ...(decodedInput.tapAmount === undefined
               ? {}
               : { tapAmount: decodedInput.tapAmount }),
+            attributes: yield* resolveAttributes({
+              inputs: decodedInput.attributes ?? [],
+              previous: null,
+            }),
             createdAt: now,
             updatedAt: now,
           });
@@ -276,6 +328,13 @@ export class RecordableEvents extends Context.Service<RecordableEvents>()(
             position: decodedInput.position,
             unit: decodedInput.unit,
             tapAmount: decodedInput.tapAmount,
+            attributes:
+              decodedInput.attributes === undefined
+                ? encodedPreviousRecordableEvent.attributes
+                : yield* resolveAttributes({
+                    inputs: decodedInput.attributes,
+                    previous: previousRecordableEvent,
+                  }),
             updatedAt: DateTime.toEpochMillis(yield* DateTime.now),
           });
 

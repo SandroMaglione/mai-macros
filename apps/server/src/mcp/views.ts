@@ -1,12 +1,15 @@
 import type {
   FoodMatch,
+  FoodView,
   MealView,
   Nutrients,
   RecordedEntry,
   TargetProgress,
 } from "@mai/api/mcp/tools";
+import type { LocalEventTime } from "@mai/event-tracking/event-time";
 import type {
   Food,
+  FoodPrice,
   LoggedFoodQuantity,
   MealEntry,
   Plan,
@@ -24,12 +27,13 @@ import type {
   MealEntriesNutrientTotals,
   NutrientName,
 } from "@mai/nutrition/reporting";
+import type { FoodEditUsage } from "@mai/nutrition/services/foods";
 import { foodNutrition } from "@mai/nutrition/utils";
-import { Array, DateTime, Effect, Option, Order, Schema } from "effect";
-import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlSchema from "effect/sql/SqlSchema";
+import { Array, Order } from "effect";
 
 import { formatAmount, nutrientDecimals, roundTo } from "./answers.ts";
+import { timeText } from "./owner-day.ts";
+import type { StoredTime } from "./owner-day.ts";
 
 export const nutrientsOf = (
   breakdown: MealEntriesNutrientTotals
@@ -63,14 +67,16 @@ export const describeQuantity = (quantity: LoggedFoodQuantity) =>
 export const entryView = (options: {
   readonly entry: MealEntry;
   readonly foods: readonly Food[];
-  readonly own: boolean;
-  readonly timeOf: (millis: number) => string;
+  readonly timeOf: (stored: StoredTime) => LocalEventTime;
 }): RecordedEntry => {
   const { entry } = options;
-  const time =
-    entry.eatenAt === undefined
-      ? null
-      : options.timeOf(DateTime.toEpochMillis(entry.eatenAt));
+  const time = timeText(
+    options.timeOf({
+      at: entry.eatenAt,
+      dateKey: entry.dateKey,
+      details: entry,
+    })
+  );
   if (entry.kind === "one-off") {
     const breakdown = calculateNutrientBreakdown([entry.nutrients]);
     return {
@@ -87,7 +93,6 @@ export const entryView = (options: {
       ),
       nutrients: nutrientsOf(breakdown),
       time,
-      loggedByThisConnection: options.own,
     };
   }
   const food = options.foods.find((candidate) => candidate.id === entry.foodId);
@@ -111,7 +116,6 @@ export const entryView = (options: {
       ])
     ),
     time,
-    loggedByThisConnection: options.own,
   };
 };
 
@@ -184,8 +188,7 @@ export const mealViews = (options: {
   readonly plan: Plan;
   readonly entries: readonly MealEntry[];
   readonly foods: readonly Food[];
-  readonly owned: readonly string[];
-  readonly timeOf: (millis: number) => string;
+  readonly timeOf: (stored: StoredTime) => LocalEventTime;
 }): readonly MealView[] =>
   Array.sort(
     options.plan.meals,
@@ -199,7 +202,6 @@ export const mealViews = (options: {
         entryView({
           entry,
           foods: options.foods,
-          own: options.owned.includes(entry.id),
           timeOf: options.timeOf,
         })
       ),
@@ -250,44 +252,46 @@ export const foodMatch = (options: {
   };
 };
 
-const OwnedRow = Schema.Struct({ rowKey: Schema.String });
+export const priceMajor = (price: FoodPrice): number =>
+  price.priceMinor / (price.currency === "JPY" ? 1 : 100);
 
-const RowKey = Schema.fromJsonString(Schema.Tuple([Schema.String]));
-
-export const ownedEntryIds = Effect.fn("ownedEntryIds")(function* (options: {
-  readonly callerId: string;
-  readonly entryIds: readonly string[];
-  readonly table: "meal_entries" | "recorded_events";
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  if (!Array.isReadonlyArrayNonEmpty(options.entryIds)) {
-    return [];
-  }
-  const keys = yield* Effect.forEach(options.entryIds, (id) =>
-    Schema.encodeEffect(RowKey)([id])
-  ).pipe(Effect.orDie);
-  const rows = yield* SqlSchema.findAll({
-    Request: Schema.Struct({}),
-    Result: OwnedRow,
-    execute: () => sql`
-      SELECT change.row_key AS rowKey
-      FROM mai_server_row_changes AS change
-      JOIN mai_server_activity AS activity ON activity.id = change.activity_id
-      WHERE change.table_name = ${options.table}
-        AND ${sql.in("change.row_key", keys)}
-        AND change.seq >= (
-          SELECT MAX(created.seq) FROM mai_server_row_changes AS created
-          WHERE created.table_name = ${options.table}
-            AND created.row_key = change.row_key
-            AND created.before_row IS NULL
-        )
-      GROUP BY change.row_key
-      HAVING SUM(CASE WHEN activity.caller_id = ${options.callerId} THEN 0 ELSE 1 END) = 0
-    `,
-  })({}).pipe(Effect.orDie);
-  return rows.flatMap((row) =>
-    Option.toArray(
-      Option.map(Schema.decodeOption(RowKey)(row.rowKey), ([id]) => id)
-    )
-  );
-});
+export const foodView = (options: {
+  readonly food: Food;
+  readonly usage: FoodEditUsage;
+}): FoodView => {
+  const { food, usage } = options;
+  const conversion = food.massVolumeConversion;
+  return {
+    foodId: food.id,
+    name: food.name,
+    brand: food.brand ?? null,
+    per: food.nutritionReference,
+    nutrients: {
+      energyKcal: food.energyKcal,
+      proteinGrams: food.proteinGrams,
+      carbsGrams: food.carbsGrams,
+      fatGrams: food.fatGrams,
+      fiberGrams: food.fiberGrams ?? null,
+      sugarGrams: food.sugarGrams ?? null,
+      saturatedFatGrams: food.saturatedFatGrams ?? null,
+      saltGrams: food.saltGrams ?? null,
+    },
+    massOfVolume: conversion ?? null,
+    portions: food.portions.map((portion) => ({
+      portionId: portion.id,
+      name: portion.name,
+      size: portion.size,
+      loggedEntries:
+        usage.portions.find((candidate) => candidate.portionId === portion.id)
+          ?.mealEntryCount ?? 0,
+    })),
+    prices: food.prices.map((price) => ({
+      priceId: price.id,
+      price: priceMajor(price),
+      currency: price.currency,
+      per: price.referenceQuantity,
+      current: price.isCurrent,
+    })),
+    loggedEntries: usage.mealEntryCount,
+  };
+};

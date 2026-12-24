@@ -426,7 +426,7 @@ describe("one-off entries and local backups", () => {
         yield* backups.importFromJson({ input: { json: before.json } });
         const after = yield* backups.exportToJson();
         assert.deepEqual(after.backup.stores, before.backup.stores);
-        assert.equal(after.backup.source.databaseVersion, 15);
+        assert.equal(after.backup.source.databaseVersion, 16);
         const restored = after.backup.stores.mealEntries.find(
           Domain.isOneOffMealEntry
         );
@@ -513,7 +513,7 @@ describe("one-off entries and local backups", () => {
               ),
             },
           },
-          { ...encoded, source: { ...encoded.source, databaseVersion: 16 } },
+          { ...encoded, source: { ...encoded.source, databaseVersion: 17 } },
           {
             ...encoded,
             integrity: {
@@ -587,6 +587,44 @@ describe("one-off entries and local backups", () => {
           (yield* backups.exportToJson()).backup.stores,
           source.backup.stores
         );
+      }).pipe(Effect.provide(testLayer))
+    );
+  });
+  it("stores the offset, approximate times and parts of the day", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const catalog = yield* _seed;
+        const service = yield* MealEntries.MealEntries;
+        const eatenAt = Date.parse("2026-09-01T12:30:00Z");
+        yield* service.setEatenAt({
+          input: {
+            mealEntryId: catalog.id,
+            eatenAt,
+            timeOffsetMinutes: 540,
+            timeApproximate: true,
+            dayPeriod: "morning",
+          },
+        });
+        const [stored] = yield* service.listForDay({ input: { dateKey } });
+        assert.equal(stored?.eatenAt?.epochMilliseconds, eatenAt);
+        assert.equal(stored?.timeOffsetMinutes, 540);
+        assert.equal(stored?.timeApproximate, true);
+        assert.isUndefined(stored?.dayPeriod);
+
+        yield* service.setEatenAt({
+          input: {
+            mealEntryId: catalog.id,
+            eatenAt: null,
+            timeOffsetMinutes: 540,
+            timeApproximate: true,
+            dayPeriod: "evening",
+          },
+        });
+        const [moved] = yield* service.listForDay({ input: { dateKey } });
+        assert.equal(moved?.dayPeriod, "evening");
+        assert.isUndefined(moved?.eatenAt);
+        assert.isUndefined(moved?.timeOffsetMinutes);
+        assert.isUndefined(moved?.timeApproximate);
       }).pipe(Effect.provide(testLayer))
     );
   });

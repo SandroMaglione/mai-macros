@@ -1,4 +1,7 @@
 import { Array, DateTime, Effect, HashMap, Option, Schema } from "effect";
+import { entryAttributesText } from "@mai/event-tracking/attributes";
+import { eventTimeText, localEventTime } from "@mai/event-tracking/event-time";
+import type { EventTimeDetails } from "@mai/event-tracking/event-time";
 import { DateKey } from "../domain.ts";
 import {
   NutrientNames,
@@ -11,6 +14,21 @@ import * as Analysis from "./analysis-schema.ts";
 import { AnalysisExportError } from "./analysis-documentation.ts";
 
 const json = Schema.fromJsonString(Schema.Unknown);
+
+const _localTime = ({
+  at,
+  dateKey,
+  details,
+}: {
+  readonly at: DateTime.Utc | undefined;
+  readonly dateKey: string;
+  readonly details: EventTimeDetails;
+}): string | null =>
+  at !== undefined && details.timeOffsetMinutes === undefined
+    ? null
+    : eventTimeText(
+        localEventTime({ at, dateKey, details, offsetMinutesAt: () => 0 })
+      );
 
 export const buildAnalysisData = Effect.fn("buildAnalysisData")(function* (
   backup: MaiBackup
@@ -82,6 +100,15 @@ export const buildAnalysisData = Effect.fn("buildAnalysisData")(function* (
       quantityAccuracy:
         entry.kind === "catalog" ? entry.quantityAccuracy : null,
       note: entry.kind === "one-off" ? entry.note : "",
+      eatenAt:
+        entry.eatenAt === undefined
+          ? null
+          : DateTime.toEpochMillis(entry.eatenAt),
+      localTime: _localTime({
+        at: entry.eatenAt,
+        dateKey: entry.dateKey,
+        details: entry,
+      }),
       createdAt: DateTime.toEpochMillis(entry.createdAt),
       updatedAt: DateTime.toEpochMillis(entry.updatedAt),
     });
@@ -204,6 +231,13 @@ export const buildAnalysisData = Effect.fn("buildAnalysisData")(function* (
       emoji: event.emoji,
       kind: event.kind,
       unit: event.unit ?? null,
+      attributes: event.attributes
+        .map((attribute) =>
+          attribute.kind === "choice"
+            ? `${attribute.name}: ${attribute.options.map((option) => option.name).join(", ")}`
+            : `${attribute.name}: ${attribute.kind}`
+        )
+        .join("; "),
       archivedAt:
         event.archivedAt === undefined
           ? null
@@ -217,6 +251,18 @@ export const buildAnalysisData = Effect.fn("buildAnalysisData")(function* (
         event.occurredAt === undefined
           ? null
           : DateTime.toEpochMillis(event.occurredAt),
+      localTime: _localTime({
+        at: event.occurredAt,
+        dateKey: event.dateKey,
+        details: event,
+      }),
+      attributes: entryAttributesText({
+        attributes:
+          stores.recordableEvents.find(
+            (type) => type.id === event.recordableEventId
+          )?.attributes ?? [],
+        values: event.attributes,
+      }),
       value: event.value ?? null,
       note: event.note ?? null,
       endDate: event.endDateKey ?? null,

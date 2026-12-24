@@ -62,11 +62,12 @@ export function DayTrackers({
           entry !== undefined && entry.dateKey < dateKey
             ? `since ${trackerShortDate({ dateKey: entry.dateKey })}`
             : null;
+        const text = trackerDayText({ entries, tracker });
 
         return (
           <Pressable
             accessibilityHint="Opens the tracker"
-            accessibilityLabel={`${tracker.name}: ${entry?.note ?? ""}`}
+            accessibilityLabel={`${tracker.name}: ${text}`}
             accessibilityRole="button"
             key={tracker.id}
             onPress={() => {
@@ -83,7 +84,7 @@ export function DayTrackers({
           >
             <Text style={styles.emoji}>{tracker.emoji}</Text>
             <Text numberOfLines={1} style={styles.noteText}>
-              {entry?.note ?? tracker.name}
+              {text === "" ? tracker.name : text}
             </Text>
             {since === null ? null : (
               <Text style={styles.noteSince}>{since}</Text>

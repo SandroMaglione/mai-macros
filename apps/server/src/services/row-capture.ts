@@ -119,11 +119,6 @@ export class RowCapture extends Context.Service<
       readonly key: string;
       readonly seq: number;
     }) => Effect.Effect<Option.Option<RowChange>, SqlError>;
-    readonly lifeBefore: (options: {
-      readonly table: string;
-      readonly key: string;
-      readonly seq: number;
-    }) => Effect.Effect<readonly RowChange[], SqlError>;
     readonly laterChange: (options: {
       readonly table: string;
       readonly key: string;
@@ -242,24 +237,6 @@ export class RowCapture extends Context.Service<
           ORDER BY seq DESC LIMIT 1
         `,
       });
-      const lifeBefore = SqlSchema.findAll({
-        Request: Schema.Struct({
-          table: Schema.String,
-          key: Schema.String,
-          seq: Schema.Int,
-        }),
-        Result: RowChange,
-        execute: ({ table, key, seq }) => sql`
-          SELECT ${changeColumns} FROM mai_server_row_changes
-          WHERE table_name = ${table} AND row_key = ${key} AND seq < ${seq}
-            AND seq >= COALESCE((
-              SELECT MAX(seq) FROM mai_server_row_changes
-              WHERE table_name = ${table} AND row_key = ${key}
-                AND seq < ${seq} AND before_row IS NULL
-            ), ${seq})
-          ORDER BY seq ASC
-        `,
-      });
       const laterChange = SqlSchema.findOneOption({
         Request: Schema.Struct({
           table: Schema.String,
@@ -348,8 +325,6 @@ export class RowCapture extends Context.Service<
           previousChange(options).pipe(
             Effect.catchTag("SchemaError", Effect.die)
           ),
-        lifeBefore: (options) =>
-          lifeBefore(options).pipe(Effect.catchTag("SchemaError", Effect.die)),
         laterChange: (options) =>
           laterChange(options).pipe(Effect.catchTag("SchemaError", Effect.die)),
         currentRow,

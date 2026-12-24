@@ -49,7 +49,7 @@ GROUP BY food_key, e.kind, e.foodName ORDER BY known_energy_kcal DESC LIMIT 20;`
   },
   {
     name: "Events and daily energy without multiplying diary totals",
-    sql: `SELECT e.date, t.name, e.occurredAt, n.knownTotal AS known_energy_kcal
+    sql: `SELECT e.date, t.name, e.localTime, e.attributes, n.knownTotal AS known_energy_kcal
 FROM recorded_events e JOIN event_types t ON t.id = e.eventTypeId
 LEFT JOIN daily_nutrients n ON n.date = e.date AND n.nutrient = 'energyKcal'
 ORDER BY e.date, e.id;`,
@@ -81,7 +81,7 @@ Missing is not zero. Each nutrient retains recorded, estimated, or unknown statu
 
 days includes calendar gaps. Distinguish eating, fasting, not-recorded, and absent. Even eating days may be partly logged. No-entry fasting days do not receive invented nutrient values. Choose fasting treatment explicitly for each question. Preserve any conflicting entries rather than silently dropping them. Water is the Water tracker in events, in litres: recorded water only, not total fluid intake, and a day without a Water entry is unknown, not zero.
 
-Diary dates are calendar labels. Preserve them. UTC creation/edit timestamps are bookkeeping, not meal times. Event occurredAt is optional and should not be filled from createdAt. Historical diary time zones cannot be recovered from calendar labels alone.
+Diary dates are calendar labels. Preserve them. UTC creation/edit timestamps are bookkeeping, not meal times. Event occurredAt and entry eatenAt are optional and should not be filled from createdAt; localTime reads them on the owner's own clock. Historical diary time zones cannot be recovered from calendar labels alone.
 
 Targets are not consumption. Salt is not sodium. Weight observations are not interpolated. Missing event records do not prove no event occurred. Associations with weight or events do not establish causation.
 

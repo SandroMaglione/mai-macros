@@ -90,6 +90,11 @@ const SqliteMigrationLoader: readonly {
     load: () => import("./015-meal-entry-times.ts"),
     name: "meal-entry-times",
   },
+  {
+    id: 16,
+    load: () => import("./016-entry-times-and-attributes.ts"),
+    name: "entry-times-and-attributes",
+  },
 ];
 
 export const runSqliteMigrations = Effect.gen(function* () {

@@ -48,7 +48,7 @@ const RpcWriteSeamLive = Layer.effect(
       Context.get(rpc.annotations, RequiredScope) === "read" ||
       Context.get(rpc.annotations, ServerStateOnly)
         ? effect
-        : writes.runRpc({ operation: rpc._tag, payload, effect })
+        : writes.run({ operation: rpc._tag, payload, effect })
     );
   })
 );

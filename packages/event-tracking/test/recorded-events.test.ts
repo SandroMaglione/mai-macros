@@ -6,7 +6,7 @@ import { RecordableEvents, RecordedEvents } from "../src/index.ts";
 import { EventTrackingTestContext } from "./test-context.ts";
 
 describe("RecordedEvents", () => {
-  it("records exact now with the local date and permits repeats", async () => {
+  it("records a tap on the local day without a time and permits repeats", async () => {
     const offsetTwoHours = 2 * 60 * 60 * 1000;
     const testContext = EventTrackingTestContext({
       timeZoneOffset: offsetTwoHours,
@@ -32,10 +32,9 @@ describe("RecordedEvents", () => {
     );
 
     assert.equal(results.first.recordedEvent.dateKey, "2026-07-01");
+    assert.isUndefined(results.first.recordedEvent.occurredAt);
     assert.equal(
-      results.first.recordedEvent.occurredAt === undefined
-        ? null
-        : DateTime.toEpochMillis(results.first.recordedEvent.occurredAt),
+      DateTime.toEpochMillis(results.first.recordedEvent.createdAt),
       timestamp
     );
     assert.notEqual(
@@ -319,9 +318,7 @@ describe("RecordedEvents", () => {
 
     assert.deepEqual(
       result.recent.map((recordedEvent) =>
-        recordedEvent.occurredAt === undefined
-          ? null
-          : DateTime.toEpochMillis(recordedEvent.occurredAt)
+        DateTime.toEpochMillis(recordedEvent.createdAt)
       ),
       [
         Date.parse("2026-07-10T10:00:00.000Z"),

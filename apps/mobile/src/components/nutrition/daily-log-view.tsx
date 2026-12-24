@@ -7,6 +7,7 @@ import { DayTrackers } from "@/components/trackers/day-trackers";
 import { DeviceDataOfferBanner } from "@/components/session/device-data-offer-banner";
 import { Button } from "@/components/ui/button";
 import { LoadingView } from "@/components/ui/loading-view";
+import { MetricChip } from "@/components/ui/metric-chip";
 import { Notice } from "@/components/ui/notice";
 import { RowAdd } from "@/components/ui/row";
 import { useMachine } from "@/hooks/use-machine";
@@ -32,7 +33,7 @@ import * as Domain from "@mai/nutrition/domain";
 import * as Reporting from "@mai/nutrition/reporting";
 import { Array, Option, Schema } from "effect";
 import { router } from "expo-router";
-import { RotateCcw } from "lucide-react-native";
+import { Clock, RotateCcw } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 export function DailyLogRoute({
@@ -158,6 +159,20 @@ function DailyLogView({
           dateKey={data.dateKey}
           key={data.dateKey}
           style={styles.metric}
+        />
+        <MetricChip
+          accessibilityHint="Opens everything recorded on this day in order"
+          accessibilityLabel="Timeline"
+          icon={Clock}
+          label="Timeline"
+          onPress={() => {
+            router.push({
+              pathname: "/days/[dateKey]/timeline",
+              params: { dateKey: data.dateKey },
+            });
+          }}
+          style={styles.metric}
+          tone="cool"
         />
       </View>
 

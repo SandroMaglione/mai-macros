@@ -23,7 +23,6 @@ import * as SqlSchema from "effect/sql/SqlSchema";
 import { summarize } from "../activity/summaries.ts";
 import { RowCapture } from "./row-capture.ts";
 import type { RowChange } from "./row-capture.ts";
-import { ActiveCaller } from "./active-caller.ts";
 import { firstNumberOrNull } from "./sql-values.ts";
 import { PendingActivity, UndoOperation } from "./writes.ts";
 import type { CommittedWrite, WriteHook } from "./writes.ts";
@@ -326,7 +325,6 @@ export const ActivityLogLayer = Layer.effect(
       if (Option.isNone(pending)) {
         return yield* Effect.die("An undo runs only through the write seam.");
       }
-      const caller = yield* ActiveCaller;
       const target = yield* findRow(activityId).pipe(
         Effect.catchTag("SchemaError", Effect.die)
       );
@@ -334,17 +332,6 @@ export const ActivityLogLayer = Layer.effect(
         return yield* notFound(activityId);
       }
       const row = target.value;
-      if (
-        Option.isSome(caller) &&
-        caller.value.scope === "agent" &&
-        row.callerId !== caller.value.id
-      ) {
-        return yield* _refused({
-          activityId,
-          reason: "not-own-write",
-          message: "An agent token may undo only its own writes.",
-        });
-      }
       if (row.undoneById !== null) {
         return yield* _refused({
           activityId,

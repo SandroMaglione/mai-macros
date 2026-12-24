@@ -1,3 +1,4 @@
+import { DayPeriod } from "@mai/event-tracking/event-time";
 import * as Domain from "@mai/nutrition/domain";
 import * as Store from "@mai/nutrition/services/store";
 import { Array, Effect, Layer, Schema } from "effect";
@@ -124,6 +125,9 @@ const MealEntryRow = Schema.Struct({
   quantityAccuracy: Domain.QuantityAccuracy,
   oneOff: Schema.NullOr(Schema.String),
   eatenAt: Schema.NullOr(Schema.Number),
+  timeOffsetMinutes: Schema.NullOr(Schema.Number),
+  timeApproximate: Schema.Number,
+  dayPeriod: Schema.NullOr(DayPeriod),
   createdAt: Schema.Number,
   dateKey: Domain.DateKey,
   foodId: Schema.NullOr(Domain.FoodId),
@@ -249,6 +253,9 @@ const selectMealEntryColumns = `
   portion_size_unit AS portionSizeUnit,
   nutrition_multiplier AS nutritionMultiplier,
   eaten_at AS eatenAt,
+  time_offset_minutes AS timeOffsetMinutes,
+  time_approximate AS timeApproximate,
+  day_period AS dayPeriod,
   created_at AS createdAt,
   updated_at AS updatedAt
 `;
@@ -399,10 +406,19 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
     quantityUnit,
     oneOff,
     eatenAt,
+    timeOffsetMinutes,
+    timeApproximate,
+    dayPeriod,
     ...fields
   }: typeof MealEntryRow.Type) =>
     Effect.gen(function* () {
-      const row = eatenAt === null ? fields : { ...fields, eatenAt };
+      const row = {
+        ...fields,
+        ...(eatenAt === null ? {} : { eatenAt }),
+        ...(timeOffsetMinutes === null ? {} : { timeOffsetMinutes }),
+        ...(timeApproximate === 1 ? { timeApproximate: true } : {}),
+        ...(dayPeriod === null ? {} : { dayPeriod }),
+      };
       if (row.kind === "one-off") {
         const details = yield* Schema.decodeUnknownEffect(
           Schema.fromJsonString(Domain.OneOffDetails)
@@ -1215,6 +1231,9 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
     quantity_accuracy: mealEntry.quantityAccuracy ?? "unspecified",
     one_off: null,
     eaten_at: mealEntry.eatenAt ?? null,
+    time_offset_minutes: mealEntry.timeOffsetMinutes ?? null,
+    time_approximate: mealEntry.timeApproximate === true ? 1 : 0,
+    day_period: mealEntry.dayPeriod ?? null,
     created_at: mealEntry.createdAt,
     date_key: mealEntry.dateKey,
     food_id: mealEntry.foodId,
@@ -1425,6 +1444,9 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
               date_key: encoded.dateKey,
               meal_id: encoded.mealId,
               eaten_at: encoded.eatenAt ?? null,
+              time_offset_minutes: encoded.timeOffsetMinutes ?? null,
+              time_approximate: encoded.timeApproximate === true ? 1 : 0,
+              day_period: encoded.dayPeriod ?? null,
               created_at: encoded.createdAt,
               updated_at: encoded.updatedAt,
               kind: "one-off",
@@ -1446,14 +1468,17 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
           id, date_key, meal_id, food_id, kind, quantity_accuracy, one_off,
           quantity_kind, quantity_amount, quantity_unit, portion_id, portion_name,
           portion_size_amount, portion_size_unit, nutrition_multiplier,
-          eaten_at, created_at, updated_at
+          eaten_at, time_offset_minutes, time_approximate, day_period,
+          created_at, updated_at
         ) VALUES (
           ${row.id}, ${row.date_key}, ${row.meal_id}, ${row.food_id},
           ${row.kind}, ${row.quantity_accuracy}, ${row.one_off},
           ${row.quantity_kind}, ${row.quantity_amount}, ${row.quantity_unit},
           ${row.portion_id}, ${row.portion_name}, ${row.portion_size_amount},
           ${row.portion_size_unit}, ${row.nutrition_multiplier},
-          ${row.eaten_at}, ${row.created_at}, ${row.updated_at}
+          ${row.eaten_at}, ${row.time_offset_minutes},
+          ${row.time_approximate}, ${row.day_period},
+          ${row.created_at}, ${row.updated_at}
         )
         ON CONFLICT(id) DO UPDATE SET
           date_key = excluded.date_key,
@@ -1471,6 +1496,9 @@ export const makeSqliteNutritionStore = Effect.gen(function* () {
           portion_size_unit = excluded.portion_size_unit,
           nutrition_multiplier = excluded.nutrition_multiplier,
           eaten_at = excluded.eaten_at,
+          time_offset_minutes = excluded.time_offset_minutes,
+          time_approximate = excluded.time_approximate,
+          day_period = excluded.day_period,
           created_at = excluded.created_at,
           updated_at = excluded.updated_at
       `;

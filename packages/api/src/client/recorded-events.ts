@@ -73,6 +73,14 @@ export const RemoteRecordedEventsLayer = Layer.effect(
             send: () => client["RecordedEvents.update"](input),
           })
         ),
+      setTime: ({ input }) =>
+        remote(
+          sendValid({
+            schema: RecordedEventsInputSchemas.setTime,
+            input,
+            send: () => client["RecordedEvents.setTime"](input),
+          })
+        ),
       delete: ({ input }) =>
         remote(
           sendValid({

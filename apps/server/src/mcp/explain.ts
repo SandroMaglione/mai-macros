@@ -77,7 +77,7 @@ export const maintenanceRefusalText = (reason: MaintenanceRefusal) =>
 
 export const describeMaintenance = (maintenance: MaintenanceEstimate) =>
   maintenance._tag === "MaintenanceEstimateAvailable"
-    ? `Estimated maintenance is about ${Math.round(maintenance.maintenanceKcalPerDay)} kcal a day, from an average intake of ${Math.round(maintenance.averageIntakeKcal)} kcal over ${maintenance.intakeDayCount} counted days and a weight change of ${Math.round(maintenance.weightChangeKilograms * 10) / 10} kg over ${maintenance.weightSpanDays} days.`
+    ? `Estimated maintenance is about ${Math.round(maintenance.maintenanceKcalPerDay)} kcal a day, from an average intake of ${Math.round(maintenance.averageIntakeKcal)} kcal over ${maintenance.intakeDayCount} days (fasting days included) and a weight change of ${Math.round(maintenance.weightChangeKilograms * 10) / 10} kg over ${maintenance.weightSpanDays} days.`
     : `No maintenance estimate yet: ${maintenance.reasons
         .map((reason) => maintenanceRefusalText(reason).text)
         .join("; ")}.`;

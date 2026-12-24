@@ -7,6 +7,7 @@ import {
 import {
   ArchivedRecordableEvent,
   CreatedRecordableEvent,
+  InvalidTrackerAttributes,
   RecordableEventAlreadyArchived,
   RecordableEventNameAlreadyExists,
   RecordableEventNotArchived,
@@ -66,6 +67,13 @@ const TrackerUnitNotAllowedWire = dataClass({
   self: TrackerUnitNotAllowed,
 });
 
+const InvalidTrackerAttributesWire = dataClass({
+  schema: Schema.TaggedStruct("InvalidTrackerAttributes", {
+    reason: Schema.String,
+  }),
+  self: InvalidTrackerAttributes,
+});
+
 const CreatedRecordableEventWire = dataClass({
   schema: Schema.TaggedStruct("CreatedRecordableEvent", {
     recordableEvent: RecordableEvent,
@@ -109,6 +117,7 @@ export const RecordableEventsRpcs = RpcGroup.make(
       Store,
       RecordableEventNameAlreadyExistsWire,
       TrackerUnitNotAllowedWire,
+      InvalidTrackerAttributesWire,
       Invalid,
     ]),
   }).annotate(RequiredScope, "agent"),
@@ -120,6 +129,7 @@ export const RecordableEventsRpcs = RpcGroup.make(
       RecordableEventNameAlreadyExistsWire,
       RecordableEventNotFoundWire,
       TrackerUnitNotAllowedWire,
+      InvalidTrackerAttributesWire,
       Invalid,
     ]),
   }).annotate(RequiredScope, "agent"),

@@ -435,6 +435,41 @@ describe("summarizeNutritionPeriod", () => {
     assert.isBelow(estimate.maintenanceKcalPerDay, 2385);
   });
 
+  it("counts fasting days as eaten energy in the maintenance estimate", async () => {
+    const days = _loggedDays({
+      endDateKey: today,
+      multiplier: 2900 / planEnergyKcal,
+      startDateKey: thirtyDayStart,
+    }).map((day, index): DaySpec =>
+      index % 10 === 0
+        ? { dateKey: day.dateKey, entries: [], mode: "fasting" }
+        : day
+    );
+    const summary = await Effect.runPromise(
+      summarize({
+        days,
+        endDateKey: today,
+        startDateKey: thirtyDayStart,
+        todayDateKey: today,
+        weights: thirtyDayWeights,
+      })
+    );
+
+    assert.equal(summary.nutrients.energyKcal.average, 2900);
+    assert.equal(summary.maintenance._tag, "MaintenanceEstimateAvailable");
+
+    if (summary.maintenance._tag !== "MaintenanceEstimateAvailable") {
+      return;
+    }
+
+    assert.equal(summary.maintenance.intakeDayCount, 29);
+    assert.closeTo(
+      summary.maintenance.averageIntakeKcal,
+      (2900 * 26) / 29,
+      1e-9
+    );
+  });
+
   it("refuses a maintenance estimate over a week and names every failed condition", async () => {
     const summary = await Effect.runPromise(
       summarize({
