@@ -1,8 +1,10 @@
 import type * as EventDomain from "@mai/event-tracking/domain";
 import {
+  DayPeriodMinutes,
   LocalEventTimeOrder,
   eventTimeText,
   localEventTime,
+  type DayPeriod,
   type LocalEventTime,
 } from "@mai/event-tracking/event-time";
 import * as Trackers from "@mai/event-tracking/trackers";
@@ -54,8 +56,16 @@ export type TimelinePeriod = {
 
 export type DayTimeline = {
   readonly periods: readonly TimelinePeriod[];
-  readonly timed: readonly TimelineItem[];
+  readonly timed: readonly {
+    readonly item: TimelineItem;
+    readonly minutesToNext: number | null;
+  }[];
   readonly untimed: readonly TimelineItem[];
+};
+
+type TimelinePlace = {
+  readonly minutes: number;
+  readonly period: DayPeriod | null;
 };
 
 export const dayTimeline = ({
@@ -173,6 +183,36 @@ export const dayTimeline = ({
     Order.mapInput(LocalEventTimeOrder, (item: TimelineItem) => item.time)
   );
 
+  const timed = items.filter((item) => item.time._tag !== "Unknown");
+  const [, places] = Array.mapAccum(
+    timed,
+    { minutes: 0, period: null },
+    (previous: TimelinePlace, { time }) => {
+      if (
+        time._tag === "Unknown" ||
+        (time._tag === "Period" && time.period === previous.period)
+      ) {
+        return [previous, previous];
+      }
+
+      const place: TimelinePlace =
+        time._tag === "Clock"
+          ? { minutes: time.minutesOfDiaryDay, period: null }
+          : {
+              minutes:
+                (Math.max(
+                  DayPeriodMinutes[time.period].start,
+                  previous.minutes
+                ) +
+                  DayPeriodMinutes[time.period].end) /
+                2,
+              period: time.period,
+            };
+
+      return [place, place];
+    }
+  );
+
   return {
     periods: tracked
       .filter(({ entry }) => Trackers.isPeriodEntry(entry))
@@ -180,7 +220,7 @@ export const dayTimeline = ({
         key: entry.id,
         tracker,
         tint,
-        text: trackerEntryText({ entry, tracker }),
+        text: trackerEntryText({ entry, tracker }).replaceAll("\n", " · "),
         dates: [
           entry.dateKey < dateKey
             ? `since ${trackerShortDate({ dateKey: entry.dateKey })}`
@@ -192,7 +232,17 @@ export const dayTimeline = ({
           .filter((part) => part !== "")
           .join(", "),
       })),
-    timed: items.filter((item) => item.time._tag !== "Unknown"),
+    timed: Array.zipWith(timed, places, (item, place) => ({
+      item,
+      place,
+    })).map(({ item, place }, index) => {
+      const next = places[index + 1];
+
+      return {
+        item,
+        minutesToNext: next === undefined ? null : next.minutes - place.minutes,
+      };
+    }),
     untimed: items.filter((item) => item.time._tag === "Unknown"),
   };
 };

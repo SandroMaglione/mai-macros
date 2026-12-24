@@ -33,6 +33,12 @@ const TimeColumnWidth = 82;
 
 const RailDotSize = 12;
 
+const PointsPerHour = 48;
+
+const LongGapHours = 4;
+
+const LongGapScale = 0.3;
+
 export function DayTimelineRoute({
   dateKey,
 }: {
@@ -152,18 +158,21 @@ function DayTimelineContent({
 
   return (
     <View style={styles.content}>
-      {Array.isReadonlyArrayNonEmpty(facts) ? (
-        <View style={styles.facts}>
-          {facts.map((fact) => (
-            <Text key={fact.key} style={[styles.fact, { color: fact.tint }]}>
-              {fact.text}
-            </Text>
-          ))}
-        </View>
-      ) : null}
-
-      {Array.isReadonlyArrayNonEmpty(timeline.periods) ? (
-        <View style={styles.periods}>
+      {Array.isReadonlyArrayNonEmpty(facts) ||
+      Array.isReadonlyArrayNonEmpty(timeline.periods) ? (
+        <View style={styles.summary}>
+          {Array.isReadonlyArrayNonEmpty(facts) ? (
+            <View style={styles.facts}>
+              {facts.map((fact) => (
+                <Text
+                  key={fact.key}
+                  style={[styles.fact, { color: fact.tint }]}
+                >
+                  {fact.text}
+                </Text>
+              ))}
+            </View>
+          ) : null}
           {timeline.periods.map((period) => (
             <Pressable
               accessibilityHint="Opens the tracker"
@@ -177,19 +186,17 @@ function DayTimelineContent({
               }}
               style={({ pressed }) => [
                 styles.period,
-                { backgroundColor: `${period.tint}2e` },
                 pressed ? styles.pressed : null,
               ]}
             >
-              <Text style={styles.emoji}>{period.tracker.emoji}</Text>
-              <View style={styles.copy}>
-                <Text style={styles.title}>{period.tracker.name}</Text>
-                {period.text === "" ? null : (
-                  <Text numberOfLines={2} style={styles.detail}>
-                    {period.text}
-                  </Text>
-                )}
-              </View>
+              <Text numberOfLines={2} style={styles.periodText}>
+                {period.tracker.emoji}
+                {"  "}
+                <Text style={{ color: period.tint }}>
+                  {period.tracker.name}
+                </Text>
+                {period.text === "" ? "" : `  ${period.text}`}
+              </Text>
               <Text style={styles.periodDates}>{period.dates}</Text>
             </Pressable>
           ))}
@@ -200,12 +207,12 @@ function DayTimelineContent({
 
       {Array.isReadonlyArrayNonEmpty(timeline.timed) ? (
         <View>
-          {timeline.timed.map((item, index) => (
+          {timeline.timed.map(({ item, minutesToNext }) => (
             <TimelineRow
               dateKey={dateKey}
               item={item}
               key={item.key}
-              last={index === timeline.timed.length - 1}
+              minutesToNext={minutesToNext}
               time={eventTimeText(item.time)}
             />
           ))}
@@ -224,7 +231,7 @@ function DayTimelineContent({
               dateKey={dateKey}
               item={item}
               key={item.key}
-              last
+              minutesToNext={null}
               time={null}
             />
           ))}
@@ -237,81 +244,96 @@ function DayTimelineContent({
 function TimelineRow({
   dateKey,
   item,
-  last,
+  minutesToNext,
   time,
 }: {
   readonly dateKey: Domain.DateKey;
   readonly item: TimelineItem;
-  readonly last: boolean;
+  readonly minutesToNext: number | null;
   readonly time: string | null;
 }) {
+  const hoursToNext = (minutesToNext ?? 0) / 60;
   const tint = item._tag === "Meal" ? color.nutritionEnergy : item.tint;
   const title = item._tag === "Meal" ? item.title : item.tracker.name;
   const value = item._tag === "Meal" ? `${item.energy} kcal` : item.value;
 
   return (
-    <Pressable
-      accessibilityHint={
-        item._tag === "Meal" ? "Opens the meal" : "Opens the tracker"
-      }
-      accessibilityRole="button"
-      onPress={() => {
-        if (item._tag === "Meal") {
-          router.push({
-            pathname: "/days/[dateKey]/meals/[meal]",
-            params: { dateKey, meal: item.mealId },
-          });
-          return;
-        }
-
-        router.push({
-          pathname: "/events",
-          params: { tracker: item.tracker.id },
-        });
-      }}
-      style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
+    <View
+      style={[
+        styles.entry,
+        minutesToNext === null
+          ? null
+          : {
+              minHeight:
+                PointsPerHour *
+                (Math.min(hoursToNext, LongGapHours) +
+                  Math.max(hoursToNext - LongGapHours, 0) * LongGapScale),
+            },
+      ]}
     >
-      {time === null ? null : (
-        <Text
-          adjustsFontSizeToFit
-          minimumFontScale={0.8}
-          numberOfLines={1}
-          style={styles.time}
-        >
-          {time}
-        </Text>
-      )}
-      <View style={styles.rail}>
-        <View style={[styles.dot, { backgroundColor: tint }]} />
-        {last ? null : <View style={styles.line} />}
-      </View>
-      <View style={styles.body}>
-        <View style={styles.heading}>
-          <Text numberOfLines={1} style={styles.title}>
-            {item._tag === "Meal" ? title : `${item.tracker.emoji}  ${title}`}
+      {minutesToNext === null ? null : <View style={styles.line} />}
+      <Pressable
+        accessibilityHint={
+          item._tag === "Meal" ? "Opens the meal" : "Opens the tracker"
+        }
+        accessibilityRole="button"
+        onPress={() => {
+          if (item._tag === "Meal") {
+            router.push({
+              pathname: "/days/[dateKey]/meals/[meal]",
+              params: { dateKey, meal: item.mealId },
+            });
+            return;
+          }
+
+          router.push({
+            pathname: "/events",
+            params: { tracker: item.tracker.id },
+          });
+        }}
+        style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
+      >
+        {time === null ? null : (
+          <Text
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            numberOfLines={1}
+            style={styles.time}
+          >
+            {time}
           </Text>
-          {value === "" ? null : (
-            <Text style={[styles.value, { color: tint }]}>{value}</Text>
+        )}
+        <View style={styles.rail}>
+          <View style={[styles.dot, { backgroundColor: tint }]} />
+        </View>
+        <View style={styles.body}>
+          <View style={styles.heading}>
+            <Text numberOfLines={1} style={styles.title}>
+              {item._tag === "Meal" ? title : `${item.tracker.emoji}  ${title}`}
+            </Text>
+            {value === "" ? null : (
+              <Text style={[styles.value, { color: tint }]}>{value}</Text>
+            )}
+          </View>
+          {item._tag === "Tracker" ? (
+            item.text === "" ? null : (
+              <Text style={styles.detail}>{item.text}</Text>
+            )
+          ) : (
+            item.lines.map((line) => (
+              <View key={line.id} style={styles.food}>
+                <Text numberOfLines={1} style={styles.foodName}>
+                  {line.name}
+                </Text>
+                <Text numberOfLines={1} style={styles.foodAmount}>
+                  {line.amount}
+                </Text>
+              </View>
+            ))
           )}
         </View>
-        {item._tag === "Tracker" ? (
-          item.text === "" ? null : (
-            <Text style={styles.detail}>{item.text}</Text>
-          )
-        ) : (
-          item.lines.map((line) => (
-            <View key={line.id} style={styles.food}>
-              <Text numberOfLines={1} style={styles.foodName}>
-                {line.name}
-              </Text>
-              <Text numberOfLines={1} style={styles.foodAmount}>
-                {line.amount}
-              </Text>
-            </View>
-          ))
-        )}
-      </View>
-    </Pressable>
+      </Pressable>
+    </View>
   );
 }
 
@@ -333,29 +355,24 @@ const styles = StyleSheet.create({
     ...textStyle.heading,
     fontVariant: ["tabular-nums"],
   },
-  periods: {
+  summary: {
     gap: spacing.sm,
   },
   period: {
-    minHeight: layout.rowHeight,
+    minHeight: layout.minTapTarget,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    borderRadius: radius.chip,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+  },
+  periodText: {
+    ...textStyle.small,
+    minWidth: 0,
+    flex: 1,
   },
   periodDates: {
     ...textStyle.caption,
     flexShrink: 0,
-  },
-  emoji: {
-    fontSize: 20,
-  },
-  copy: {
-    minWidth: 0,
-    flex: 1,
-    gap: spacing.xxs,
+    color: color.textSubtle,
   },
   title: {
     ...textStyle.bodyStrong,
@@ -393,11 +410,15 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs + 1,
     borderRadius: radius.pill,
   },
+  entry: {
+    paddingBottom: spacing.lg,
+  },
   line: {
+    position: "absolute",
+    top: spacing.xs + 1 + RailDotSize + spacing.xs,
+    bottom: 0,
+    left: TimeColumnWidth + spacing.md + RailDotSize / 2 - 1,
     width: 2,
-    flex: 1,
-    marginTop: spacing.sm,
-    marginBottom: spacing.xxs,
     borderRadius: radius.pill,
     backgroundColor: color.hairline,
   },
@@ -405,7 +426,6 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flex: 1,
     gap: spacing.xs + 2,
-    paddingBottom: spacing.xxl,
   },
   heading: {
     flexDirection: "row",

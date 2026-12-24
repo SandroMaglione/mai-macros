@@ -4,7 +4,6 @@ import {
   trackerColor,
   trackerDayEntries,
   trackerDayText,
-  trackerShortDate,
 } from "@/lib/trackers";
 import {
   DayTrackersEvents,
@@ -45,61 +44,16 @@ export function DayTrackers({
       tracker,
     }),
   }));
-  const notes = rows.filter(
-    ({ tracker, entries }) =>
-      tracker.kind === "note" && Array.isReadonlyArrayNonEmpty(entries)
-  );
-  const chips = rows.filter(
-    ({ tracker, entries }) =>
-      tracker.kind !== "note" || !Array.isReadonlyArrayNonEmpty(entries)
-  );
-
   return (
     <View style={styles.section}>
-      {notes.map(({ tracker, entries, tint }) => {
-        const entry = entries[0];
-        const since =
-          entry !== undefined && entry.dateKey < dateKey
-            ? `since ${trackerShortDate({ dateKey: entry.dateKey })}`
-            : null;
-        const text = trackerDayText({ entries, tracker });
-
-        return (
-          <Pressable
-            accessibilityHint="Opens the tracker"
-            accessibilityLabel={`${tracker.name}: ${text}`}
-            accessibilityRole="button"
-            key={tracker.id}
-            onPress={() => {
-              router.push({
-                pathname: "/events",
-                params: { tracker: tracker.id },
-              });
-            }}
-            style={({ pressed }) => [
-              styles.note,
-              { borderLeftColor: tint },
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Text style={styles.emoji}>{tracker.emoji}</Text>
-            <Text numberOfLines={1} style={styles.noteText}>
-              {text === "" ? tracker.name : text}
-            </Text>
-            {since === null ? null : (
-              <Text style={styles.noteSince}>{since}</Text>
-            )}
-          </Pressable>
-        );
-      })}
-
       <View style={styles.chips}>
-        {chips.map(({ tracker, entries, tint }) => {
+        {rows.map(({ tracker, entries, tint }) => {
           const logged = Array.isReadonlyArrayNonEmpty(entries);
           const quick =
             tracker.kind === "count" &&
             (tracker.unit === undefined || tracker.tapAmount !== undefined);
-          const value = trackerDayText({ entries, tracker });
+          const value =
+            tracker.kind === "note" ? "" : trackerDayText({ entries, tracker });
 
           return (
             <Pressable
@@ -201,23 +155,6 @@ const styles = StyleSheet.create({
     ...textStyle.small,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
-  },
-  note: {
-    minHeight: layout.minTapTarget,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingLeft: spacing.md,
-    borderLeftWidth: 3,
-  },
-  noteText: {
-    ...textStyle.body,
-    minWidth: 0,
-    flex: 1,
-  },
-  noteSince: {
-    ...textStyle.caption,
-    color: color.textSubtle,
   },
   message: {
     ...textStyle.caption,

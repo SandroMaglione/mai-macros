@@ -198,16 +198,17 @@ describe("dayTimeline", () => {
       });
 
       expect(
-        timeline.timed.map((item) => [
+        timeline.timed.map(({ item, minutesToNext }) => [
           eventTimeText(item.time),
           item._tag === "Meal"
             ? item.lines.map(({ name }) => name).join(", ")
             : item.tracker.name,
+          minutesToNext,
         ])
       ).toEqual([
-        ["~07:15", "Toast, Egg"],
-        ["12:00", "Pill"],
-        ["Evening", "Soup"],
+        ["~07:15", "Toast, Egg", 285],
+        ["12:00", "Pill", 480],
+        ["Evening", "Soup", null],
       ]);
       expect(
         timeline.untimed.map((item) =>

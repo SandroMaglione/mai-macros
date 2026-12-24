@@ -119,11 +119,14 @@ export const eventTimeText = (time: LocalEventTime): string | null =>
       ? PeriodLabels[time.period]
       : null;
 
-const PeriodEndMinutes: Record<DayPeriod, number> = {
-  morning: 12 * 60,
-  afternoon: 18 * 60,
-  evening: 22 * 60,
-  night: MinutesPerDay,
+export const DayPeriodMinutes: Record<
+  DayPeriod,
+  { readonly start: number; readonly end: number }
+> = {
+  morning: { start: 6 * 60, end: 12 * 60 },
+  afternoon: { start: 12 * 60, end: 18 * 60 },
+  evening: { start: 18 * 60, end: 22 * 60 },
+  night: { start: 22 * 60, end: MinutesPerDay },
 };
 
 export const LocalEventTimeOrder: Order.Order<LocalEventTime> = Order.mapInput(
@@ -132,6 +135,6 @@ export const LocalEventTimeOrder: Order.Order<LocalEventTime> = Order.mapInput(
     time._tag === "Clock"
       ? time.minutesOfDiaryDay
       : time._tag === "Period"
-        ? PeriodEndMinutes[time.period] - 0.5
+        ? DayPeriodMinutes[time.period].end - 0.5
         : Number.POSITIVE_INFINITY
 );
